@@ -38,6 +38,13 @@
       "expo-secure-store",
       "@react-native-community/datetimepicker",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "OzSave needs access to your photos so you can pick a receipt to scan.",
+          "cameraPermission": "OzSave needs access to your camera so you can take a photo of a receipt."
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
@@ -47,6 +54,20 @@
             "image": "./assets/images/splash-icon-dark.png",
             "backgroundColor": "#0e1412"
           }
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "16.0"
+          }
+        }
+      ],
+      [
+        "./plugins/withPodsDeploymentTarget",
+        {
+          "target": "16.0"
         }
       ]
     ],

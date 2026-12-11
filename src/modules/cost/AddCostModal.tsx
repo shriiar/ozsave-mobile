@@ -11,6 +11,8 @@ import {
     Platform,
     KeyboardAvoidingView,
     ActivityIndicator,
+    ActionSheetIOS,
+    Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { GlassView } from "expo-glass-effect";
@@ -21,6 +23,8 @@ import { useGlassStyle } from "../../context/GlassStyleContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAddCost } from "./hooks/useCostApi";
 import { typography } from "../../theme/typography";
+import type { ParsedReceipt } from "../receipt/api";
+import { useReceiptScan, ReceiptScanSource } from "../receipt/useReceiptScan";
 
 type Member = { _id: string; name: string; email: string };
 
@@ -265,11 +269,67 @@ export default function AddCostModal({ open, onClose }: Props) {
     const add = useAddCost();
     const saving = add.isPending;
 
+    // ---- Receipt scanning ----
+    const receiptScan = useReceiptScan();
+    const scanning = receiptScan.busy;
+    const [receipt, setReceipt] = useState<ParsedReceipt | null>(null);
+
+    function fillFromReceipt(parsed: ParsedReceipt) {
+        const date = parsed.date || ymdToday();
+        const notes = parsed.store ? `${parsed.store} receipt` : "";
+        setReceipt(parsed);
+        setCategorized(parsed.items.length > 1);
+        setItems(
+            parsed.items.map((it) => ({
+                ...makeEmptyItem(),
+                name: it.name,
+                amount: it.amount.toFixed(2),
+                category: it.category,
+                date,
+                notes,
+            }))
+        );
+    }
+
+    async function runReceiptScan(source: ReceiptScanSource) {
+        setError(null);
+        try {
+            const parsed = await receiptScan.scan(source);
+            if (!parsed) return; // cancelled
+            if (!parsed.items.length) {
+                setError(parsed.warnings[0] || "No items found on that receipt. Try a clearer photo.");
+                return;
+            }
+            fillFromReceipt(parsed);
+        } catch (e: any) {
+            setError(e?.response?.data?.message || e?.message || "Couldn't scan the receipt. Please try again.");
+        }
+    }
+
+    function openScanMenu() {
+        if (Platform.OS === "ios") {
+            ActionSheetIOS.showActionSheetWithOptions(
+                { title: "Scan receipt", options: ["Take photo", "Choose from gallery", "Cancel"], cancelButtonIndex: 2 },
+                (i) => {
+                    if (i === 0) runReceiptScan("camera");
+                    if (i === 1) runReceiptScan("library");
+                }
+            );
+            return;
+        }
+        Alert.alert("Scan receipt", undefined, [
+            { text: "Take photo", onPress: () => runReceiptScan("camera") },
+            { text: "Choose from gallery", onPress: () => runReceiptScan("library") },
+            { text: "Cancel", style: "cancel" },
+        ]);
+    }
+
     React.useEffect(() => {
         if (!open) return;
+        setError(null);
+        setReceipt(null);
         setCategorized(false);
         setItems([makeEmptyItem()]);
-        setError(null);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 
@@ -363,6 +423,30 @@ export default function AddCostModal({ open, onClose }: Props) {
         setItems((prev) => prev.map((item, i) => (i === index ? { ...item, sharedBy: [currentUserId] } : item)));
     }
 
+    // ---- Apply to all items (receipt review) ----
+    function applyPaidByToAll(memberId: string) {
+        setItems((prev) => prev.map((it) => ({ ...it, paidBy: memberId })));
+    }
+
+    function applySharedToAll(ids: string[]) {
+        setItems((prev) => prev.map((it) => ({ ...it, sharedBy: ids })));
+    }
+
+    function toggleSharedForAll(memberId: string) {
+        setItems((prev) => {
+            const everyoneHasIt = prev.every((it) => it.sharedBy.includes(memberId));
+            return prev.map((it) => ({
+                ...it,
+                sharedBy: everyoneHasIt
+                    ? it.sharedBy.filter((id) => id !== memberId)
+                    : Array.from(new Set([...it.sharedBy, memberId])),
+            }));
+        });
+    }
+
+    const allPaidBy = items.length > 0 && items.every((it) => it.paidBy === items[0].paidBy) ? items[0].paidBy : null;
+    const itemsTotal = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+
     function buildPayload() {
         if (!members.length) throw new Error("No members in this house. You cannot add a cost yet.");
 
@@ -408,7 +492,7 @@ export default function AddCostModal({ open, onClose }: Props) {
             visible={open}
             animationType="slide"
             presentationStyle="pageSheet"
-            onRequestClose={() => !saving && onClose()}
+            onRequestClose={() => !saving && !scanning && onClose()}
         >
             <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.kav}>
                 <View style={[styles.modal, { backgroundColor: isDark ? "#0a0a0a" : "#ffffff" }]}>
@@ -416,11 +500,11 @@ export default function AddCostModal({ open, onClose }: Props) {
                                 <View style={[styles.header, { borderBottomColor: T.headerBorder }]}>
                                     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
                                         <View style={[styles.iconPill, { borderColor: T.border, backgroundColor: T.inputBg }]}>
-                                            <Ionicons name="add" size={18} color={T.text} />
+                                            <Ionicons name={receipt ? "receipt-outline" : "add"} size={18} color={T.text} />
                                         </View>
 
                                         <View style={{ flex: 1 }}>
-                                            <Text style={[styles.h1, { color: T.text }]}>Add cost</Text>
+                                            <Text style={[styles.h1, { color: T.text }]}>{receipt ? "Review receipt" : "Add cost"}</Text>
                                         </View>
                                     </View>
 
@@ -463,8 +547,28 @@ export default function AddCostModal({ open, onClose }: Props) {
                                     </View>
                                 </View>
 
-                                {/* Categorized toggle */}
-                                <View style={styles.toggleRow}>
+                                {/* Scan receipt + Categorized toggle */}
+                                <View style={[styles.toggleRow, { flexDirection: "row", gap: 10 }]}>
+                                    <Pressable
+                                        disabled={saving || scanning}
+                                        onPress={openScanMenu}
+                                        accessibilityLabel="Scan receipt"
+                                        style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
+                                    >
+                                        <GlassView
+                                            glassEffectStyle={glassStyle}
+                                            isInteractive={!saving && !scanning}
+                                            tintColor="rgba(255,149,0,0.25)"
+                                            colorScheme={isDark ? "dark" : "light"}
+                                            style={[styles.toggleBtn, { borderColor: T.border }]}
+                                        >
+                                            <Ionicons name="scan-outline" size={16} color={T.text} />
+                                            <Text style={[styles.toggleText, { color: T.text }]}>
+                                                {receipt ? "Rescan" : "Scan receipt"}
+                                            </Text>
+                                        </GlassView>
+                                    </Pressable>
+                                    <View style={{ flex: 1 }}>
                                     <Pressable
                                         disabled={saving}
                                         onPress={() => {
@@ -497,10 +601,108 @@ export default function AddCostModal({ open, onClose }: Props) {
                                             </Text>
                                         </GlassView>
                                     </Pressable>
+                                    </View>
                                 </View>
 
                                 {/* Body */}
                                 <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+                                    {receipt ? (
+                                        <View style={[styles.receiptBox, { borderColor: T.inputBorder, backgroundColor: T.inputBg }]}>
+                                            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                                                <Text style={[styles.blockTitle, { color: T.text }]} numberOfLines={1}>
+                                                    {receipt.store || "Scanned receipt"}
+                                                </Text>
+                                                <Text style={[styles.blockTitle, { color: T.text }]}>
+                                                    {receipt.total !== null ? `$${receipt.total.toFixed(2)}` : ""}
+                                                </Text>
+                                            </View>
+                                            <Text style={[styles.blockSub, { color: T.muted }]}>
+                                                {items.length} item{items.length === 1 ? "" : "s"} · ${itemsTotal.toFixed(2)}
+                                                {receipt.date ? ` · ${receipt.date}` : ""}
+                                            </Text>
+
+                                            {receipt.adjustments.map((adj, i) => (
+                                                <Text key={`adj-${i}`} style={[styles.blockSub, { color: T.muted, marginTop: 6 }]}>
+                                                    {adj.label}: {adj.amount < 0 ? "-" : "+"}${Math.abs(adj.amount).toFixed(2)} (not saved as an item; adjust an item if you want it split)
+                                                </Text>
+                                            ))}
+
+                                            {receipt.warnings.map((w, i) => (
+                                                <View key={`warn-${i}`} style={[styles.warningBox, { borderColor: "rgba(245,158,11,0.35)" }]}>
+                                                    <Ionicons name="warning-outline" size={14} color="#F59E0B" />
+                                                    <Text style={[styles.blockSub, { color: isDark ? "#FCD34D" : "#B45309", flex: 1, marginTop: 0 }]}>{w}</Text>
+                                                </View>
+                                            ))}
+
+                                            {/* Apply to all items */}
+                                            <Text style={[styles.label, { color: T.muted, marginTop: 14 }]}>Paid by (all items)</Text>
+                                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                                                {members.map((m) => {
+                                                    const active = allPaidBy === m._id;
+                                                    return (
+                                                        <Pressable
+                                                            key={`all-paid-${m._id}`}
+                                                            disabled={saving}
+                                                            onPress={() => applyPaidByToAll(m._id)}
+                                                            style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
+                                                        >
+                                                            <GlassView
+                                                                glassEffectStyle={glassStyle}
+                                                                isInteractive={!saving}
+                                                                tintColor={active ? "rgba(79,70,229,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
+                                                                colorScheme={isDark ? "dark" : "light"}
+                                                                style={[styles.sharedChip, { borderColor: active ? "rgba(79,70,229,0.45)" : T.border }]}
+                                                            >
+                                                                <Text style={{ color: T.text, fontWeight: "600", fontSize: 13 }}>{m.name}</Text>
+                                                            </GlassView>
+                                                        </Pressable>
+                                                    );
+                                                })}
+                                            </View>
+
+                                            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 14 }}>
+                                                <Text style={[styles.label, { color: T.muted }]}>Shared by (all items)</Text>
+                                                <View style={{ flexDirection: "row", gap: 14 }}>
+                                                    <Pressable disabled={saving} onPress={() => applySharedToAll(members.map((m) => m._id))} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
+                                                        <Text style={{ color: T.text, fontWeight: "600" }}>All</Text>
+                                                    </Pressable>
+                                                    {currentUserId ? (
+                                                        <Pressable disabled={saving} onPress={() => applySharedToAll([currentUserId])} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
+                                                            <Text style={{ color: T.text, fontWeight: "600" }}>Just me</Text>
+                                                        </Pressable>
+                                                    ) : null}
+                                                </View>
+                                            </View>
+                                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                                                {members.map((m) => {
+                                                    const checked = items.every((it) => it.sharedBy.includes(m._id));
+                                                    return (
+                                                        <Pressable
+                                                            key={`all-shared-${m._id}`}
+                                                            disabled={saving}
+                                                            onPress={() => toggleSharedForAll(m._id)}
+                                                            style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
+                                                        >
+                                                            <GlassView
+                                                                glassEffectStyle={glassStyle}
+                                                                isInteractive={!saving}
+                                                                tintColor={checked ? "rgba(16,185,129,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
+                                                                colorScheme={isDark ? "dark" : "light"}
+                                                                style={[styles.sharedChip, { borderColor: checked ? "rgba(16,185,129,0.45)" : T.border }]}
+                                                            >
+                                                                <View style={[styles.dot, { backgroundColor: checked ? "rgba(16,185,129,1)" : isDark ? "rgba(148,163,184,0.35)" : "rgba(100,116,139,0.35)" }]} />
+                                                                <Text style={{ color: T.text, fontWeight: "600", fontSize: 13 }}>{m.name}</Text>
+                                                            </GlassView>
+                                                        </Pressable>
+                                                    );
+                                                })}
+                                            </View>
+                                            <Text style={[styles.blockSub, { color: T.muted, marginTop: 10 }]}>
+                                                You can still change any single item below.
+                                            </Text>
+                                        </View>
+                                    ) : null}
+
                                     {items.map((item, index) => (
                                         <View key={index}>
                                             <View style={styles.blockHeader}>
@@ -721,6 +923,20 @@ export default function AddCostModal({ open, onClose }: Props) {
                                         </View>
                                     ) : null}
                                 </ScrollView>
+
+                                {scanning ? (
+                                    <View style={styles.scanOverlay}>
+                                        <View style={[styles.scanCard, { backgroundColor: isDark ? "#111827" : "#ffffff" }]}>
+                                            <ActivityIndicator color={isDark ? "#fff" : "#0F172A"} />
+                                            <Text style={[typography.subheadlineEmphasized, { color: T.text, marginTop: 12 }]}>
+                                                {receiptScan.step === "reading" ? "Reading receipt…" : "Finding items…"}
+                                            </Text>
+                                            <Text style={[typography.caption1, { color: T.muted, marginTop: 4 }]}>
+                                                {receiptScan.step === "reading" ? "On your phone" : "This takes a few seconds"}
+                                            </Text>
+                                        </View>
+                                    </View>
+                                ) : null}
                 </View>
             </KeyboardAvoidingView>
         </Modal>
@@ -866,6 +1082,33 @@ const styles = StyleSheet.create({
         marginTop: 18,
         marginBottom: 4,
         opacity: 0.9,
+    },
+
+    scanOverlay: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: "rgba(0,0,0,0.35)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    scanCard: {
+        minWidth: 200,
+        borderRadius: 20,
+        paddingVertical: 22,
+        paddingHorizontal: 24,
+        alignItems: "center",
+    },
+    receiptBox: {
+        borderRadius: 16,
+        padding: 14,
+    },
+    warningBox: {
+        marginTop: 8,
+        flexDirection: "row",
+        alignItems: "flex-start",
+        gap: 6,
+        borderRadius: 10,
+        padding: 8,
+        backgroundColor: "rgba(245,158,11,0.10)",
     },
 
     errorBox: { borderRadius: 16,

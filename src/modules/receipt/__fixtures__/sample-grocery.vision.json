@@ -1,0 +1,4 @@
+{
+  "source": "sample-grocery.jpg (synthetic test receipt, iOS Simulator, expo-text-extractor / Apple Vision)",
+  "lines": ["CORNER GROCER","12 Sample St, Sydney NSW 2000","ABN 00 000 000 000","TAX INVOICE","11/12/2026","18:42","Reg 3","Bananas 1.2kg @ 3.90/kg","Full Cream Milk 2L","Wholemeal Bread 700g","Free Range Eggs 12pk","Chicken Breast 1kg","Basmati Rice 5kg","2 @ 2.75 Tomato Tin 400g","Dish Liquid 500ml *","Paper Towel 2pk*","4.68","3.10","4.50","7.20","13.00","14.50","5.50","3.80","4.20","Member Discount","TOTAL","EFTPOS","CARD ************1234","* GST INCLUDED","-2.00","58.48","58.48","0.73","Thank you for shopping!"]
+}

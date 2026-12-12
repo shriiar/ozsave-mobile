@@ -94,7 +94,7 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 | D2g | M pays a bill only you and Cara share | n/a | Passes to you, first in its split; split unchanged | ✅ |
 | D2d | M only has bills just for themselves | n/a | No question; removed, those bills deleted | ✅ |
 | D2e | M owes money and says yes to bills | n/a | Still blocked by the money first | ✅ |
-| D3 | Bill split with M only | Allowed | "The bill D3 gym is only split with Ben Member. Change who it's split with first." | ✅ |
+| D3 | Bill split with M only | Allowed | "The bill D3 gym is only split with Ben Member. Change who it's split with first." (decided: keep blocking) | ✅ |
 | D4 | Paused bill with M | Untouched | Untouched, removal allowed | ✅ |
 | D5 | Edit a paused bill that still has M | Failed | Saves | ✅ |
 | D6 | Bills page "your share" after D1 | Not checked | $10 → $15 when the 3-way bill became 2-way (seen in the app) | ✅ |
@@ -154,8 +154,6 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 
 - **Notifications:** "Ben left the house" pushed to the others, so their app reloads without them
   having to come back to it.
-- **D3:** a bill someone else pays, split with only the leaver, still blocks leaving. We haven't
-  decided what should happen to it.
 - **Not part of this work:** pull-to-refresh on Costs didn't fire from the simulator's swipe. Worth a
   check on a real phone.
 - **Right after deploying the income change:** run the one-off script on the real database once, so

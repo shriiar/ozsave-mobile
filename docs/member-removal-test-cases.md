@@ -13,7 +13,7 @@ Ava (admin, Test House), Ben and Cara (members), Dan (admin, Other House), Eve (
 
 Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 
-**Result (second round): 45 of 46 automatic cases pass, plus the app screens checked by hand. The one that fails (E4, income) is left for a brainstorm.**
+**Result (latest round): 52 of 53 automatic cases pass, plus the app screens checked by hand. The one that fails (E4, income) is left for a brainstorm.**
 
 ---
 
@@ -30,6 +30,9 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
    payments with them) the amount, payer, split and delete are locked, because changing them would give
    the person a debt nobody can settle. Name, category, date and notes can still change.
 5. **The admin must hand admin over before leaving.** They can't remove themselves.
+6. **An admin alone in a house can delete it by leaving.** The app warns that the house and all its
+   costs, incomes, bills and payments go, and that it can't be undone. Their account stays and they
+   land on the "no house" screen, free to start or join another. Pending invites to it disappear.
 
 ---
 
@@ -97,6 +100,16 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 | D6 | Bills page "your share" after D1 | Not checked | $10 → $15 when the 3-way bill became 2-way (seen in the app) | ✅ |
 | D7 | The real hourly bill job, after removal | Cost split with M | Cost split between the 2 left | ✅ |
 
+## H. Admin alone in a house
+
+| # | Case | Before | Now | Status |
+|---|------|--------|-----|--------|
+| H1 | Admin with other members tries it | n/a | Refused: "Make someone else the admin first" | ✅ |
+| H2 | Alone, not confirmed yet | Couldn't leave at all | Asks first (409); nothing deleted | ✅ |
+| H3 | Alone, confirmed | Couldn't leave at all | House and all its data deleted; account kept, role back to member; invites to it gone; other houses untouched (also seen in the app) | ✅ |
+| H4 | Starting a new house afterwards | n/a | Works | ✅ |
+| H5 | A member (not admin) calls it | n/a | Refused (403) | ✅ |
+
 ## P. Dashboard bills planner
 
 | # | Case | Before | Now | Status |
@@ -137,8 +150,6 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
   history. They'll need it in their next house. To brainstorm.
 - **Notifications:** "Ben left the house" pushed to the others, so their app reloads without them
   having to come back to it.
-- **An admin alone in a house can't leave**: there's nobody to hand admin over to. Decide whether they
-  can delete the house, or just leave it.
 - **D3:** a bill someone else pays, split with only the leaver, still blocks leaving. We haven't
   decided what should happen to it.
 - **Not part of this work:** pull-to-refresh on Costs didn't fire from the simulator's swipe. Worth a

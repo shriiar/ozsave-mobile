@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "../../../src/context/AuthContext";
 import { UserApi } from "../../../src/modules/user/api";
+import { AdminApi } from "../../../src/modules/admin/api";
 import { useTheme } from "../../../src/context/ThemeContext";
 import { ThemeToggle } from "../../../src/components/ThemeToggle";
 import { GlassStyleToggle } from "../../../src/components/GlassStyleToggle";
@@ -178,22 +179,43 @@ export default function ProfileScreen() {
     }
   }
 
+  // The admin is alone in the house: leaving deletes it and everything in it (their account stays)
+  async function performDeleteHouse() {
+    setLeaving(true);
+    try {
+      await AdminApi.leaveAndDeleteHouse();
+      await refreshUser();
+      Toast.show({ type: "success", text1: `${houseName} was deleted`, position: "top" });
+    } catch (err: any) {
+      Alert.alert("Couldn't delete the house", err?.response?.data?.message || err?.message || "Please try again.");
+    } finally {
+      setLeaving(false);
+    }
+  }
+
   function handleLeave() {
     if (leaving) return;
-    // A house always has an admin: they hand it over first (and can't leave a house they're alone in)
     if (isAdmin) {
-      const others = members.length > 1;
+      // Others in the house: a house always has an admin, so they hand it over first
+      if (members.length > 1) {
+        Alert.alert(
+          "Make someone else the admin first",
+          `You're the admin of ${houseName}. Hand it over to another member in Users and invites, then you can leave.`,
+          [
+            { text: "Not now", style: "cancel" },
+            { text: "Users and invites", onPress: () => router.push("/profile/users" as any) },
+          ],
+        );
+        return;
+      }
+      // Alone: nobody to hand it to, so the house goes
       Alert.alert(
-        "Make someone else the admin first",
-        others
-          ? `You're the admin of ${houseName}. Hand it over to another member in Users and invites, then you can leave.`
-          : `You're the only member of ${houseName}, so there's no one to hand it over to.`,
-        others
-          ? [
-              { text: "Not now", style: "cancel" },
-              { text: "Users and invites", onPress: () => router.push("/profile/users" as any) },
-            ]
-          : [{ text: "OK" }],
+        `Delete ${houseName}?`,
+        `You're the only member, so leaving deletes the house and everything in it: all its costs, incomes, bills and payments. Your account stays. This can't be undone.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Delete house and leave", style: "destructive", onPress: () => performDeleteHouse() },
+        ],
       );
       return;
     }

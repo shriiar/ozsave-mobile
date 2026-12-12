@@ -13,7 +13,7 @@ Ava (admin, Test House), Ben and Cara (members), Dan (admin, Other House), Eve (
 
 Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 
-**Result (latest round): 52 of 53 automatic cases pass, plus the app screens checked by hand. The one that fails (E4, income) is left for a brainstorm.**
+**Result (latest round): 58 of 58 automatic cases pass, plus the app screens checked by hand. Income now belongs to the person, so E4 passes too.**
 
 ---
 
@@ -31,7 +31,7 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
    the person a debt nobody can settle. Name, category, date and notes can still change.
 5. **The admin must hand admin over before leaving.** They can't remove themselves.
 6. **An admin alone in a house can delete it by leaving.** The app warns that the house and all its
-   costs, incomes, bills and payments go, and that it can't be undone. Their account stays and they
+   costs, bills and payments go, and that it can't be undone. Their account and incomes stay and they
    land on the "no house" screen, free to start or join another. Pending invites to it disappear.
 
 ---
@@ -106,7 +106,7 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 |---|------|--------|-----|--------|
 | H1 | Admin with other members tries it | n/a | Refused: "Make someone else the admin first" | ✅ |
 | H2 | Alone, not confirmed yet | Couldn't leave at all | Asks first (409); nothing deleted | ✅ |
-| H3 | Alone, confirmed | Couldn't leave at all | House and all its data deleted; account kept, role back to member; invites to it gone; other houses untouched (also seen in the app) | ✅ |
+| H3 | Alone, confirmed | Couldn't leave at all | House and its data deleted; account and incomes kept, role back to member; invites to it gone; other houses untouched (also seen in the app) | ✅ |
 | H4 | Starting a new house afterwards | n/a | Works | ✅ |
 | H5 | A member (not admin) calls it | n/a | Refused (403) | ✅ |
 
@@ -124,7 +124,12 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 | E1 | M's app calls profile, costs, bills, balances, incomes | Not tested | All 200, nothing from the old house | ✅ |
 | E2 | M reopens the app | Setup screen | Setup screen, no old data (seen in the app) | ✅ |
 | E3 | M's saved (cached) screens | Old house data could show | Saved data is tied to account and house; a house change clears it (Costs and Bills empty after leaving) | ✅ |
-| E4 | M's own income after leaving | List goes **empty**: incomes are filed under the house | Same | 🟡 brainstorm |
+| E4 | M's own income after leaving | List goes **empty**: incomes are filed under the house | Still there: income belongs to the person (also seen in the app, with no house) | ✅ |
+| I1 | A new income | Filed under the house | No house on it | ✅ |
+| I2 | M joins another house | n/a | Income list and dashboard total come with them | ✅ |
+| I3 | Someone with no house | Couldn't add income | Can add and see it; the Income tab opens without a house | ✅ |
+| I4 | A housemate | Couldn't see it | Still can't see, open or delete it | ✅ |
+| I5 | Edit and delete | Dashboard right | Still right (totals now kept per person) | ✅ |
 | E5 | M rejoins the same house | Old costs back | Old costs back, balances still $0 | ✅ |
 | E6 | M joins a different house | Old house hidden | Hidden | ✅ |
 | E7 | M's other pending invites | Not tested | Skipped: someone in a house can't be invited | ⬜ |
@@ -146,11 +151,15 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 
 ## Still open
 
-- **E4, income:** incomes are filed under the house, so someone who leaves can't see their own income
-  history. They'll need it in their next house. To brainstorm.
 - **Notifications:** "Ben left the house" pushed to the others, so their app reloads without them
   having to come back to it.
 - **D3:** a bill someone else pays, split with only the leaver, still blocks leaving. We haven't
   decided what should happen to it.
 - **Not part of this work:** pull-to-refresh on Costs didn't fire from the simulator's swipe. Worth a
   check on a real phone.
+- **Before deploying the income change:** run the one-off script on the real database, once, so old
+  incomes and their dashboard totals move to the person:
+  `NODE_ENV=stg DATABASE_NAME=<real db> npx ts-node -r tsconfig-paths/register src/scripts/move-income-to-person.ts`
+  (tested on the test database; safe to run twice).
+- **No house, other tabs:** Costs and Bills still open for someone with no house (the redirect doesn't
+  fire on a tab switch). Only Income and Profile are meant to.

@@ -211,7 +211,7 @@ export default function ProfileScreen() {
       // Alone: nobody to hand it to, so the house goes
       Alert.alert(
         `Delete ${houseName}?`,
-        `You're the only member, so leaving deletes the house and everything in it: all its costs, incomes, bills and payments. Your account stays. This can't be undone.`,
+        `You're the only member, so leaving deletes the house and everything in it: all its costs, bills and payments. Your account and your incomes stay. This can't be undone.`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Delete house and leave", style: "destructive", onPress: () => performDeleteHouse() },

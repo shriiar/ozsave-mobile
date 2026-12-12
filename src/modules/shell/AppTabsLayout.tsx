@@ -75,7 +75,9 @@ export default function AppTabsLayout() {
       redirect(ROUTES.login);
       return;
     }
-    if (!hasHouse && pathname !== ROUTES.home) {
+    // Without a house, Home (set-up), Income (it's the person's own) and Profile still work
+    const openWithoutHouse = pathname === ROUTES.home || pathname.startsWith(TAB_PATHS.income) || pathname === TAB_PATHS.profile;
+    if (!hasHouse && !openWithoutHouse) {
       redirect(ROUTES.home);
       return;
     }

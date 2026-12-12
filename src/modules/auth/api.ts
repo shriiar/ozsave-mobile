@@ -17,6 +17,21 @@ export const AuthApi = {
     return apiRequest<ApiResponse<{ accessToken: string }>>("POST", "/auth/login", data);
   },
 
+  /** Emails a 6-digit reset code (same answer whether or not the email has an account). */
+  forgotPassword(email: string) {
+    return apiRequest<ApiResponse<{ message: string; resendInSeconds: number }>>("POST", "/verification/password/forgot", { email });
+  },
+
+  /** Checks a reset code before asking for the new password. A wrong code uses up one of 5 tries. */
+  checkResetCode(email: string, code: string) {
+    return apiRequest<ApiResponse<{ message: string }>>("PUT", "/verification/password/check", { email, code });
+  },
+
+  /** Sets the new password and returns a token, so the person is signed in. */
+  resetPassword(email: string, code: string, password: string) {
+    return apiRequest<ApiResponse<{ message: string; accessToken: string }>>("PUT", "/verification/password/reset", { email, code, password });
+  },
+
   async me(): Promise<User> {
     const res = await apiRequest<ApiResponse<User>>("GET", "/user/profile");
     return res.data;

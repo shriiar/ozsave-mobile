@@ -74,17 +74,17 @@ function dateFromYmd(ymd: string) {
     const [y, m, d] = ymd.split("-").map(Number);
     return new Date(y, (m || 1) - 1, d || 1);
 }
-function niceDate(ymd: string, withYear = false) {
+export function niceDate(ymd: string, withYear = false) {
     const d = dateFromYmd(ymd);
     const showYear = withYear || d.getFullYear() !== new Date().getFullYear();
     return d.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", ...(showYear ? { year: "numeric" } : {}) });
 }
-function addMonths(ymd: string, n: number) {
+export function addMonths(ymd: string, n: number) {
     const d = dateFromYmd(ymd);
     d.setMonth(d.getMonth() + n);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-function money(n: number) {
+export function money(n: number) {
     return `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 

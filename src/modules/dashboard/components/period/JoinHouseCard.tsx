@@ -1,7 +1,7 @@
 // Top of the dashboard when you're not in a house. Costs and income work on your own; this says how to
 // split costs with others: accept an invite (shown here when there is one) or start your own house.
 import React, { useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../../../context/ThemeContext";
 import { useAuth } from "../../../../context/AuthContext";
@@ -19,6 +19,20 @@ export function JoinHouseCard() {
         onAccepted: refreshUser,
     });
     const busy = accepting || declining;
+
+    function confirmJoin(id: string, name: string) {
+        Alert.alert(`Join ${name}?`, "Your own costs, bills and income stay yours. You'll be able to split new costs and bills with the house.", [
+            { text: "Cancel", style: "cancel" },
+            { text: "Join", style: "default", onPress: () => acceptInvitation(id) },
+        ]);
+    }
+
+    function confirmDecline(id: string, name: string) {
+        Alert.alert(`Decline ${name}'s invite?`, "They'll need to invite you again if you change your mind.", [
+            { text: "Cancel", style: "cancel" },
+            { text: "Decline", style: "destructive", onPress: () => declineInvitation(id) },
+        ]);
+    }
 
     const T = useMemo(
         () => ({
@@ -54,7 +68,7 @@ export function JoinHouseCard() {
                         </Text>
                         <Pressable
                             disabled={busy}
-                            onPress={() => declineInvitation(h._id)}
+                            onPress={() => confirmDecline(h._id, h.name)}
                             hitSlop={6}
                             style={({ pressed }) => [styles.pill, { backgroundColor: T.soft, opacity: pressed || busy ? 0.6 : 1 }]}
                         >
@@ -62,7 +76,7 @@ export function JoinHouseCard() {
                         </Pressable>
                         <Pressable
                             disabled={busy}
-                            onPress={() => acceptInvitation(h._id)}
+                            onPress={() => confirmJoin(h._id, h.name)}
                             hitSlop={6}
                             style={({ pressed }) => [styles.pill, { backgroundColor: T.accent, opacity: pressed || busy ? 0.6 : 1 }]}
                         >

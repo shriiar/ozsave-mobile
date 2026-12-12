@@ -100,7 +100,7 @@ function dateFromYmd(ymd: string) {
     return new Date(y, m - 1, d);
 }
 
-function prettyDate(ymd: string) {
+export function prettyDate(ymd: string) {
     return dateFromYmd(ymd).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
@@ -395,8 +395,11 @@ export function DateRow({
     isDark,
     T,
     label = "Date",
+    minimumYmd,
 }: {
     label?: string;
+    /** Earliest date the picker allows (YYYY-MM-DD) */
+    minimumYmd?: string;
     valueYmd: string;
     onChangeYmd: (v: string) => void;
     disabled: boolean;
@@ -438,6 +441,7 @@ export function DateRow({
                                     value={valueDate}
                                     mode="date"
                                     display="inline"
+                                    minimumDate={minimumYmd ? dateFromYmd(minimumYmd) : undefined}
                                     accentColor={T.accent}
                                     onChange={onChange}
                                     themeVariant={isDark ? "dark" : "light"}
@@ -452,7 +456,13 @@ export function DateRow({
                         </Pressable>
                     </Modal>
                 ) : (
-                    <DateTimePicker value={valueDate} mode="date" display="default" onChange={onChange} />
+                    <DateTimePicker
+                        value={valueDate}
+                        mode="date"
+                        display="default"
+                        minimumDate={minimumYmd ? dateFromYmd(minimumYmd) : undefined}
+                        onChange={onChange}
+                    />
                 )
             ) : null}
         </>

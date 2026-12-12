@@ -11,7 +11,7 @@ export default function AuthLayout() {
         animation: "fade",
         gestureEnabled: false,
         animationDuration: 220,
-        contentStyle: { backgroundColor: resolvedTheme === "dark" ? "#0a0a0a" : "#ffffff" },
+        contentStyle: { backgroundColor: resolvedTheme === "dark" ? "#000000" : "#F2F2F7" },
       }}
     />
   );

@@ -4,7 +4,6 @@ import { GlassView } from "expo-glass-effect";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../../../context/ThemeContext";
-import { useGlassStyle } from "../../../../context/GlassStyleContext";
 import { typography } from "../../../../theme/typography";
 
 export type RangeKey = "7d" | "14d" | "30d";
@@ -31,7 +30,6 @@ export function DashboardHeader(props: {
   onLayout?: (e: LayoutChangeEvent) => void;
 }) {
   const { resolvedTheme } = useTheme();
-  const { glassStyle } = useGlassStyle();
   const isDark = resolvedTheme === "dark";
   const insets = useSafeAreaInsets();
 
@@ -128,7 +126,6 @@ export function DashboardHeader(props: {
 
   return (
     <GlassView
-      glassEffectStyle={glassStyle}
       colorScheme={isDark ? "dark" : "light"}
       onLayout={props.onLayout}
       style={[styles.header, { paddingTop: insets.top + 8 }]}
@@ -206,7 +203,7 @@ export function DashboardHeader(props: {
           accessibilityRole="button"
           accessibilityLabel="Previous period"
         >
-          <GlassView glassEffectStyle={glassStyle} isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.stepperBtn}>
+          <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.stepperBtn}>
             <Ionicons name="chevron-back" size={18} color={textPrimary} />
           </GlassView>
         </Pressable>
@@ -229,7 +226,7 @@ export function DashboardHeader(props: {
           accessibilityLabel="Next period"
           accessibilityState={{ disabled: !props.canGoForward }}
         >
-          <GlassView glassEffectStyle={glassStyle} isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.stepperBtn}>
+          <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.stepperBtn}>
             <Ionicons name="chevron-forward" size={18} color={textPrimary} />
           </GlassView>
         </Pressable>

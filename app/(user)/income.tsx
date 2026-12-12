@@ -25,7 +25,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScrollToTop } from "@/src/hooks/useScrollToTop";
 import { useRemountOnThemeRefocus } from "@/src/hooks/useRemountOnThemeRefocus";
 import { useTheme } from "@/src/context/ThemeContext";
-import { useGlassStyle } from "@/src/context/GlassStyleContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { typography } from "@/src/theme/typography";
 import { accentColor } from "@/src/theme/accent";
@@ -188,7 +187,6 @@ function IncomeCard({
     onSwipeOpen: (id: string, closeFn: () => void) => void;
     onSwipeClose: (id: string) => void;
 }) {
-    const { glassStyle } = useGlassStyle();
     const swipeRef = useRef<Swipeable>(null);
     const closeSelf = () => swipeRef.current?.close();
     // Pressable only cancels its own tap when the touch leaves its bounds —
@@ -234,7 +232,6 @@ function IncomeCard({
                             accessibilityLabel={`Mark ${item.name} as received`}
                         >
                             <GlassView
-                                glassEffectStyle={glassStyle}
                                 isInteractive
                                 tintColor="rgba(52,199,89,0.95)"
                                 colorScheme={isDark ? "dark" : "light"}
@@ -258,7 +255,6 @@ function IncomeCard({
                         accessibilityLabel={`Delete ${item.name}`}
                     >
                         <GlassView
-                            glassEffectStyle={glassStyle}
                             isInteractive
                             tintColor="rgba(239,68,68,0.95)"
                             colorScheme={isDark ? "dark" : "light"}
@@ -353,7 +349,6 @@ export default function IncomeScreen() {
     const listRef = useScrollToTop<FlatList>("/income");
     const remountKey = useRemountOnThemeRefocus();
     const isFocused = useIsFocused();
-    const { glassStyle } = useGlassStyle();
 
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
@@ -603,7 +598,6 @@ export default function IncomeScreen() {
         <>
             <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
                 <GlassView
-                    glassEffectStyle={glassStyle}
                     colorScheme={isDark ? "dark" : "light"}
                     onLayout={(e) => {
                         const next = Math.ceil(e.nativeEvent.layout.height);
@@ -636,7 +630,6 @@ export default function IncomeScreen() {
                             }}
                         >
                             <GlassView
-                                glassEffectStyle={glassStyle}
                                 isInteractive
                                 colorScheme={isDark ? "dark" : "light"}
                                 style={styles.filterBtn}
@@ -662,7 +655,6 @@ export default function IncomeScreen() {
                             onPress={() => setAddOpen(true)}
                         >
                             <GlassView
-                                glassEffectStyle={glassStyle}
                                 isInteractive
                                 tintColor={accentColor(isDark)}
                                 colorScheme={isDark ? "dark" : "light"}

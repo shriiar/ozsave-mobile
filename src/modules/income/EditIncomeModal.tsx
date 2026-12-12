@@ -10,7 +10,6 @@ import { GlassView } from "expo-glass-effect";
 import { useQuery } from "@tanstack/react-query";
 
 import { useTheme } from "../../context/ThemeContext";
-import { useGlassStyle } from "../../context/GlassStyleContext";
 import { typography } from "../../theme/typography";
 import { IncomeApi, type FullIncome, type IncomeSource, type IncomeStatus, type IncomeType } from "./api";
 import { useUpdateIncome } from "./hooks/useIncomeApi";
@@ -41,7 +40,6 @@ function firstName(name?: string) {
 
 export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
     const { resolvedTheme } = useTheme();
-    const { glassStyle } = useGlassStyle();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
 
@@ -171,7 +169,7 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
                     {/* Header */}
                     <View style={styles.header}>
                         <Pressable onPress={requestClose} disabled={saving} hitSlop={10}>
-                            <GlassView glassEffectStyle={glassStyle} isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
+                            <GlassView isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
                                 <Ionicons name="close" size={18} color={T.text} />
                             </GlassView>
                         </Pressable>
@@ -179,7 +177,7 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
                         <Text style={[typography.headline, { color: T.text }]}>Edit income</Text>
 
                         <Pressable onPress={handleSave} disabled={busy || isError} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
-                            <GlassView glassEffectStyle={glassStyle} isInteractive={!busy} tintColor={T.accent} colorScheme={isDark ? "dark" : "light"} style={styles.saveBtn}>
+                            <GlassView isInteractive={!busy} tintColor={T.accent} colorScheme={isDark ? "dark" : "light"} style={styles.saveBtn}>
                                 {saving ? (
                                     <ActivityIndicator color="#fff" size="small" />
                                 ) : (

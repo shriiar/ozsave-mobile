@@ -7,7 +7,6 @@ import { Modal, Pressable, ScrollView, Text, View, StyleSheet } from "react-nati
 import { GlassView } from "expo-glass-effect";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/src/context/ThemeContext";
-import { useGlassStyle } from "@/src/context/GlassStyleContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { DateRangePicker } from "@/src/components/DateRangePicker";
 import { typography } from "@/src/theme/typography";
@@ -84,7 +83,6 @@ function rangeLabel(from: string, to: string) {
 
 export default function CostFilterModal({ open, members, draft, setDraft, onApply, onClear, onClose }: Props) {
     const { resolvedTheme } = useTheme();
-    const { glassStyle } = useGlassStyle();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
     const { user } = useAuth();
@@ -120,7 +118,7 @@ export default function CostFilterModal({ open, members, draft, setDraft, onAppl
                 {/* Header */}
                 <View style={costFormStyles.header}>
                     <Pressable onPress={onClose} hitSlop={10}>
-                        <GlassView glassEffectStyle={glassStyle} isInteractive colorScheme={isDark ? "dark" : "light"} style={costFormStyles.closeBtn}>
+                        <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={costFormStyles.closeBtn}>
                             <Ionicons name="close" size={18} color={T.text} />
                         </GlassView>
                     </Pressable>
@@ -129,7 +127,6 @@ export default function CostFilterModal({ open, members, draft, setDraft, onAppl
 
                     <Pressable onPress={onApply} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
                         <GlassView
-                            glassEffectStyle={glassStyle}
                             isInteractive
                             tintColor={T.accent}
                             colorScheme={isDark ? "dark" : "light"}

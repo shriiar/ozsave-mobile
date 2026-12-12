@@ -20,7 +20,6 @@ import { GlassView } from "expo-glass-effect";
 
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
-import { useGlassStyle } from "../../context/GlassStyleContext";
 import { fireScrollToTop } from "../../lib/scrollToTop";
 import { ThemeToggle } from "../../components/ThemeToggle";
 
@@ -54,12 +53,10 @@ function GlassSurface({
   expanded: boolean;
   fallbackStyle: any;
 }) {
-  const { glassStyle } = useGlassStyle();
   if (Platform.OS === "ios") {
     return (
       <GlassView
         style={styles.glassFill}
-        glassEffectStyle={glassStyle}
         colorScheme={isDark ? "dark" : "light"}
       >
         {children}

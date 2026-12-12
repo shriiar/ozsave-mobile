@@ -7,7 +7,6 @@ import { Modal, Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 
 import { GlassView } from "expo-glass-effect";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/src/context/ThemeContext";
-import { useGlassStyle } from "@/src/context/GlassStyleContext";
 import { DateRangePicker } from "@/src/components/DateRangePicker";
 import { typography } from "@/src/theme/typography";
 import { Expandable, SectionHeader, Separator, costFormStyles, useTokens } from "../cost/AddCostModal";
@@ -69,7 +68,6 @@ function rangeLabel(from: string, to: string) {
 
 export default function IncomeFilterModal({ open, draft, setDraft, onApply, onClear, onClose }: Props) {
     const { resolvedTheme } = useTheme();
-    const { glassStyle } = useGlassStyle();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
 
@@ -96,7 +94,7 @@ export default function IncomeFilterModal({ open, draft, setDraft, onApply, onCl
                 {/* Header */}
                 <View style={costFormStyles.header}>
                     <Pressable onPress={onClose} hitSlop={10}>
-                        <GlassView glassEffectStyle={glassStyle} isInteractive colorScheme={isDark ? "dark" : "light"} style={costFormStyles.closeBtn}>
+                        <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={costFormStyles.closeBtn}>
                             <Ionicons name="close" size={18} color={T.text} />
                         </GlassView>
                     </Pressable>
@@ -105,7 +103,6 @@ export default function IncomeFilterModal({ open, draft, setDraft, onApply, onCl
 
                     <Pressable onPress={onApply} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
                         <GlassView
-                            glassEffectStyle={glassStyle}
                             isInteractive
                             tintColor={T.accent}
                             colorScheme={isDark ? "dark" : "light"}

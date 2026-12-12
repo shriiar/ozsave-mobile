@@ -14,7 +14,6 @@ import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
 import { useAuth } from "../../src/context/AuthContext";
 import { useTheme } from "../../src/context/ThemeContext";
-import { useGlassStyle } from "../../src/context/GlassStyleContext";
 import { typography } from "../../src/theme/typography";
 import { accentColor } from "../../src/theme/accent";
 import { useScrollToTop } from "../../src/hooks/useScrollToTop";
@@ -242,7 +241,6 @@ function BillCard({
     onSwipeOpen: (id: string, closeFn: () => void) => void;
     onSwipeClose: (id: string) => void;
 }) {
-    const { glassStyle } = useGlassStyle();
     const swipeRef = useRef<Swipeable>(null);
     const closeSelf = () => swipeRef.current?.close();
     // Pressable only cancels its own tap when the touch leaves its bounds —
@@ -298,7 +296,6 @@ function BillCard({
                         accessibilityLabel={`Delete ${item.name}`}
                     >
                         <GlassView
-                            glassEffectStyle={glassStyle}
                             isInteractive
                             tintColor="rgba(239,68,68,0.95)"
                             colorScheme={isDark ? "dark" : "light"}
@@ -389,7 +386,6 @@ export default function BillingScreen() {
     const listRef = useScrollToTop<FlatList>("/billing");
     const remountKey = useRemountOnThemeRefocus();
     const isFocused = useIsFocused();
-    const { glassStyle } = useGlassStyle();
 
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
@@ -501,7 +497,6 @@ export default function BillingScreen() {
         <>
             <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
                 <GlassView
-                    glassEffectStyle={glassStyle}
                     colorScheme={isDark ? "dark" : "light"}
                     onLayout={(e) => {
                         const next = Math.ceil(e.nativeEvent.layout.height);
@@ -521,7 +516,6 @@ export default function BillingScreen() {
                         </View>
                         <Pressable style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]} onPress={() => setAddOpen(true)}>
                             <GlassView
-                                glassEffectStyle={glassStyle}
                                 isInteractive
                                 tintColor={accentColor(isDark)}
                                 colorScheme={isDark ? "dark" : "light"}

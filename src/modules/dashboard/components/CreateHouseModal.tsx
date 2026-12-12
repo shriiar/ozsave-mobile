@@ -15,7 +15,6 @@ import { useMutation } from "@tanstack/react-query";
 import { HouseApi } from "../../house/api";
 import { useAuth } from "../../../context/AuthContext";
 import { useTheme } from "../../../context/ThemeContext";
-import { useGlassStyle } from "../../../context/GlassStyleContext";
 import { typography } from "../../../theme/typography";
 
 type Props = {
@@ -29,7 +28,6 @@ export default function CreateHouseModal({ open, onClose }: Props) {
 
   const { refreshUser } = useAuth();
   const { resolvedTheme } = useTheme();
-  const { glassStyle } = useGlassStyle();
   const isDark = resolvedTheme === "dark";
 
   const T = useMemo(() => {
@@ -143,7 +141,6 @@ export default function CreateHouseModal({ open, onClose }: Props) {
                   hitSlop={10}
                 >
                   <GlassView
-                    glassEffectStyle={glassStyle}
                     isInteractive={!busy}
                     colorScheme={isDark ? "dark" : "light"}
                     style={styles.iconBtn}
@@ -195,7 +192,6 @@ export default function CreateHouseModal({ open, onClose }: Props) {
                     style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }, busy && { opacity: 0.5 }]}
                   >
                     <GlassView
-                      glassEffectStyle={glassStyle}
                       isInteractive={!busy}
                       tintColor={isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
                       colorScheme={isDark ? "dark" : "light"}
@@ -214,7 +210,6 @@ export default function CreateHouseModal({ open, onClose }: Props) {
                     ]}
                   >
                     <GlassView
-                      glassEffectStyle={glassStyle}
                       isInteractive
                       tintColor="#4F46E5"
                       colorScheme={isDark ? "dark" : "light"}

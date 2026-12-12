@@ -21,7 +21,6 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { GlassView } from "expo-glass-effect";
 import { useTheme } from "../../context/ThemeContext";
-import { useGlassStyle } from "../../context/GlassStyleContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAddBilling } from "./hooks/useBillingApi";
 import { typography } from "../../theme/typography";
@@ -159,7 +158,6 @@ export function repeatSummary(frequency: Frequency, startDate: string, hasEnd: b
 
 export default function AddBillingModal({ open, onClose }: Props) {
     const { resolvedTheme } = useTheme();
-    const { glassStyle } = useGlassStyle();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
     const { user } = useAuth();
@@ -267,7 +265,7 @@ export default function AddBillingModal({ open, onClose }: Props) {
                     {/* Header */}
                     <View style={styles.header}>
                         <Pressable onPress={requestClose} disabled={saving} hitSlop={10}>
-                            <GlassView glassEffectStyle={glassStyle} isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
+                            <GlassView isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
                                 <Ionicons name="close" size={18} color={T.text} />
                             </GlassView>
                         </Pressable>
@@ -275,7 +273,7 @@ export default function AddBillingModal({ open, onClose }: Props) {
                         <Text style={[typography.headline, { color: T.text }]}>Add bill</Text>
 
                         <Pressable onPress={handleSave} disabled={saving} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
-                            <GlassView glassEffectStyle={glassStyle} isInteractive={!saving} tintColor={T.accent} colorScheme={isDark ? "dark" : "light"} style={styles.saveBtn}>
+                            <GlassView isInteractive={!saving} tintColor={T.accent} colorScheme={isDark ? "dark" : "light"} style={styles.saveBtn}>
                                 {saving ? (
                                     <ActivityIndicator color="#fff" size="small" />
                                 ) : (

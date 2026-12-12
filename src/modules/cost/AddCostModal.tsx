@@ -36,7 +36,6 @@ import Animated, {
 } from "react-native-reanimated";
 import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { useTheme } from "../../context/ThemeContext";
-import { useGlassStyle } from "../../context/GlassStyleContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAddCost } from "./hooks/useCostApi";
 import { typography } from "../../theme/typography";
@@ -539,7 +538,6 @@ export function CategoryPill({
 
 export default function AddCostModal({ open, onClose }: Props) {
     const { resolvedTheme } = useTheme();
-    const { glassStyle } = useGlassStyle();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
     const { user } = useAuth();
@@ -846,7 +844,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                     {/* Header */}
                     <View style={styles.header}>
                         <Pressable onPress={requestClose} disabled={busy} hitSlop={10}>
-                            <GlassView glassEffectStyle={glassStyle} isInteractive={!busy} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
+                            <GlassView isInteractive={!busy} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
                                 <Ionicons name="close" size={18} color={T.text} />
                             </GlassView>
                         </Pressable>
@@ -855,7 +853,6 @@ export default function AddCostModal({ open, onClose }: Props) {
 
                         <Pressable onPress={handleSave} disabled={busy} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
                             <GlassView
-                                glassEffectStyle={glassStyle}
                                 isInteractive={!busy}
                                 tintColor={T.accent}
                                 colorScheme={isDark ? "dark" : "light"}

@@ -21,7 +21,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { GlassView } from "expo-glass-effect";
 
 import { useTheme } from "../../context/ThemeContext";
-import { useGlassStyle } from "../../context/GlassStyleContext";
 import { typography } from "../../theme/typography";
 import { useAddIncome } from "./hooks/useIncomeApi";
 import type { AddIncomePayload, IncomeType } from "./api";
@@ -273,7 +272,6 @@ export function TagsAndNotes({
 
 export default function AddIncomeModal({ open, onClose }: Props) {
     const { resolvedTheme } = useTheme();
-    const { glassStyle } = useGlassStyle();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
 
@@ -368,7 +366,7 @@ export default function AddIncomeModal({ open, onClose }: Props) {
                     {/* Header */}
                     <View style={styles.header}>
                         <Pressable onPress={requestClose} disabled={saving} hitSlop={10}>
-                            <GlassView glassEffectStyle={glassStyle} isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
+                            <GlassView isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
                                 <Ionicons name="close" size={18} color={T.text} />
                             </GlassView>
                         </Pressable>
@@ -377,7 +375,6 @@ export default function AddIncomeModal({ open, onClose }: Props) {
 
                         <Pressable onPress={handleSave} disabled={saving} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
                             <GlassView
-                                glassEffectStyle={glassStyle}
                                 isInteractive={!saving}
                                 tintColor={T.accent}
                                 colorScheme={isDark ? "dark" : "light"}

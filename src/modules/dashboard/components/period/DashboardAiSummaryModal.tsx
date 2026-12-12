@@ -14,7 +14,6 @@ import { GlassView } from "expo-glass-effect";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useTheme } from "@/src/context/ThemeContext";
-import { useGlassStyle } from "@/src/context/GlassStyleContext";
 import { typography } from "@/src/theme/typography";
 import { DashboardApi, GeminiSummaryResponse } from "../../api";
 
@@ -183,7 +182,6 @@ function RevealBlock({
 
 export default function DashboardAiSummaryModal({ open, onClose }: Props) {
   const { resolvedTheme } = useTheme();
-  const { glassStyle } = useGlassStyle();
   const isDark = resolvedTheme === "dark";
   const insets = useSafeAreaInsets();
 
@@ -263,7 +261,6 @@ export default function DashboardAiSummaryModal({ open, onClose }: Props) {
 
                 <Pressable onPress={onClose} style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}>
                   <GlassView
-                    glassEffectStyle={glassStyle}
                     isInteractive
                     colorScheme={isDark ? "dark" : "light"}
                     style={[styles.closeBtn, { borderColor: T.border }]}
@@ -310,7 +307,6 @@ export default function DashboardAiSummaryModal({ open, onClose }: Props) {
                     <RevealBlock visible delay={REVEAL_BASE + REVEAL_STEP * 2}>
                       <Pressable onPress={loadSummary} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
                         <GlassView
-                          glassEffectStyle={glassStyle}
                           isInteractive
                           tintColor={T.primary}
                           colorScheme={isDark ? "dark" : "light"}

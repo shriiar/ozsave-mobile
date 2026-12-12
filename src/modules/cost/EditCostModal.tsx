@@ -21,7 +21,6 @@ import { GlassView } from "expo-glass-effect";
 import { useQuery } from "@tanstack/react-query";
 
 import { useTheme } from "../../context/ThemeContext";
-import { useGlassStyle } from "../../context/GlassStyleContext";
 import { useAuth } from "../../context/AuthContext";
 import { CostApi, FullCost } from "./api";
 import { useUpdateCost } from "./hooks/useCostApi";
@@ -82,7 +81,6 @@ function validate(form: FormState, solo = false): Errors {
 
 export default function EditCostModal({ open, costId, onClose }: Props) {
     const { resolvedTheme } = useTheme();
-    const { glassStyle } = useGlassStyle();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
     const { user } = useAuth();
@@ -257,7 +255,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                     {/* Header */}
                     <View style={styles.header}>
                         <Pressable onPress={requestClose} disabled={saving} hitSlop={10}>
-                            <GlassView glassEffectStyle={glassStyle} isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
+                            <GlassView isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
                                 <Ionicons name="close" size={18} color={T.text} />
                             </GlassView>
                         </Pressable>
@@ -266,7 +264,6 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
 
                         <Pressable onPress={handleSave} disabled={busy} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
                             <GlassView
-                                glassEffectStyle={glassStyle}
                                 isInteractive={!busy}
                                 tintColor={T.accent}
                                 colorScheme={isDark ? "dark" : "light"}

@@ -21,7 +21,6 @@ import { useLocalSearchParams } from "expo-router";
 
 import { useAuth } from "../../src/context/AuthContext";
 import { useTheme } from "../../src/context/ThemeContext";
-import { useGlassStyle } from "../../src/context/GlassStyleContext";
 import { typography } from "../../src/theme/typography";
 import { accentColor } from "../../src/theme/accent";
 // Old pill nav bar shell — replaced by the native tab bar at app/(user)/_layout.tsx.
@@ -262,7 +261,6 @@ function CostCard({
     onSwipeOpen: (id: string, closeFn: () => void) => void;
     onSwipeClose: (id: string) => void;
 }) {
-    const { glassStyle } = useGlassStyle();
     const cc = catColor(item.category);
     const swipeRef = useRef<Swipeable>(null);
     const closeSelf = () => swipeRef.current?.close();
@@ -320,7 +318,6 @@ function CostCard({
                         hitSlop={10}
                     >
                         <GlassView
-                            glassEffectStyle={glassStyle}
                             isInteractive
                             tintColor="rgba(239,68,68,0.95)"
                             colorScheme={isDark ? "dark" : "light"}
@@ -411,7 +408,6 @@ export default function CostScreen() {
     const listRef = useScrollToTop<FlatList>("/cost");
     const remountKey = useRemountOnThemeRefocus();
     const isFocused = useIsFocused();
-    const { glassStyle } = useGlassStyle();
 
     const { user } = useAuth();
     const members = useMemo(() => ((user as any)?.house?.members ?? []), [user]);
@@ -661,7 +657,6 @@ export default function CostScreen() {
         <>
             <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
                 <GlassView
-                    glassEffectStyle={glassStyle}
                     colorScheme={isDark ? "dark" : "light"}
                     onLayout={(e) => {
                         const next = Math.ceil(e.nativeEvent.layout.height);
@@ -694,7 +689,6 @@ export default function CostScreen() {
                             }}
                         >
                             <GlassView
-                                glassEffectStyle={glassStyle}
                                 isInteractive
                                 colorScheme={isDark ? "dark" : "light"}
                                 style={styles.filterBtn}
@@ -720,7 +714,6 @@ export default function CostScreen() {
                             onPress={() => setAddOpen(true)}
                         >
                             <GlassView
-                                glassEffectStyle={glassStyle}
                                 isInteractive
                                 tintColor={accentColor(isDark)}
                                 colorScheme={isDark ? "dark" : "light"}

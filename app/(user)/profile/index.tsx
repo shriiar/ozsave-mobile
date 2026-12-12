@@ -26,7 +26,6 @@ import { AdminApi } from "../../../src/modules/admin/api";
 import { HouseCodeRow, JoinRequestsSection } from "../../../src/modules/house/HouseCodeSection";
 import { useTheme } from "../../../src/context/ThemeContext";
 import { ThemeToggle } from "../../../src/components/ThemeToggle";
-import { GlassStyleToggle } from "../../../src/components/GlassStyleToggle";
 import { typography } from "../../../src/theme/typography";
 import { useScrollToTop } from "../../../src/hooks/useScrollToTop";
 import { useRemountOnThemeRefocus } from "../../../src/hooks/useRemountOnThemeRefocus";
@@ -471,16 +470,6 @@ export default function ProfileScreen() {
               Theme
             </Text>
             <ThemeToggle />
-          </View>
-          <Separator T={T} inset={60} />
-          <View style={styles.row}>
-            <View style={[styles.iconSquare, { backgroundColor: "#30B0C7" }]}>
-              <Ionicons name="sparkles" size={15} color="#FFFFFF" />
-            </View>
-            <Text style={[typography.body, { color: T.text, flex: 1 }]}>
-              Glass style
-            </Text>
-            <GlassStyleToggle />
           </View>
         </View>
 

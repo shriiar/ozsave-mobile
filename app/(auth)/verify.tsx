@@ -83,7 +83,15 @@ export default function Verify() {
             setInfo("New code sent. Check your inbox and spam folder.");
             boxes.current?.clear();
         } catch (err: any) {
-            setError(authError(err, "Couldn't send a new code. Try again."));
+            // The server keeps its own wait between codes: show its countdown instead of an error
+            const wait = Number(String(err?.message ?? "").match(/Wait (\d+) seconds/)?.[1]);
+            if (err?.response?.status === 429 && wait > 0) {
+                const end = Date.now() + wait * 1000;
+                await setVerifyCooldown(emailStr, end).catch(() => {});
+                setResendAt(end);
+            } else {
+                setError(authError(err, "Couldn't send a new code. Try again."));
+            }
         } finally {
             setResending(false);
         }

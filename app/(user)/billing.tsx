@@ -516,7 +516,7 @@ export default function BillingScreen() {
                         <View style={{ flex: 1 }}>
                             <Text style={[typography.headline, { color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" }]}>Bills</Text>
                             <Text style={[typography.footnote, styles.h2, { color: isDark ? "rgba(148,163,184,0.95)" : "#64748B" }]}>
-                                Repeating bills for your house
+                                {(user as any)?.house ? "Repeating bills for your house" : "Your repeating bills"}
                             </Text>
                         </View>
                         <Pressable style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]} onPress={() => setAddOpen(true)}>

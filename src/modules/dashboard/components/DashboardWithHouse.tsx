@@ -451,17 +451,17 @@ export default function DashboardWithHouse({
           <DashboardBarChart data={barData} />
         </AnimatedCard>
 
-        {/* Bills and balances belong to a house */}
+        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+          Bills
+        </Text>
+
+        <AnimatedCard delay={90} revision={revision}>
+          <BillingSavingsPlannerCard data={period?.billingSavingsPlanner} />
+        </AnimatedCard>
+
+        {/* Balances (who owes who) belong to a house */}
         {house ? (
           <>
-            <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-              Bills
-            </Text>
-
-            <AnimatedCard delay={90} revision={revision}>
-              <BillingSavingsPlannerCard data={period?.billingSavingsPlanner} />
-            </AnimatedCard>
-
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
               Balances
             </Text>

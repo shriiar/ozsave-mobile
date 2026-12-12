@@ -353,6 +353,9 @@ export default function EditBillingModal({
   }, [user]);
 
   const currentUserId = (user as any)?._id as string | undefined;
+  const hasHouse = !!(user as any)?.house;
+  /** Nobody but you to pick (no house, or alone in one): it's just your bill, so the pickers are hidden */
+  const solo = new Set([...members.map((m) => String(m._id)), currentUserId ?? ""]).size <= 1;
 
   const { data: billing, isLoading } = useBilling(billingId, open);
   const updateBilling = useUpdateBilling();
@@ -507,10 +510,6 @@ export default function EditBillingModal({
 
   function buildPayload() {
     if (!billingId) throw new Error("Missing billing id");
-    if (!members.length) {
-      throw new Error("No members in this house. You cannot edit a billing yet.");
-    }
-
     const name = form.name.trim();
     if (!name || name.length < 3 || name.length > 20) {
       throw new Error("Name must be 3-20 characters.");
@@ -525,11 +524,11 @@ export default function EditBillingModal({
       throw new Error("Category is required.");
     }
 
-    if (!form.paidBy) {
+    if (!solo && !form.paidBy) {
       throw new Error("Select who pays.");
     }
 
-    if (!form.sharedBy.length) {
+    if (!solo && !form.sharedBy.length) {
       throw new Error("Select at least one member.");
     }
 
@@ -549,8 +548,8 @@ export default function EditBillingModal({
         nextRunAt: form.nextRunAt
           ? new Date(form.nextRunAt).toISOString()
           : undefined,
-        paidBy: form.paidBy,
-        sharedBy: form.sharedBy,
+        // just yours: left out (the server keeps you)
+        ...(solo ? {} : { paidBy: form.paidBy, sharedBy: form.sharedBy }),
         notes: form.notes.trim() || undefined,
         isActive: form.isActive,
       },
@@ -892,189 +891,202 @@ export default function EditBillingModal({
                         />
                       </View>
 
-                      <View>
-                        <View style={styles.blockHeader}>
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.blockTitle, { color: T.text }]}>
-                              Paid by
-                            </Text>
-                            <Text style={[styles.blockSub, { color: T.muted }]}>
-                              Choose the member who pays this billing.
-                            </Text>
-                          </View>
+                      {solo ? (
+                        <View style={{ flexDirection: "row", gap: 6, alignItems: "flex-start" }}>
+                          <Ionicons name="person-outline" size={14} color={T.muted} />
+                          <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
+                            {hasHouse
+                              ? "This bill is just yours. To split bills, invite people to your house from Profile."
+                              : "This bill is just yours. To split bills with others, ask a house admin to invite you."}
+                          </Text>
                         </View>
+                      ) : (
+                        <>
+                          <View>
+                            <View style={styles.blockHeader}>
+                              <View style={{ flex: 1 }}>
+                                <Text style={[styles.blockTitle, { color: T.text }]}>
+                                  Paid by
+                                </Text>
+                                <Text style={[styles.blockSub, { color: T.muted }]}>
+                                  Choose the member who pays this billing.
+                                </Text>
+                              </View>
+                            </View>
 
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            flexWrap: "wrap",
-                            gap: 10,
-                            marginTop: 4,
-                          }}
-                        >
-                          {members.map((m) => {
-                            const active = form.paidBy === m._id;
-                            return (
-                              <Pressable
-                                key={m._id}
-                                disabled={saving}
-                                onPress={() => update("paidBy", m._id)}
-                                style={({ pressed }) => [
-                                  { opacity: pressed ? 0.9 : 1 },
-                                ]}
-                              >
-                                <GlassView
-                                  glassEffectStyle={glassStyle}
-                                  isInteractive={!saving}
-                                  tintColor={active ? "rgba(79,70,229,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
-                                  colorScheme={isDark ? "dark" : "light"}
-                                  style={[
-                                    styles.memberChip,
-                                    { borderColor: active ? "rgba(79,70,229,0.45)" : T.border },
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                flexWrap: "wrap",
+                                gap: 10,
+                                marginTop: 4,
+                              }}
+                            >
+                              {members.map((m) => {
+                                const active = form.paidBy === m._id;
+                                return (
+                                  <Pressable
+                                    key={m._id}
+                                    disabled={saving}
+                                    onPress={() => update("paidBy", m._id)}
+                                    style={({ pressed }) => [
+                                      { opacity: pressed ? 0.9 : 1 },
+                                    ]}
+                                  >
+                                    <GlassView
+                                      glassEffectStyle={glassStyle}
+                                      isInteractive={!saving}
+                                      tintColor={active ? "rgba(79,70,229,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
+                                      colorScheme={isDark ? "dark" : "light"}
+                                      style={[
+                                        styles.memberChip,
+                                        { borderColor: active ? "rgba(79,70,229,0.45)" : T.border },
+                                      ]}
+                                    >
+                                      <View style={[styles.avatar, { borderColor: T.border }]}>
+                                        <Text
+                                          style={[typography.caption2, { color: T.text, fontWeight: "600" }]}
+                                        >
+                                          {initials(m.name)}
+                                        </Text>
+                                      </View>
+
+                                      <View style={{ minWidth: 140 }}>
+                                        <Text
+                                          numberOfLines={1}
+                                          style={[typography.footnoteEmphasized, { color: T.text }]}
+                                        >
+                                          {m.name}
+                                        </Text>
+                                        <Text
+                                          numberOfLines={1}
+                                          style={[typography.caption1, { color: T.muted }]}
+                                        >
+                                          {m.email}
+                                        </Text>
+                                      </View>
+                                    </GlassView>
+                                  </Pressable>
+                                );
+                              })}
+                            </View>
+                          </View>
+
+                          <View>
+                            <View style={styles.blockHeader}>
+                              <View style={{ flex: 1 }}>
+                                <Text style={[styles.blockTitle, { color: T.text }]}>
+                                  Shared by
+                                </Text>
+                                <Text style={[styles.blockSub, { color: T.muted }]}>
+                                  Choose who shares this billing.
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                marginTop: 2,
+                              }}
+                            >
+                              <Text style={[styles.label, { color: T.muted }]}>
+                                Members
+                              </Text>
+
+                              <View style={{ flexDirection: "row", gap: 14 }}>
+                                <Pressable
+                                  disabled={saving}
+                                  onPress={selectAllShared}
+                                  style={({ pressed }) => [
+                                    { opacity: pressed ? 0.85 : 1 },
                                   ]}
                                 >
-                                  <View style={[styles.avatar, { borderColor: T.border }]}>
-                                    <Text
-                                      style={[typography.caption2, { color: T.text, fontWeight: "600" }]}
-                                    >
-                                      {initials(m.name)}
+                                  <Text style={[typography.footnoteEmphasized, { color: T.text }]}>
+                                    All
+                                  </Text>
+                                </Pressable>
+
+                                {currentUserId ? (
+                                  <Pressable
+                                    disabled={saving}
+                                    onPress={selectJustMeShared}
+                                    style={({ pressed }) => [
+                                      { opacity: pressed ? 0.85 : 1 },
+                                    ]}
+                                  >
+                                    <Text style={[typography.footnoteEmphasized, { color: T.text }]}>
+                                      Just me
                                     </Text>
-                                  </View>
+                                  </Pressable>
+                                ) : null}
+                              </View>
+                            </View>
 
-                                  <View style={{ minWidth: 140 }}>
-                                    <Text
-                                      numberOfLines={1}
-                                      style={[typography.footnoteEmphasized, { color: T.text }]}
-                                    >
-                                      {m.name}
-                                    </Text>
-                                    <Text
-                                      numberOfLines={1}
-                                      style={[typography.caption1, { color: T.muted }]}
-                                    >
-                                      {m.email}
-                                    </Text>
-                                  </View>
-                                </GlassView>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      </View>
-
-                      <View>
-                        <View style={styles.blockHeader}>
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.blockTitle, { color: T.text }]}>
-                              Shared by
-                            </Text>
-                            <Text style={[styles.blockSub, { color: T.muted }]}>
-                              Choose who shares this billing.
-                            </Text>
-                          </View>
-                        </View>
-
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            marginTop: 2,
-                          }}
-                        >
-                          <Text style={[styles.label, { color: T.muted }]}>
-                            Members
-                          </Text>
-
-                          <View style={{ flexDirection: "row", gap: 14 }}>
-                            <Pressable
-                              disabled={saving}
-                              onPress={selectAllShared}
-                              style={({ pressed }) => [
-                                { opacity: pressed ? 0.85 : 1 },
-                              ]}
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                flexWrap: "wrap",
+                                gap: 10,
+                                marginTop: 10,
+                              }}
                             >
-                              <Text style={[typography.footnoteEmphasized, { color: T.text }]}>
-                                All
-                              </Text>
-                            </Pressable>
+                              {members.map((m) => {
+                                const checked = form.sharedBy.includes(m._id);
+                                return (
+                                  <Pressable
+                                    key={m._id}
+                                    disabled={saving}
+                                    onPress={() => toggleShared(m._id)}
+                                    style={({ pressed }) => [
+                                      { opacity: pressed ? 0.9 : 1 },
+                                    ]}
+                                  >
+                                    <GlassView
+                                      glassEffectStyle={glassStyle}
+                                      isInteractive={!saving}
+                                      tintColor={checked ? "rgba(16,185,129,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
+                                      colorScheme={isDark ? "dark" : "light"}
+                                      style={[
+                                        styles.sharedChip,
+                                        { borderColor: checked ? "rgba(16,185,129,0.45)" : T.border },
+                                      ]}
+                                    >
+                                      <View
+                                        style={[
+                                          styles.dot,
+                                          {
+                                            backgroundColor: checked
+                                              ? "rgba(16,185,129,1)"
+                                              : isDark
+                                              ? "rgba(148,163,184,0.35)"
+                                              : "rgba(100,116,139,0.35)",
+                                          },
+                                        ]}
+                                      />
+                                      <Text
+                                        style={[typography.footnoteEmphasized, { color: T.text }]}
+                                      >
+                                        {m.name}
+                                      </Text>
+                                    </GlassView>
+                                  </Pressable>
+                                );
+                              })}
+                            </View>
 
-                            {currentUserId ? (
-                              <Pressable
-                                disabled={saving}
-                                onPress={selectJustMeShared}
-                                style={({ pressed }) => [
-                                  { opacity: pressed ? 0.85 : 1 },
-                                ]}
+                            {form.sharedBy.length === 0 ? (
+                              <Text
+                                style={[typography.caption1, { marginTop: 10, color: T.danger, fontWeight: "600" }]}
                               >
-                                <Text style={[typography.footnoteEmphasized, { color: T.text }]}>
-                                  Just me
-                                </Text>
-                              </Pressable>
+                                Select at least 1 member.
+                              </Text>
                             ) : null}
                           </View>
-                        </View>
-
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            flexWrap: "wrap",
-                            gap: 10,
-                            marginTop: 10,
-                          }}
-                        >
-                          {members.map((m) => {
-                            const checked = form.sharedBy.includes(m._id);
-                            return (
-                              <Pressable
-                                key={m._id}
-                                disabled={saving}
-                                onPress={() => toggleShared(m._id)}
-                                style={({ pressed }) => [
-                                  { opacity: pressed ? 0.9 : 1 },
-                                ]}
-                              >
-                                <GlassView
-                                  glassEffectStyle={glassStyle}
-                                  isInteractive={!saving}
-                                  tintColor={checked ? "rgba(16,185,129,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
-                                  colorScheme={isDark ? "dark" : "light"}
-                                  style={[
-                                    styles.sharedChip,
-                                    { borderColor: checked ? "rgba(16,185,129,0.45)" : T.border },
-                                  ]}
-                                >
-                                  <View
-                                    style={[
-                                      styles.dot,
-                                      {
-                                        backgroundColor: checked
-                                          ? "rgba(16,185,129,1)"
-                                          : isDark
-                                          ? "rgba(148,163,184,0.35)"
-                                          : "rgba(100,116,139,0.35)",
-                                      },
-                                    ]}
-                                  />
-                                  <Text
-                                    style={[typography.footnoteEmphasized, { color: T.text }]}
-                                  >
-                                    {m.name}
-                                  </Text>
-                                </GlassView>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-
-                        {form.sharedBy.length === 0 ? (
-                          <Text
-                            style={[typography.caption1, { marginTop: 10, color: T.danger, fontWeight: "600" }]}
-                          >
-                            Select at least 1 member.
-                          </Text>
-                        ) : null}
-                      </View>
+                        </>
+                      )}
 
                       <View>
                         <View style={styles.blockHeader}>

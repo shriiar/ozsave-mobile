@@ -96,7 +96,7 @@ export function validateBill(form: {
     startDate: string;
     hasEnd: boolean;
     endDate: string;
-}): Errors {
+}, solo = false): Errors {
     const e: Errors = {};
     const name = form.name.trim();
     if (!name) e.name = "Name is required.";
@@ -106,7 +106,7 @@ export function validateBill(form: {
     if (!form.amount) e.amount = "Amount is required.";
     else if (!Number.isFinite(amount) || amount <= 0) e.amount = "Amount must be more than $0.";
     if (!form.category) e.category = "Pick a category.";
-    if (!form.sharedBy.length) e.sharedBy = "Pick at least one person.";
+    if (!solo && !form.sharedBy.length) e.sharedBy = "Pick at least one person.";
     if (form.hasEnd && form.endDate < form.startDate) e.endDate = "The end date is before the first due date.";
     return e;
 }
@@ -166,6 +166,9 @@ export default function AddBillingModal({ open, onClose }: Props) {
 
     const members: Member[] = useMemo(() => ((user as any)?.house?.members ?? []) as Member[], [user]);
     const currentUserId = (user as any)?._id as string | undefined;
+    const hasHouse = !!(user as any)?.house;
+    /** Nobody to split with (no house, or alone in one): the bill is just yours, so "Who pays" is hidden. */
+    const solo = members.length <= 1;
 
     const makeInitial = (): BillingForm => {
         const today = ymdToday();
@@ -210,7 +213,7 @@ export default function AddBillingModal({ open, onClose }: Props) {
     }
 
     const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
-    const errors = validateBill(form);
+    const errors = validateBill(form, solo);
     const shown: Errors = showErrors ? errors : {};
 
     const amount = Number(form.amount);
@@ -230,11 +233,7 @@ export default function AddBillingModal({ open, onClose }: Props) {
 
     function handleSave() {
         setError(null);
-        if (!members.length) {
-            setError("Join or create a house first. Bills are shared with your housemates.");
-            return;
-        }
-        const e = validateBill(form);
+        const e = validateBill(form, solo);
         if (Object.keys(e).length) {
             setShowErrors(true);
             if (e.name || e.amount || e.category) scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -248,8 +247,8 @@ export default function AddBillingModal({ open, onClose }: Props) {
                 frequency: form.frequency,
                 startDate: new Date(form.startDate).toISOString(),
                 endDate: form.hasEnd ? new Date(form.endDate).toISOString() : undefined,
-                paidBy: form.paidBy || currentUserId || members[0]._id,
-                sharedBy: form.sharedBy,
+                // just yours: left out, the server fills in you
+                ...(solo ? {} : { paidBy: form.paidBy || currentUserId, sharedBy: form.sharedBy }),
                 notes: form.notes.trim() || undefined,
             } as any,
             {
@@ -360,28 +359,41 @@ export default function AddBillingModal({ open, onClose }: Props) {
                             {repeatSummary(form.frequency, form.startDate, form.hasEnd, form.endDate)}
                         </Text>
 
-                        {/* Who pays it and who shares it */}
-                        <SectionHeader title="WHO PAYS" T={T} />
-                        <View style={[styles.card, { backgroundColor: T.card }, shown.sharedBy ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
-                            <PaidByRow members={members} paidBy={form.paidBy} onPaidBy={(id) => set("paidBy", id)} disabled={saving} T={T} />
-                            <Separator T={T} />
-                            <SharedByRow
-                                members={members}
-                                sharedBy={form.sharedBy}
-                                onToggle={(id) =>
-                                    set("sharedBy", form.sharedBy.includes(id) ? form.sharedBy.filter((x) => x !== id) : [...form.sharedBy, id])
-                                }
-                                onEveryone={() => set("sharedBy", members.map((m) => m._id))}
-                                error={shown.sharedBy}
-                                disabled={saving}
-                                T={T}
-                            />
-                        </View>
-                        {perPerson != null ? (
-                            <Text style={[typography.footnote, local.footnote, { color: T.muted }]}>
-                                {money(perPerson)} each, split {form.sharedBy.length} ways.
-                            </Text>
-                        ) : null}
+                        {/* Who pays it and who shares it (nobody to pick when it's just you) */}
+                        {solo ? (
+                            <View style={styles.soloHint}>
+                                <Ionicons name="person-outline" size={14} color={T.muted} />
+                                <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
+                                    {hasHouse
+                                        ? "This bill is just yours. To split bills, invite people to your house from Profile."
+                                        : "This bill is just yours. To split bills with others, ask a house admin to invite you."}
+                                </Text>
+                            </View>
+                        ) : (
+                            <>
+                                <SectionHeader title="WHO PAYS" T={T} />
+                                <View style={[styles.card, { backgroundColor: T.card }, shown.sharedBy ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
+                                    <PaidByRow members={members} paidBy={form.paidBy} onPaidBy={(id) => set("paidBy", id)} disabled={saving} T={T} />
+                                    <Separator T={T} />
+                                    <SharedByRow
+                                        members={members}
+                                        sharedBy={form.sharedBy}
+                                        onToggle={(id) =>
+                                            set("sharedBy", form.sharedBy.includes(id) ? form.sharedBy.filter((x) => x !== id) : [...form.sharedBy, id])
+                                        }
+                                        onEveryone={() => set("sharedBy", members.map((m) => m._id))}
+                                        error={shown.sharedBy}
+                                        disabled={saving}
+                                        T={T}
+                                    />
+                                </View>
+                                {perPerson != null ? (
+                                    <Text style={[typography.footnote, local.footnote, { color: T.muted }]}>
+                                        {money(perPerson)} each, split {form.sharedBy.length} ways.
+                                    </Text>
+                                ) : null}
+                            </>
+                        )}
 
                         {/* Notes, tucked away until wanted */}
                         <View style={[styles.card, { backgroundColor: T.card }]}>

@@ -77,7 +77,7 @@ export default function AppTabsLayout() {
     }
     // Without a house, Home (set-up), Income (it's the person's own) and Profile still work
     const openWithoutHouse =
-      pathname === ROUTES.home || pathname.startsWith(TAB_PATHS.income) || pathname.startsWith(TAB_PATHS.cost) || pathname === TAB_PATHS.profile;
+      pathname === ROUTES.home || pathname.startsWith(TAB_PATHS.income) || pathname.startsWith(TAB_PATHS.cost) || pathname.startsWith(TAB_PATHS.billing) || pathname === TAB_PATHS.profile;
     if (!hasHouse && !openWithoutHouse) {
       redirect(ROUTES.home);
       return;
@@ -110,7 +110,7 @@ export default function AppTabsLayout() {
           <NativeTabs.Trigger.Label hidden>Home</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
-        {/* Costs work without a house (they're just yours then). Bills still need a house: hidden without one */}
+        {/* Costs and Bills work without a house (they're just yours then) */}
         <NativeTabs.Trigger name="cost" listeners={scrollToTopIfActive(TAB_PATHS.cost)}>
           <NativeTabs.Trigger.Icon sf={{ default: "receipt", selected: "receipt.fill" }} md="receipt_long" />
           <NativeTabs.Trigger.Label hidden>Costs</NativeTabs.Trigger.Label>
@@ -121,7 +121,7 @@ export default function AppTabsLayout() {
           <NativeTabs.Trigger.Label hidden>Income</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
-        <NativeTabs.Trigger name="billing" hidden={!hasHouse} listeners={scrollToTopIfActive(TAB_PATHS.billing)}>
+        <NativeTabs.Trigger name="billing" listeners={scrollToTopIfActive(TAB_PATHS.billing)}>
           <NativeTabs.Trigger.Icon sf={{ default: "creditcard", selected: "creditcard.fill" }} md="credit_card" />
           <NativeTabs.Trigger.Label hidden>Billing</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>

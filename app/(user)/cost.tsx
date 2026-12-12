@@ -1,7 +1,6 @@
 // app/cost.tsx
 import { BlurView } from "expo-blur";
 import { GlassView } from "expo-glass-effect";
-import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
 import {
@@ -24,6 +23,7 @@ import { useAuth } from "../../src/context/AuthContext";
 import { useTheme } from "../../src/context/ThemeContext";
 import { useGlassStyle } from "../../src/context/GlassStyleContext";
 import { typography } from "../../src/theme/typography";
+import { accentColor } from "../../src/theme/accent";
 // Old pill nav bar shell — replaced by the native tab bar at app/(user)/_layout.tsx.
 // Kept for reference/rollback, not currently used.
 // import DashboardShell from "../../src/modules/shell/DashboardShell";
@@ -37,18 +37,11 @@ import DeleteCostModal from "@/src/modules/cost/DeleteCostModal";
 import type { CostRow } from "../../src/modules/cost/api";
 import { useInfiniteCosts } from "../../src/modules/cost/hooks/useCostApi";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
 function money(n: number) {
     if (!Number.isFinite(n)) return "$0.00";
-    return `$${n.toFixed(2)}`;
-}
-
-function formatDate(iso: string) {
-    try {
-        return new Date(iso).toLocaleDateString();
-    } catch {
-        return iso;
-    }
+    return `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 // Apple iOS system colors, same palette used for bill category badges in
@@ -93,29 +86,154 @@ function catColor(cat: string | null | undefined) {
     return CAT_COLORS[cat.toLowerCase()] ?? SYS.gray;
 }
 
-// "transport" and "travel" have display labels that differ from their wire
-// value (Public Transport / Travel/Holidays); everything else title-cases
-// straight from the raw category value, so new categories work for free.
-const CAT_LABEL_OVERRIDES: Record<string, string> = {
-    transport: "Public Transport",
-    travel: "Travel/Holidays",
-};
+/**
+ * Shown when the list is empty. A small drawing (faded placeholder rows with a badge on top) instead of
+ * bare text. Two versions: no costs at all (Add cost) or a filter hiding everything (Clear filters).
+ */
+function CostsEmptyState({
+    isDark,
+    filtered,
+    onAdd,
+    onClearFilters,
+}: {
+    isDark: boolean;
+    filtered: boolean;
+    onAdd: () => void;
+    onClearFilters: () => void;
+}) {
+    const accent = accentColor(isDark);
+    const card = isDark ? "#1C1C1E" : "#FFFFFF";
+    const bar = isDark ? "rgba(255,255,255,0.10)" : "rgba(60,60,67,0.10)";
+    const barSoft = isDark ? "rgba(255,255,255,0.06)" : "rgba(60,60,67,0.06)";
+    const text = isDark ? "#FFFFFF" : "#000000";
+    const muted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
+    // Placeholder rows: icon tint and bar widths vary a little so it reads as a list, not a pattern
+    const ghostRows = [
+        { tint: "#34C759", name: 104, sub: 64, amt: 44 },
+        { tint: "#32ADE6", name: 80, sub: 88, amt: 36 },
+        { tint: "#FF9500", name: 120, sub: 52, amt: 48 },
+    ];
 
-function catLabel(raw: string) {
-    const key = String(raw ?? "").trim().toLowerCase();
-    if (!key) return "";
-    if (CAT_LABEL_OVERRIDES[key]) return CAT_LABEL_OVERRIDES[key];
-    return key
-        .replace(/[_-]+/g, " ")
-        .split(" ")
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(" ");
+    return (
+        <Reanimated.View entering={FadeIn.duration(320).easing(REasing.inOut(REasing.ease))} style={styles.emptyWrap}>
+            {/* Drawing */}
+            <View style={styles.emptyArt}>
+                <View style={[styles.ghostCard, { backgroundColor: card }]}>
+                    {ghostRows.map((r, i) => (
+                        <View key={i} style={[styles.ghostRow, { opacity: 1 - i * 0.28 }]}>
+                            {i > 0 ? <View style={[styles.ghostSeparator, { backgroundColor: barSoft }]} /> : null}
+                            <View style={[styles.ghostIcon, { backgroundColor: r.tint + (isDark ? "33" : "22") }]} />
+                            <View style={{ flex: 1, gap: 6 }}>
+                                <View style={[styles.ghostBar, { width: r.name, backgroundColor: bar }]} />
+                                <View style={[styles.ghostBar, { width: r.sub, height: 6, backgroundColor: barSoft }]} />
+                            </View>
+                            <View style={[styles.ghostBar, { width: r.amt, backgroundColor: bar }]} />
+                        </View>
+                    ))}
+                </View>
+                <View style={[styles.emptyBadge, { backgroundColor: accent, borderColor: isDark ? "#000000" : "#F2F2F7" }]}>
+                    <Ionicons name={filtered ? "funnel-outline" : "receipt-outline"} size={26} color="#FFFFFF" />
+                </View>
+            </View>
+
+            <Text style={[typography.title3, { color: text, fontWeight: "600", textAlign: "center" }]}>
+                {filtered ? "No matching costs" : "No costs yet"}
+            </Text>
+            <Text style={[typography.subheadline, { color: muted, textAlign: "center", marginTop: 6, maxWidth: 280 }]}>
+                {filtered
+                    ? "Nothing fits these filters. Try a wider date range or someone else."
+                    : "Costs you pay or share in will show up here."}
+            </Text>
+
+            <Pressable
+                onPress={filtered ? onClearFilters : onAdd}
+                style={({ pressed }) => [styles.emptyBtn, { backgroundColor: accent + (isDark ? "33" : "22"), opacity: pressed ? 0.7 : 1 }]}
+            >
+                <Ionicons name={filtered ? "close-circle" : "add-circle"} size={18} color={accent} />
+                <Text style={[typography.subheadlineEmphasized, { color: accent }]}>{filtered ? "Clear filters" : "Add cost"}</Text>
+            </Pressable>
+        </Reanimated.View>
+    );
 }
 
+/** Same icons as the Add Cost form's category picker, so a category looks the same everywhere. */
+const CAT_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
+    groceries: "cart-outline",
+    rent: "home-outline",
+    utilities: "flash-outline",
+    transport: "bus-outline",
+    private_transport: "car-outline",
+    eating_out: "restaurant-outline",
+    shopping: "bag-outline",
+    health: "medkit-outline",
+    entertainment: "film-outline",
+    education: "school-outline",
+    subscriptions: "repeat-outline",
+    personal_care: "sparkles-outline",
+    insurance: "shield-checkmark-outline",
+    travel: "airplane-outline",
+};
+function catIcon(cat: string | null | undefined): keyof typeof Ionicons.glyphMap {
+    return CAT_ICONS[String(cat ?? "").toLowerCase()] ?? "pricetag-outline";
+}
+
+/** Local calendar day, for grouping rows under day headings. */
+function dayKey(iso: string) {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+/** "Today", "Yesterday", "Tue 9 Dec" (plus the year if it isn't this year). */
+function dayLabel(iso: string) {
+    const d = new Date(iso);
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+    if (dayKey(d.toISOString()) === dayKey(today.toISOString())) return "Today";
+    if (dayKey(d.toISOString()) === dayKey(yesterday.toISOString())) return "Yesterday";
+    return d.toLocaleDateString("en-AU", {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
+    });
+}
+function shortDate(iso: string) {
+    return new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
+}
+
+/**
+ * The second line (who paid, how it's split) and the small line under the price (your share).
+ * The list only contains costs you paid or share. Paybacks are settled elsewhere (dashboard balances),
+ * so the row just says what part of the cost is yours.
+ */
+function costPosition(item: CostRow, currentUserId: string | undefined, payerName: string) {
+    const share = item.includesMe === false ? 0 : item.userShare;
+    const line = share > 0 ? `your share ${money(share)}` : "not your share";
+
+    // Older server without who-paid info: no second line.
+    if (item.paidBy === undefined) return { who: "", line, mine: share > 0 };
+
+    const paidByMe = !!currentUserId && String(item.paidBy) === String(currentUserId);
+    const n = item.sharedCount ?? 0;
+    let who: string;
+    if (paidByMe) {
+        if (item.includesMe) who = n <= 1 ? "You paid · just you" : `You paid · split ${n} ways`;
+        else who = n === 1 ? "You paid · for 1 person" : `You paid · for ${n} people`;
+    } else {
+        who = n <= 1 ? `${payerName} paid · for you` : `${payerName} paid · split ${n} ways`;
+    }
+    return { who, line, mine: share > 0 };
+}
 
 function CostCard({
     item,
     isDark,
+    currentUserId,
+    payerName,
+    heading,
+    isFirst,
+    isLast,
+    showDate,
     onPress,
     onDelete,
     onSwipeStart,
@@ -124,6 +242,15 @@ function CostCard({
 }: {
     item: CostRow;
     isDark: boolean;
+    currentUserId?: string;
+    payerName: string;
+    /** Day heading to show above this row (first row of a day), or null. */
+    heading: string | null;
+    /** First / last row of its day group: gets the rounded top / bottom corners. */
+    isFirst: boolean;
+    isLast: boolean;
+    /** When the list isn't sorted by date there are no day headings, so the date goes in the second line. */
+    showDate: boolean;
     onPress: (id: string) => void;
     onDelete: (id: string, name: string) => void;
     onSwipeStart: (id: string) => void;
@@ -140,33 +267,21 @@ function CostCard({
     // by Swipeable's own native gesture callback, is the reliable signal.
     const isSwipingRef = useRef(false);
 
-    const T = useMemo(() => {
-        const cardGrad = isDark
-            ? ["rgba(22,22,22,0.60)", "rgba(8,8,8,0.40)"]
-            : ["rgba(255,255,255,0.72)", "rgba(255,255,255,0.48)"];
+    const T = useMemo(
+        () => ({
+            row: isDark ? "#1C1C1E" : "#FFFFFF",
+            separator: isDark ? "rgba(84,84,88,0.6)" : "rgba(60,60,67,0.18)",
+            text: isDark ? "#FFFFFF" : "#000000",
+            muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
+            secondary: isDark ? "rgba(235,235,245,0.78)" : "rgba(60,60,67,0.82)",
+        }),
+        [isDark]
+    );
 
-        const ring = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.08)";
-        const text = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-        const muted = isDark ? "rgba(148,163,184,0.95)" : "rgba(42,45,49,0.95)";
-
-        // const shadow = isDark
-        //     ? {
-        //         shadowColor: "#000",
-        //         shadowOpacity: 0.55,
-        //         shadowRadius: 26,
-        //         shadowOffset: { width: 0, height: 14 },
-        //         elevation: 14,
-        //     }
-        //     : {
-        //         shadowColor: "#000",
-        //         shadowOpacity: 0.12,
-        //         shadowRadius: 18,
-        //         shadowOffset: { width: 0, height: 10 },
-        //         elevation: 9,
-        //     };
-
-        return { cardGrad, ring, text, muted };
-    }, [isDark]);
+    const pos = costPosition(item, currentUserId, payerName);
+    const second = [pos.who, showDate ? shortDate(item.date) : ""].filter(Boolean).join(" · ");
+    // Your share reads a touch stronger than "not your share", but both stay grey.
+    const lineColor = pos.mine ? T.secondary : T.muted;
 
     function renderRightActions(
         progress: Animated.AnimatedInterpolation<number>,
@@ -174,14 +289,12 @@ function CostCard({
     ) {
         // Only transform (scale/translateX) — never opacity here. Opacity on
         // a GlassView ancestor permanently breaks its native rendering on
-        // iOS 26.1+ (falls back to flat/colorless), which is why the red
-        // tint disappeared when this animation briefly included opacity.
+        // iOS 26.1+ (falls back to flat/colorless).
         const scale = progress.interpolate({
             inputRange: [0, 0.6, 1],
             outputRange: [0, 1.15, 1],
             extrapolate: "clamp",
         });
-
         const translateX = progress.interpolate({
             inputRange: [0, 1],
             outputRange: [18, 0],
@@ -194,7 +307,7 @@ function CostCard({
                     <Pressable
                         onPress={() => {
                             // Deliberately not closing the swipe here — keeping the
-                            // card open makes it clear which item is being deleted
+                            // row open makes it clear which item is being deleted
                             // while the confirmation is up.
                             onDelete(item._id, item.name);
                         }}
@@ -217,115 +330,74 @@ function CostCard({
     }
 
     return (
-        <Swipeable
-            ref={swipeRef}
-            renderRightActions={renderRightActions}
-            rightThreshold={28}
-            overshootRight={false}
-            friction={1.8}
-            activeOffsetX={[-8, 8]}
-            failOffsetY={[-20, 20]}
-            dragOffsetFromRightEdge={24}
-            onSwipeableOpenStartDrag={() => {
-                isSwipingRef.current = true;
-                onSwipeStart(item._id);
-            }}
-            onSwipeableOpen={() => {
-                isSwipingRef.current = false;
-                onSwipeOpen(item._id, closeSelf);
-            }}
-            onSwipeableClose={() => {
-                isSwipingRef.current = false;
-                onSwipeClose(item._id);
-            }}
-        >
-            <Pressable
-                onPress={() => {
-                    if (isSwipingRef.current) return;
-                    swipeRef.current?.close();
-                    onPress(item._id);
+        <View style={isLast ? styles.groupGap : null}>
+            {heading ? <Text style={[styles.dayHeading, { color: T.muted }]}>{heading}</Text> : null}
+            <Swipeable
+                ref={swipeRef}
+                renderRightActions={renderRightActions}
+                rightThreshold={28}
+                overshootRight={false}
+                friction={1.8}
+                activeOffsetX={[-8, 8]}
+                failOffsetY={[-20, 20]}
+                dragOffsetFromRightEdge={24}
+                onSwipeableOpenStartDrag={() => {
+                    isSwipingRef.current = true;
+                    onSwipeStart(item._id);
                 }}
-                style={({ pressed }) => [{ opacity: pressed ? 0.95 : 1 }]}
+                onSwipeableOpen={() => {
+                    isSwipingRef.current = false;
+                    onSwipeOpen(item._id, closeSelf);
+                }}
+                onSwipeableClose={() => {
+                    isSwipingRef.current = false;
+                    onSwipeClose(item._id);
+                }}
             >
-                <View style={styles.cardWrap}>
-                    <GlassView
-                        glassEffectStyle={glassStyle}
-                        isInteractive
-                        tintColor={isDark ? "rgba(0,0,0,0.55)" : undefined}
-                        colorScheme={isDark ? "dark" : "light"}
-                        style={[styles.card, { borderColor: T.ring }]}
-                    >
-                        {/* base glass gradient */}
-                        <LinearGradient
-                            colors={T.cardGrad as any}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={StyleSheet.absoluteFill}
-                        />
+                <Pressable
+                    onPress={() => {
+                        if (isSwipingRef.current) return;
+                        swipeRef.current?.close();
+                        onPress(item._id);
+                    }}
+                    style={({ pressed }) => [
+                        styles.costRow,
+                        {
+                            backgroundColor: pressed ? (isDark ? "#2C2C2E" : "#E5E5EA") : T.row,
+                            borderTopLeftRadius: isFirst ? 14 : 0,
+                            borderTopRightRadius: isFirst ? 14 : 0,
+                            borderBottomLeftRadius: isLast ? 14 : 0,
+                            borderBottomRightRadius: isLast ? 14 : 0,
+                        },
+                    ]}
+                >
+                    {/* hairline between rows of the same day, inset past the icon like iOS lists */}
+                    {!isFirst ? <View style={[styles.rowSeparator, { backgroundColor: T.separator }]} /> : null}
 
-                        {/* subtle right bubble like your reference */}
-                        <View
-                            pointerEvents="none"
-                            style={[
-                                styles.rightBubble,
-                                { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)" },
-                            ]}
-                        />
+                    <View style={[styles.catIcon, { backgroundColor: cc + (isDark ? "33" : "22") }]}>
+                        <Ionicons name={catIcon(item.category)} size={18} color={cc} />
+                    </View>
 
-                        <View style={styles.row}>
-                            {/* Avatar */}
-                            <View
-                                style={[
-                                    styles.avatar,
-                                    {
-                                        backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.04)",
-                                        borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.06)",
-                                    },
-                                ]}
-                            >
-                                <Ionicons
-                                    name="receipt-outline"
-                                    size={18}
-                                    color={isDark ? "rgba(255,255,255,0.88)" : "rgba(15,23,42,0.85)"}
-                                />
-                            </View>
+                    <View style={styles.mid}>
+                        <Text style={[styles.costName, { color: T.text }]} numberOfLines={1}>
+                            {item.name}
+                        </Text>
+                        {second ? (
+                            <Text style={[styles.costWho, { color: T.muted }]} numberOfLines={1}>
+                                {second}
+                            </Text>
+                        ) : null}
+                    </View>
 
-                            {/* Middle content */}
-                            <View style={styles.mid}>
-                                <Text style={[styles.TextHero, { color: T.text }]} numberOfLines={1}>
-                                    {item.name}
-                                </Text>
-
-                                <Text style={[styles.subText, { color: T.muted }]} numberOfLines={1}>
-                                    {formatDate(item.date)}
-                                </Text>
-
-                                <View style={styles.miniStatsRow}>
-                                    {item.category ? (
-                                        <View style={[styles.catBadge, { backgroundColor: cc + "28" }]}>
-                                            <Text style={[styles.catBadgeText, { color: T.text }]} numberOfLines={1}>
-                                                {catLabel(item.category)}
-                                            </Text>
-                                        </View>
-                                    ) : null}
-                                </View>
-                            </View>
-
-                            {/* Right badge */}
-                            <View
-                                style={[
-                                    styles.rightBadge,
-                                    { backgroundColor: isDark ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.04)" },
-                                ]}
-                            >
-                                <Text style={[styles.badgeTop, { color: T.text }]}>Amount</Text>
-                                <Text style={[styles.badgeBottom, { color: T.muted }]}>{money(item.userShare)}</Text>
-                            </View>
-                        </View>
-                    </GlassView>
-                </View>
-            </Pressable>
-        </Swipeable>
+                    <View style={styles.right}>
+                        <Text style={[styles.costAmount, { color: T.text }]}>{money(item.amount)}</Text>
+                        <Text style={[styles.costLine, { color: lineColor }]} numberOfLines={1}>
+                            {pos.line}
+                        </Text>
+                    </View>
+                </Pressable>
+            </Swipeable>
+        </View>
     );
 }
 
@@ -338,6 +410,7 @@ export default function CostScreen() {
 
     const { user } = useAuth();
     const members = useMemo(() => ((user as any)?.house?.members ?? []), [user]);
+    const currentUserId: string | undefined = (user as any)?._id ? String((user as any)._id) : undefined;
 
     const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -541,6 +614,17 @@ export default function CostScreen() {
     }, [q.data]);
 
     const isInitialLoading = q.isLoading && rows.length === 0;
+    const filtersActive = !isSameFilters(applied, emptyFilters);
+
+    /** Used by the filter's "Clear all filters" and the empty state's "Clear filters". */
+    function clearFilters() {
+        const cleared: CostFiltersDraft = { ...emptyFilters };
+        const shouldRefetch = !isSameFilters(applied, cleared);
+        setDraft(cleared);
+        setApplied(cleared);
+        setFiltersOpen(false);
+        if (shouldRefetch) q.refreshTop();
+    }
 
     async function onRefresh() {
         await refreshUser();
@@ -592,13 +676,17 @@ export default function CostScreen() {
                                 Costs
                             </Text>
                             <Text style={[typography.footnote, styles.h2, { color: isDark ? "rgba(148,163,184,0.95)" : "#64748B" }]}>
-                                Track shared costs for this house.
+                                Costs you paid or share in
                             </Text>
                         </View>
 
                         <Pressable
                             style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-                            onPress={() => setFiltersOpen(true)}
+                            onPress={() => {
+                                // Start from what's applied, so changes closed with X (not applied) don't linger
+                                setDraft(applied);
+                                setFiltersOpen(true);
+                            }}
                         >
                             <GlassView
                                 glassEffectStyle={glassStyle}
@@ -629,7 +717,7 @@ export default function CostScreen() {
                             <GlassView
                                 glassEffectStyle={glassStyle}
                                 isInteractive
-                                tintColor="#FF9500"
+                                tintColor={accentColor(isDark)}
                                 colorScheme={isDark ? "dark" : "light"}
                                 style={styles.addBtn}
                             >
@@ -683,17 +771,32 @@ export default function CostScreen() {
                         bounces
                         onScrollBeginDrag={closeAllSwipes}
                         onMomentumScrollBegin={closeAllSwipes}
-                        renderItem={({ item }) => (
+                        renderItem={({ item, index }) => {
+                            // Day groups only make sense when sorted by date; otherwise rows stand alone.
+                            const byDate = applied.sortBy === "date";
+                            const prev = rows[index - 1];
+                            const next = rows[index + 1];
+                            const isFirst = !byDate || !prev || dayKey(prev.date) !== dayKey(item.date);
+                            const isLast = !byDate || !next || dayKey(next.date) !== dayKey(item.date);
+                            const payer = members.find((m: any) => String(m._id) === String(item.paidBy));
+                            return (
                             <CostCard
                                 item={item}
                                 isDark={isDark}
+                                currentUserId={currentUserId}
+                                payerName={String(payer?.name || (item as any).paidByName || "Someone").split(" ")[0]}
+                                heading={byDate && isFirst ? dayLabel(item.date) : null}
+                                isFirst={isFirst}
+                                isLast={isLast}
+                                showDate={!byDate}
                                 onPress={openEdit}
                                 onDelete={openDelete}
                                 onSwipeStart={onSwipeStart}
                                 onSwipeOpen={onSwipeOpen}
                                 onSwipeClose={onSwipeClose}
                             />
-                        )}
+                            );
+                        }}
                         refreshControl={
                             <RefreshControl
                                 refreshing={refreshing || q.isRefetching}
@@ -707,6 +810,17 @@ export default function CostScreen() {
                         onEndReached={onEndReached}
                         onEndReachedThreshold={0.6}
                         ListFooterComponent={<ListFooter />}
+                        ListEmptyComponent={
+                            // Only once loading is done; a failed load shows its error toast instead
+                            q.isFetching || q.isError ? null : (
+                                <CostsEmptyState
+                                    isDark={isDark}
+                                    filtered={filtersActive}
+                                    onAdd={() => setAddOpen(true)}
+                                    onClearFilters={clearFilters}
+                                />
+                            )
+                        }
                     />
                 )}
 
@@ -716,18 +830,7 @@ export default function CostScreen() {
                     draft={draft}
                     setDraft={setDraft}
                     onClose={() => setFiltersOpen(false)}
-                    onClear={() => {
-                        const cleared: CostFiltersDraft = { ...emptyFilters };
-                        const shouldRefetch = !isSameFilters(applied, cleared);
-
-                        setDraft(cleared);
-                        setApplied(cleared);
-                        setFiltersOpen(false);
-
-                        if (shouldRefetch) {
-                            q.refreshTop();
-                        }
-                    }}
+                    onClear={clearFilters}
                     onApply={() => {
                         const shouldRefetch = !isSameFilters(applied, draft);
                         setApplied(draft);
@@ -817,8 +920,7 @@ const styles = StyleSheet.create({
     amount: { fontSize: 18, fontWeight: "700", letterSpacing: -0.3 },
 
     swipeActionsWrap: {
-        width: 86,
-        marginBottom: 12,
+        width: 76,
         justifyContent: "center",
         alignItems: "center",
     },
@@ -827,9 +929,9 @@ const styles = StyleSheet.create({
         alignItems: "center",
     },
     deleteBtn: {
-        height: 56,
-        width: 56,
-        borderRadius: 18,
+        height: 44,
+        width: 44,
+        borderRadius: 14,
         alignItems: "center",
         justifyContent: "center",
         overflow: "hidden",
@@ -911,6 +1013,45 @@ const styles = StyleSheet.create({
         borderRadius: 999,
         transform: [{ rotate: "18deg" }],
     },
+
+    // ---- empty state ----
+    emptyWrap: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 28, paddingBottom: 40 },
+    emptyArt: { width: 240, marginBottom: 28, alignItems: "center" },
+    ghostCard: { width: 240, borderRadius: 16, paddingVertical: 4, overflow: "hidden" },
+    ghostRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+    ghostSeparator: { position: "absolute", top: 0, left: 52, right: 0, height: StyleSheet.hairlineWidth },
+    ghostIcon: { width: 30, height: 30, borderRadius: 8 },
+    ghostBar: { height: 8, borderRadius: 4 },
+    emptyBadge: {
+        position: "absolute",
+        bottom: -22,
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        borderWidth: 4,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    emptyBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 20, paddingVertical: 10, paddingHorizontal: 18, borderRadius: 999 },
+
+    // ---- cost rows (grouped by day, iOS list style) ----
+    dayHeading: { ...typography.footnoteEmphasized, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 7 },
+    groupGap: { marginBottom: 16 },
+    costRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 11,
+        overflow: "hidden",
+    },
+    rowSeparator: { position: "absolute", top: 0, left: 60, right: 0, height: StyleSheet.hairlineWidth },
+    catIcon: { width: 34, height: 34, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+    costName: { ...typography.body, fontWeight: "500" },
+    costWho: { ...typography.footnote, marginTop: 2 },
+    right: { alignItems: "flex-end", maxWidth: 140 },
+    costAmount: { ...typography.body, fontWeight: "600", fontVariant: ["tabular-nums"] },
+    costLine: { ...typography.footnote, marginTop: 2, fontVariant: ["tabular-nums"] },
 
     filterBtn: {
         flexDirection: "row",

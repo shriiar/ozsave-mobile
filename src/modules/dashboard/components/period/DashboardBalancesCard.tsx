@@ -1,259 +1,152 @@
+// Balances, iOS style: one card.
+//   [ You're owed $X / You owe $X / All settled up  ·  $A owed to you · $B you owe ]
+//   [ one row per person: initials, name, "owes you" / "you owe", amount ]
+// Names only: emails are never shown.
 import React, { useMemo } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
-import { BlurView } from "expo-blur";
-import { LinearGradient } from "expo-linear-gradient";
+import { View, Text, StyleSheet } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../../../context/ThemeContext";
 import { useAuth } from "../../../../context/AuthContext";
-import { useDashboardBalances } from "../../hooks/hook"
+import { typography } from "../../../../theme/typography";
+import { useDashboardBalances } from "../../hooks/hook";
+import type { BalanceRow } from "../../api";
 
-type HouseMember = {
-  _id: string;
-  name: string;
-  email: string;
-};
+type HouseMember = { _id: string; name: string; email?: string };
+type House = { _id: string; name: string; members?: HouseMember[] };
 
-type House = {
-  _id: string;
-  name: string;
-  members?: HouseMember[];
-};
+/** house is optional: names come from the balances response, house members are only a fallback. */
+type Props = { house?: House | null };
 
-type Props = { house: House };
+type Line = { userId: string; name: string; amount: number; direction: "owesYou" | "youOwe" };
 
-function money(v: number) {
-  const n = Number(v ?? 0);
-  return `$${(Number.isFinite(n) ? n : 0).toFixed(2)}`;
+function money(n: number) {
+    const v = Number.isFinite(n) ? n : 0;
+    return `$${v.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function initials(name?: string) {
-  return (name ?? "?")
-    .trim()
-    .split(/\s+/g)
-    .filter(Boolean)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
+function initials(name: string) {
+    return (
+        name
+            .trim()
+            .split(/\s+/g)
+            .filter(Boolean)
+            .map((p) => p[0])
+            .slice(0, 2)
+            .join("")
+            .toUpperCase() || "?"
+    );
 }
 
 export default function DashboardBalancesCard({ house }: Props) {
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
+    const { resolvedTheme } = useTheme();
+    const isDark = resolvedTheme === "dark";
+    const { user } = useAuth();
+    const meId = (user as any)?._id;
+    const { data } = useDashboardBalances();
 
-  const { user } = useAuth();
-  const meId = (user as any)?._id;
+    const T = useMemo(
+        () => ({
+            card: isDark ? "#1C1C1E" : "#FFFFFF",
+            text: isDark ? "#FFFFFF" : "#000000",
+            muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
+            sep: isDark ? "rgba(84,84,88,0.6)" : "rgba(60,60,67,0.18)",
+            avatarBg: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)",
+            avatarFg: isDark ? "rgba(235,235,245,0.85)" : "rgba(60,60,67,0.85)",
+            red: isDark ? "#FF453A" : "#D70015",
+            green: isDark ? "#30D158" : "#248A3D",
+        }),
+        [isDark]
+    );
 
-  const { data } = useDashboardBalances();
+    const memberNames = useMemo(() => {
+        const m = new Map<string, string>();
+        (house?.members ?? []).forEach((x) => m.set(String(x._id), x.name));
+        return m;
+    }, [house?.members]);
 
-  const ui = useMemo(() => {
-    const text = isDark ? "rgba(226,232,240,0.92)" : "rgba(15,23,42,0.92)";
-    const sub = isDark ? "rgba(148,163,184,0.78)" : "rgba(100,116,139,0.92)";
-    const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
+    const lines = useMemo<Line[]>(() => {
+        if (!data) return [];
+        const toLine = (r: BalanceRow, direction: Line["direction"]): Line => ({
+            userId: String(r.userId),
+            name: (r.name || memberNames.get(String(r.userId)) || "Housemate").trim(),
+            amount: Number(r.amount ?? 0),
+            direction,
+        });
+        const byAmount = (a: Line, b: Line) => b.amount - a.amount;
+        return [
+            ...(data.owedToYou ?? []).map((r) => toLine(r, "owesYou")).sort(byAmount),
+            ...(data.youOwe ?? []).map((r) => toLine(r, "youOwe")).sort(byAmount),
+        ].filter((l) => l.amount > 0.004);
+    }, [data, memberNames]);
 
-    const cardGrad = isDark
-      ? ["rgba(5,5,5,0.58)", "rgba(18,18,18,0.46)", "rgba(5,5,5,0.38)"]
-      : ["rgba(255,255,255,0.78)", "rgba(255,255,255,0.62)", "rgba(255,255,255,0.52)"];
+    if (!meId) return null;
 
-    const innerGrad = isDark
-      ? ["rgba(22,22,22,0.55)", "rgba(12,12,12,0.40)"]
-      : ["rgba(237,237,237,0.90)", "rgba(255,255,255,0.65)"];
+    const owedToYou = Number(data?.totals?.owedToYou ?? 0);
+    const youOwe = Number(data?.totals?.youOwe ?? 0);
+    const net = owedToYou - youOwe;
+    const settled = lines.length === 0;
 
-    const tileBg = isDark ? "rgba(22,22,22,0.60)" : "rgba(237,237,237,0.95)";
-    const avatarBg = isDark ? "rgba(30,41,59,0.55)" : "rgba(237,237,237,0.98)";
+    const heroLabel = net > 0.004 ? "You're owed" : net < -0.004 ? "You owe" : "Even overall";
+    const heroColor = net > 0.004 ? T.green : net < -0.004 ? T.red : T.text;
 
-    return { text, sub, border, cardGrad, innerGrad, tileBg, avatarBg };
-  }, [isDark]);
-
-  const memberMap = useMemo(() => {
-    const m = new Map<string, HouseMember>();
-    (house.members ?? []).forEach((x) => m.set(x._id, x));
-    return m;
-  }, [house.members]);
-
-  const view = useMemo(() => {
-    if (!data) return { youOwe: [] as any[], owedToYou: [] as any[] };
-    const sort = (a: any, b: any) => Number(b.amount ?? 0) - Number(a.amount ?? 0);
-    return {
-      youOwe: [...(data.youOwe ?? [])].sort(sort),
-      owedToYou: [...(data.owedToYou ?? [])].sort(sort),
-    };
-  }, [data]);
-
-  if (!meId) return null;
-
-  return (
-    <View style={{ gap: 12 }}>
-      {/* YOU OWE */}
-      <View style={[styles.wrap, { borderColor: ui.border }]}>
-        <BlurView intensity={isDark ? 26 : 40} tint={isDark ? "dark" : "light"} style={styles.card}>
-          <LinearGradient colors={ui.cardGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-          <View style={[styles.inner, { borderColor: ui.border }]}>
-            <LinearGradient colors={ui.innerGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-            <Text style={[styles.title, { color: ui.text }]}>You owe</Text>
-
-            <ScrollView style={{ maxHeight: 184 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 10 }}>
-              {view.youOwe.length === 0 ? (
-                <Text style={[styles.empty, { color: ui.sub }]}>Nothing. Good.</Text>
-              ) : (
-                view.youOwe.map((row) => {
-                  const m = memberMap.get(row.userId);
-                  return (
-                    <View key={row.userId} style={[styles.row, { borderColor: ui.border, backgroundColor: ui.tileBg }]}>
-                      <View style={styles.left}>
-                        <View style={[styles.avatar, { borderColor: ui.border, backgroundColor: ui.avatarBg }]}>
-                          <Text style={[styles.avatarText, { color: ui.text }]}>{initials(m?.name)}</Text>
+    return (
+        <View style={[styles.card, { backgroundColor: T.card }]}>
+            <View style={styles.hero}>
+                {settled ? (
+                    <View style={styles.settledRow}>
+                        <Ionicons name="checkmark-circle" size={26} color={T.green} />
+                        <View style={{ flex: 1 }}>
+                            <Text style={[typography.headline, { color: T.text }]}>All settled up</Text>
+                            <Text style={[typography.footnote, { color: T.muted }]}>You don't owe anyone, and no one owes you.</Text>
                         </View>
-
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={[styles.name, { color: ui.text }]} numberOfLines={1}>
-                            {m?.name ?? "Unknown"}
-                          </Text>
-                          <Text style={[styles.email, { color: ui.sub }]} numberOfLines={1}>
-                            {m?.email ?? ""}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.right}>
-                        <Text style={[styles.amount, { color: isDark ? "#ff6b6b" : "#b91c1c" }]} numberOfLines={1}>
-                          {money(row.amount)}
-                        </Text>
-
-                        {/* If you later re-enable Settle, put a Pressable here */}
-                      </View>
                     </View>
-                  );
-                })
-              )}
-            </ScrollView>
-          </View>
-        </BlurView>
-      </View>
-
-      {/* OWED TO YOU */}
-      <View style={[styles.wrap, { borderColor: ui.border }]}>
-        <BlurView intensity={isDark ? 26 : 40} tint={isDark ? "dark" : "light"} style={styles.card}>
-          <LinearGradient colors={ui.cardGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-          <View style={[styles.inner, { borderColor: ui.border }]}>
-            <LinearGradient colors={ui.innerGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-            <Text style={[styles.title, { color: ui.text }]}>Owed to you</Text>
-
-            <ScrollView style={{ maxHeight: 184 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 10 }}>
-              {view.owedToYou.length === 0 ? (
-                <Text style={[styles.empty, { color: ui.sub }]}>No one owes you.</Text>
-              ) : (
-                view.owedToYou.map((row) => {
-                  const m = memberMap.get(row.userId);
-                  return (
-                    <View key={row.userId} style={[styles.row, { borderColor: ui.border, backgroundColor: ui.tileBg }]}>
-                      <View style={styles.left}>
-                        <View style={[styles.avatar, { borderColor: ui.border, backgroundColor: ui.avatarBg }]}>
-                          <Text style={[styles.avatarText, { color: ui.text }]}>{initials(m?.name)}</Text>
-                        </View>
-
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={[styles.name, { color: ui.text }]} numberOfLines={1}>
-                            {m?.name ?? "Unknown"}
-                          </Text>
-                          <Text style={[styles.email, { color: ui.sub }]} numberOfLines={1}>
-                            {m?.email ?? ""}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.right}>
-                        <Text style={[styles.amount, { color: isDark ? "#34d399" : "#047857" }]} numberOfLines={1}>
-                          {money(row.amount)}
+                ) : (
+                    <>
+                        <Text style={[typography.footnote, { color: T.muted }]}>{heroLabel}</Text>
+                        <Text style={[styles.heroValue, { color: heroColor }]}>{money(Math.abs(net))}</Text>
+                        <Text style={[typography.footnote, { color: T.muted }]}>
+                            {money(owedToYou)} owed to you · {money(youOwe)} you owe
                         </Text>
-                      </View>
+                    </>
+                )}
+            </View>
+
+            {lines.map((l, i) => {
+                const owesYou = l.direction === "owesYou";
+                return (
+                    <View key={`${l.direction}-${l.userId}`}>
+                        <View style={[i === 0 ? styles.sep : styles.insetSep, { backgroundColor: T.sep }]} />
+                        <View style={styles.row}>
+                            <View style={[styles.avatar, { backgroundColor: T.avatarBg }]}>
+                                <Text style={[typography.footnoteEmphasized, { color: T.avatarFg }]}>{initials(l.name)}</Text>
+                            </View>
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text style={[typography.body, { color: T.text }]} numberOfLines={1}>
+                                    {l.name}
+                                </Text>
+                                <Text style={[typography.footnote, { color: T.muted }]}>{owesYou ? "owes you" : "you owe"}</Text>
+                            </View>
+                            <Text style={[typography.body, styles.num, { color: owesYou ? T.green : T.red }]}>{money(l.amount)}</Text>
+                        </View>
                     </View>
-                  );
-                })
-              )}
-            </ScrollView>
-          </View>
-        </BlurView>
-      </View>
-    </View>
-  );
+                );
+            })}
+        </View>
+    );
 }
 
+const AVATAR = 32;
+
 const styles = StyleSheet.create({
-  wrap: {
-    borderRadius: 18,
-    overflow: "hidden",
-    // borderWidth: StyleSheet.hairlineWidth,
-  },
-  card: {
-    borderRadius: 18,
-    overflow: "hidden",
-  },
-  inner: {
-    borderRadius: 16,
-    // borderWidth: StyleSheet.hairlineWidth,
-    padding: 12,
-    overflow: "hidden",
-  },
-  title: {
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  empty: {
-    fontSize: 13,
-    fontWeight: "700",
-    paddingVertical: 4,
-  },
-  row: {
-    borderRadius: 14,
-    // borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  left: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    flex: 1,
-    minWidth: 0,
-  },
-  right: {
-    alignItems: "flex-end",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  avatar: {
-    height: 36,
-    width: 36,
-    borderRadius: 18,
-    // borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  avatarText: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  name: {
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  email: {
-    fontSize: 12,
-    fontWeight: "700",
-    marginTop: 2,
-  },
-  amount: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
+    card: { borderRadius: 16, paddingHorizontal: 16, overflow: "hidden" },
+    hero: { paddingVertical: 14 },
+    heroValue: { fontSize: 28, lineHeight: 34, fontWeight: "700", fontVariant: ["tabular-nums"], marginTop: 1 },
+    settledRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+
+    sep: { height: StyleSheet.hairlineWidth },
+    insetSep: { height: StyleSheet.hairlineWidth, marginLeft: AVATAR + 12 },
+
+    row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
+    avatar: { width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2, alignItems: "center", justifyContent: "center" },
+    num: { fontVariant: ["tabular-nums"] },
 });

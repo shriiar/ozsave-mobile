@@ -173,6 +173,9 @@ export type PeriodDashboardResponse = {
   billingSavingsPlanner?: BillingSavingsPlanner;
 };
 
+/** One person you owe / who owes you. The backend includes their name and email. */
+export type BalanceRow = { userId: string; name?: string; email?: string; amount: number; amountCents?: number };
+
 export type DashboardBalancesResponse = {
   houseId: string;
 
@@ -182,8 +185,8 @@ export type DashboardBalancesResponse = {
     net: number;
   };
 
-  youOwe: Array<{ userId: string; amount: number }>;
-  owedToYou: Array<{ userId: string; amount: number }>;
+  youOwe: BalanceRow[];
+  owedToYou: BalanceRow[];
 };
 
 export type GeminiSummaryPeriod = {

@@ -1,7 +1,5 @@
 // app/income.tsx
-import { BlurView } from "expo-blur";
 import { GlassView } from "expo-glass-effect";
-import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
 import {
@@ -30,9 +28,11 @@ import { useTheme } from "@/src/context/ThemeContext";
 import { useGlassStyle } from "@/src/context/GlassStyleContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { typography } from "@/src/theme/typography";
+import { accentColor } from "@/src/theme/accent";
 
 import type { IncomeRow, IncomeSource, IncomeType } from "@/src/modules/income/api";
-import { useInfiniteIncomes } from "@/src/modules/income/hooks/useIncomeApi";
+import { useInfiniteIncomes, useUpdateIncome } from "@/src/modules/income/hooks/useIncomeApi";
+import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
 import IncomeFilterModal, { IncomeFiltersDraft } from "@/src/modules/income/IncomeFilterModal";
 import AddIncomeModal from "@/src/modules/income/AddIncomeModal";
@@ -43,31 +43,147 @@ const PAGE_SIZE = 10;
 
 function money(n: number) {
     if (!Number.isFinite(n)) return "$0.00";
-    return `$${n.toFixed(2)}`;
+    return `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function formatDate(iso: string) {
-    try {
-        return new Date(iso).toLocaleDateString();
-    } catch {
-        return iso;
-    }
+const TYPE_STYLE: Record<IncomeType, { label: string; light: string; dark: string }> = {
+    tfn: { label: "TFN", light: "#D63384", dark: "#F0559E" },
+    abn: { label: "ABN", light: "#7C3AED", dark: "#9D6BFF" },
+    cash: { label: "Cash", light: "#30B0C7", dark: "#40C8E0" },
+};
+
+/** Local calendar day, for grouping rows under day headings. */
+function dayKey(iso: string) {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+/** "Today", "Yesterday", "Tue 9 Dec" (plus the year if it isn't this year). */
+function dayLabel(iso: string) {
+    const d = new Date(iso);
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+    if (dayKey(iso) === dayKey(today.toISOString())) return "Today";
+    if (dayKey(iso) === dayKey(yesterday.toISOString())) return "Yesterday";
+    return d.toLocaleDateString("en-AU", {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
+    });
+}
+function shortDate(iso: string) {
+    return new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+}
+function endOfToday() {
+    const d = new Date();
+    d.setHours(23, 59, 59, 999);
+    return d.getTime();
+}
+/** Expected income dated after today goes in one "Upcoming" group instead of under future days. */
+function isUpcoming(item: IncomeRow) {
+    return item.source === "estimate" && new Date(item.date).getTime() > endOfToday();
+}
+/** Which heading group a row belongs to when the list is sorted by date. */
+function groupKey(item: IncomeRow) {
+    return isUpcoming(item) ? "upcoming" : dayKey(item.date);
 }
 
+/**
+ * Shown when the list is empty, in the same drawn style as the cost list.
+ * Two versions: no income at all (Add income) or a filter hiding everything (Clear filters).
+ */
+function IncomeEmptyState({
+    isDark,
+    filtered,
+    onAdd,
+    onClearFilters,
+}: {
+    isDark: boolean;
+    filtered: boolean;
+    onAdd: () => void;
+    onClearFilters: () => void;
+}) {
+    const accent = accentColor(isDark);
+    const card = isDark ? "#1C1C1E" : "#FFFFFF";
+    const bar = isDark ? "rgba(255,255,255,0.10)" : "rgba(60,60,67,0.10)";
+    const barSoft = isDark ? "rgba(255,255,255,0.06)" : "rgba(60,60,67,0.06)";
+    const text = isDark ? "#FFFFFF" : "#000000";
+    const muted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
+    // Placeholder rows tinted with the TFN, ABN and Cash colours
+    const ghostRows = [
+        { tint: "#D63384", name: 104, sub: 64, amt: 44 },
+        { tint: "#7C3AED", name: 80, sub: 88, amt: 36 },
+        { tint: "#30B0C7", name: 120, sub: 52, amt: 48 },
+    ];
+
+    return (
+        <Reanimated.View entering={FadeIn.duration(320).easing(REasing.inOut(REasing.ease))} style={styles.emptyWrap}>
+            <View style={styles.emptyArt}>
+                <View style={[styles.ghostCard, { backgroundColor: card }]}>
+                    {ghostRows.map((r, i) => (
+                        <View key={i} style={[styles.ghostRow, { opacity: 1 - i * 0.28 }]}>
+                            {i > 0 ? <View style={[styles.ghostSeparator, { backgroundColor: barSoft }]} /> : null}
+                            <View style={[styles.ghostIcon, { backgroundColor: r.tint + (isDark ? "33" : "22") }]} />
+                            <View style={{ flex: 1, gap: 6 }}>
+                                <View style={[styles.ghostBar, { width: r.name, backgroundColor: bar }]} />
+                                <View style={[styles.ghostBar, { width: r.sub, height: 6, backgroundColor: barSoft }]} />
+                            </View>
+                            <View style={[styles.ghostBar, { width: r.amt, backgroundColor: bar }]} />
+                        </View>
+                    ))}
+                </View>
+                <View style={[styles.emptyBadge, { backgroundColor: accent, borderColor: isDark ? "#000000" : "#F2F2F7" }]}>
+                    <Ionicons name={filtered ? "funnel-outline" : "wallet-outline"} size={26} color="#FFFFFF" />
+                </View>
+            </View>
+
+            <Text style={[typography.title3, { color: text, fontWeight: "600", textAlign: "center" }]}>
+                {filtered ? "No matching income" : "No income yet"}
+            </Text>
+            <Text style={[typography.subheadline, { color: muted, textAlign: "center", marginTop: 6, maxWidth: 280 }]}>
+                {filtered
+                    ? "Nothing fits these filters. Try a wider date range or another type."
+                    : "Pay you've received or expect will show up here."}
+            </Text>
+
+            <Pressable
+                onPress={filtered ? onClearFilters : onAdd}
+                style={({ pressed }) => [styles.emptyBtn, { backgroundColor: accent + (isDark ? "33" : "22"), opacity: pressed ? 0.7 : 1 }]}
+            >
+                <Ionicons name={filtered ? "close-circle" : "add-circle"} size={18} color={accent} />
+                <Text style={[typography.subheadlineEmphasized, { color: accent }]}>{filtered ? "Clear filters" : "Add income"}</Text>
+            </Pressable>
+        </Reanimated.View>
+    );
+}
 
 function IncomeCard({
     item,
     isDark,
+    heading,
+    isFirst,
+    isLast,
+    showDate,
     onPress,
     onDelete,
+    onMarkReceived,
     onSwipeStart,
     onSwipeOpen,
     onSwipeClose,
 }: {
     item: IncomeRow;
     isDark: boolean;
+    /** Day (or "Upcoming") heading to show above this row, or null. */
+    heading: string | null;
+    /** First / last row of its group: gets the rounded top / bottom corners. */
+    isFirst: boolean;
+    isLast: boolean;
+    /** Put the date in the second line (no day headings, or inside "Upcoming"). */
+    showDate: boolean;
     onPress: (id: string) => void;
     onDelete: (id: string, name: string) => void;
+    onMarkReceived: (item: IncomeRow) => void;
     onSwipeStart: (id: string) => void;
     onSwipeOpen: (id: string, closeFn: () => void) => void;
     onSwipeClose: (id: string) => void;
@@ -81,70 +197,65 @@ function IncomeCard({
     // by Swipeable's own native gesture callback, is the reliable signal.
     const isSwipingRef = useRef(false);
 
-    const T = useMemo(() => {
-        const cardGrad = isDark
-            ? ["rgba(22,22,22,0.60)", "rgba(8,8,8,0.40)"]
-            : ["rgba(255,255,255,0.72)", "rgba(255,255,255,0.48)"];
+    const T = useMemo(
+        () => ({
+            row: isDark ? "#1C1C1E" : "#FFFFFF",
+            separator: isDark ? "rgba(84,84,88,0.6)" : "rgba(60,60,67,0.18)",
+            text: isDark ? "#FFFFFF" : "#000000",
+            muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
+        }),
+        [isDark]
+    );
 
-        const ring = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.08)";
-        const text = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-        const muted = isDark ? "rgba(148,163,184,0.95)" : "rgba(42,45,49,0.95)";
-        const defaultChipBg = isDark ? "rgba(255,255,255,0.06)" : "rgba(24,24,24,0.04)";
-        const manualChipBg = isDark ? "rgba(0, 102, 37, 0.8)" : "rgba(0, 215, 79, 0.46)";
-        const estimateChipBg = isDark ? "rgb(185, 117, 0)" : "rgba(255, 162, 0, 0.38)";
+    const expected = item.source === "estimate";
+    const type = item.incomeType ? TYPE_STYLE[item.incomeType] : null;
+    const typeColor = type ? (isDark ? type.dark : type.light) : isDark ? "#8E8E93" : "#8E8E93";
+    const kind = expected ? "Expected" : item.source === "import" ? "Imported" : "Received";
+    const second = [kind, showDate ? shortDate(item.date) : "", item.tags?.length ? item.tags.join(", ") : ""].filter(Boolean).join(" · ");
 
-        const tfnChipBg = isDark ? "rgba(37, 99, 235, 0.75)" : "rgba(59, 130, 246, 0.32)";
-        const abnChipBg = isDark ? "rgba(147, 51, 234, 0.75)" : "rgba(168, 85, 247, 0.30)";
-        const cashChipBg = isDark ? "rgba(13, 148, 136, 0.75)" : "rgba(20, 184, 166, 0.30)";
-        const unclassifiedChipBg = defaultChipBg;
-
-        return {
-            cardGrad,
-            ring,
-            text,
-            muted,
-            defaultChipBg,
-            manualChipBg,
-            estimateChipBg,
-            tfnChipBg,
-            abnChipBg,
-            cashChipBg,
-            unclassifiedChipBg,
-        };
-    }, [isDark]);
-
-    function renderRightActions(
-        progress: Animated.AnimatedInterpolation<number>,
-        _dragX: Animated.AnimatedInterpolation<number>
-    ) {
+    function renderRightActions(progress: Animated.AnimatedInterpolation<number>, _dragX: Animated.AnimatedInterpolation<number>) {
         // Only transform (scale/translateX) — never opacity here. Opacity on
         // a GlassView ancestor permanently breaks its native rendering on
-        // iOS 26.1+ (falls back to flat/colorless), which is why the red
-        // tint disappeared when this animation briefly included opacity.
-        const scale = progress.interpolate({
-            inputRange: [0, 0.6, 1],
-            outputRange: [0, 1.15, 1],
-            extrapolate: "clamp",
-        });
-
-        const translateX = progress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [18, 0],
-            extrapolate: "clamp",
-        });
+        // iOS 26.1+ (falls back to flat/colorless).
+        const scale = progress.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1.15, 1], extrapolate: "clamp" });
+        const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [18, 0], extrapolate: "clamp" });
 
         return (
-            <View style={styles.swipeActionsWrap}>
+            <View style={[styles.swipeActionsWrap, expected ? { width: 128 } : null]}>
+                {expected ? (
+                    <Animated.View style={[styles.deleteAction, { transform: [{ translateX }, { scale }] }]}>
+                        <Pressable
+                            onPress={() => {
+                                closeSelf();
+                                onMarkReceived(item);
+                            }}
+                            style={({ pressed }) => [{ opacity: pressed ? 0.86 : 1 }]}
+                            hitSlop={6}
+                            accessibilityLabel={`Mark ${item.name} as received`}
+                        >
+                            <GlassView
+                                glassEffectStyle={glassStyle}
+                                isInteractive
+                                tintColor="rgba(52,199,89,0.95)"
+                                colorScheme={isDark ? "dark" : "light"}
+                                style={styles.deleteBtn}
+                            >
+                                <Ionicons name="checkmark" size={20} color="#fff" />
+                            </GlassView>
+                        </Pressable>
+                    </Animated.View>
+                ) : null}
                 <Animated.View style={[styles.deleteAction, { transform: [{ translateX }, { scale }] }]}>
                     <Pressable
                         onPress={() => {
                             // Deliberately not closing the swipe here — keeping the
-                            // card open makes it clear which item is being deleted
+                            // row open makes it clear which item is being deleted
                             // while the confirmation is up.
                             onDelete(item._id, item.name);
                         }}
                         style={({ pressed }) => [{ opacity: pressed ? 0.86 : 1 }]}
-                        hitSlop={10}
+                        hitSlop={6}
+                        accessibilityLabel={`Delete ${item.name}`}
                     >
                         <GlassView
                             glassEffectStyle={glassStyle}
@@ -162,142 +273,79 @@ function IncomeCard({
     }
 
     return (
-        <Swipeable
-            ref={swipeRef}
-            renderRightActions={renderRightActions}
-            rightThreshold={28}
-            overshootRight={false}
-            friction={1.8}
-            activeOffsetX={[-8, 8]}
-            failOffsetY={[-20, 20]}
-            dragOffsetFromRightEdge={24}
-            onSwipeableOpenStartDrag={() => {
-                isSwipingRef.current = true;
-                onSwipeStart(item._id);
-            }}
-            onSwipeableOpen={() => {
-                isSwipingRef.current = false;
-                onSwipeOpen(item._id, closeSelf);
-            }}
-            onSwipeableClose={() => {
-                isSwipingRef.current = false;
-                onSwipeClose(item._id);
-            }}
-        >
-            <Pressable
-                onPress={() => {
-                    if (isSwipingRef.current) return;
-                    swipeRef.current?.close();
-                    onPress(item._id);
+        <View style={isLast ? styles.groupGap : null}>
+            {heading ? <Text style={[styles.dayHeading, { color: T.muted }]}>{heading}</Text> : null}
+            <Swipeable
+                ref={swipeRef}
+                renderRightActions={renderRightActions}
+                rightThreshold={28}
+                overshootRight={false}
+                friction={1.8}
+                activeOffsetX={[-8, 8]}
+                failOffsetY={[-20, 20]}
+                dragOffsetFromRightEdge={24}
+                onSwipeableOpenStartDrag={() => {
+                    isSwipingRef.current = true;
+                    onSwipeStart(item._id);
                 }}
-                style={({ pressed }) => [{ opacity: pressed ? 0.95 : 1 }]}
+                onSwipeableOpen={() => {
+                    isSwipingRef.current = false;
+                    onSwipeOpen(item._id, closeSelf);
+                }}
+                onSwipeableClose={() => {
+                    isSwipingRef.current = false;
+                    onSwipeClose(item._id);
+                }}
             >
-                <View style={styles.cardWrap}>
-                    <GlassView
-                        glassEffectStyle={glassStyle}
-                        isInteractive
-                        tintColor={isDark ? "rgba(0,0,0,0.55)" : undefined}
-                        colorScheme={isDark ? "dark" : "light"}
-                        style={[styles.card, { borderColor: T.ring }]}
-                    >
-                        <LinearGradient
-                            colors={T.cardGrad as any}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={StyleSheet.absoluteFill}
-                        />
+                <Pressable
+                    onPress={() => {
+                        if (isSwipingRef.current) return;
+                        swipeRef.current?.close();
+                        onPress(item._id);
+                    }}
+                    style={({ pressed }) => [
+                        styles.incomeRow,
+                        {
+                            backgroundColor: pressed ? (isDark ? "#2C2C2E" : "#E5E5EA") : T.row,
+                            borderTopLeftRadius: isFirst ? 14 : 0,
+                            borderTopRightRadius: isFirst ? 14 : 0,
+                            borderBottomLeftRadius: isLast ? 14 : 0,
+                            borderBottomRightRadius: isLast ? 14 : 0,
+                        },
+                    ]}
+                >
+                    {/* hairline between rows of the same group, inset past the icon like iOS lists */}
+                    {!isFirst ? <View style={[styles.rowSeparator, { backgroundColor: T.separator }]} /> : null}
 
-                        <View
-                            pointerEvents="none"
-                            style={[
-                                styles.rightBubble,
-                                { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)" },
-                            ]}
-                        />
+                    <View style={[styles.typeIcon, { backgroundColor: typeColor }]}>
+                        {item.incomeType === "cash" ? (
+                            <Ionicons name="cash-outline" size={18} color="#FFFFFF" />
+                        ) : type ? (
+                            <Text style={styles.typeIconText}>{type.label}</Text>
+                        ) : (
+                            <Ionicons name="help" size={16} color="#FFFFFF" />
+                        )}
+                    </View>
 
-                        <View style={styles.row}>
-                            <View
-                                style={[
-                                    styles.avatar,
-                                    {
-                                        backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.04)",
-                                        borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.06)",
-                                    },
-                                ]}
-                            >
-                                <Ionicons
-                                    name="cash-outline"
-                                    size={18}
-                                    color={isDark ? "rgba(255,255,255,0.88)" : "rgba(15,23,42,0.85)"}
-                                />
-                            </View>
-
-                            <View style={styles.mid}>
-                                <Text style={[styles.TextHero, { color: T.text }]} numberOfLines={1}>
-                                    {item.name}
-                                </Text>
-
-                                <Text style={[styles.subText, { color: T.muted }]} numberOfLines={1}>
-                                    {formatDate(item.date)}
-                                </Text>
-
-                                <View style={styles.miniStatsRow}>
-                                    <View
-                                        style={[
-                                            styles.miniPill,
-                                            {
-                                                backgroundColor:
-                                                    item.source === "manual"
-                                                        ? T.manualChipBg
-                                                        : item.source === "estimate"
-                                                        ? T.estimateChipBg
-                                                        : T.defaultChipBg,
-                                            },
-                                        ]}
-                                    >
-                                        <Text style={[styles.miniPillText, { color: T.text }]} numberOfLines={1}>
-                                            {item.source.charAt(0).toUpperCase() + item.source.slice(1)}
-                                        </Text>
-                                    </View>
-
-                                    <View
-                                        style={[
-                                            styles.miniPill,
-                                            {
-                                                backgroundColor:
-                                                    item.incomeType === "tfn"
-                                                        ? T.tfnChipBg
-                                                        : item.incomeType === "abn"
-                                                        ? T.abnChipBg
-                                                        : item.incomeType === "cash"
-                                                        ? T.cashChipBg
-                                                        : T.unclassifiedChipBg,
-                                            },
-                                        ]}
-                                    >
-                                        <Text style={[styles.miniPillText, { color: T.text }]} numberOfLines={1}>
-                                            {item.incomeType
-                                                ? item.incomeType.toUpperCase()
-                                                : "Unclassified"}
-                                        </Text>
-                                    </View>
-                                </View>
-                            </View>
-
-                            <View
-                                style={[
-                                    styles.rightBadge,
-                                    { backgroundColor: isDark ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.04)" },
-                                ]}
-                            >
-                                <Text style={[styles.badgeTop, { color: T.text }]}>Amount</Text>
-                                <Text style={[styles.badgeBottom, { color: T.muted }]}>{money(item.amount)}</Text>
-                            </View>
+                    <View style={styles.mid}>
+                        <Text style={[styles.incomeName, { color: T.text }]} numberOfLines={1}>
+                            {item.name}
+                        </Text>
+                        <View style={styles.secondRow}>
+                            {expected ? <Ionicons name="time-outline" size={12} color={T.muted} /> : null}
+                            <Text style={[styles.incomeSub, { color: T.muted }]} numberOfLines={1}>
+                                {second}
+                            </Text>
                         </View>
-                    </GlassView>
-                </View>
-            </Pressable>
-        </Swipeable>
+                    </View>
+
+                    <View style={styles.right}>
+                        <Text style={[styles.incomeAmount, { color: expected ? T.muted : T.text }]}>{money(item.amount)}</Text>
+                        {expected ? <Text style={[styles.incomeLine, { color: T.muted }]}>expected</Text> : null}
+                    </View>
+                </Pressable>
+            </Swipeable>
+        </View>
     );
 }
 
@@ -495,6 +543,38 @@ export default function IncomeScreen() {
     }, [q.error]);
     const rows = q.items;
     const isInitialLoading = q.isLoading && rows.length === 0;
+    const filtersActive = !isSameFilters(applied, emptyFilters);
+
+    /** Used by the filter's "Clear all filters" and the empty state's "Clear filters". */
+    function clearFilters() {
+        const cleared: IncomeFiltersDraft = { ...emptyFilters };
+        const shouldRefetch = !isSameFilters(applied, cleared);
+        setDraft(cleared);
+        setApplied(cleared);
+        setFiltersOpen(false);
+        if (shouldRefetch) q.refreshTop();
+    }
+
+    // Swipe action on expected rows: turns it into received income in one go.
+    // A future date moves to today (it can't have been received yet); a past date stays.
+    const update = useUpdateIncome();
+    function markReceived(item: IncomeRow) {
+        const future = new Date(item.date).getTime() > endOfToday();
+        update.mutate(
+            { id: item._id, payload: { source: "manual", ...(future ? { date: new Date().toISOString() } : {}) } },
+            {
+                onSuccess: () =>
+                    Toast.show({ type: "success", text1: "Marked as received", text2: `${item.name} · ${money(item.amount)}`, position: "top" }),
+                onError: (err: any) =>
+                    Toast.show({
+                        type: "error",
+                        text1: "Couldn't update",
+                        text2: err?.response?.data?.message || err?.message || "Try again.",
+                        position: "top",
+                    }),
+            }
+        );
+    }
 
     async function onRefresh() {
         await refreshUser();
@@ -543,13 +623,17 @@ export default function IncomeScreen() {
                                 Income
                             </Text>
                             <Text style={[typography.footnote, styles.h2, { color: isDark ? "rgba(148,163,184,0.95)" : "#64748B" }]}>
-                                Track income for this house.
+                                Money you've received or expect
                             </Text>
                         </View>
 
                         <Pressable
                             style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-                            onPress={() => setFiltersOpen(true)}
+                            onPress={() => {
+                                // Start from what's applied, so changes closed with X (not applied) don't linger
+                                setDraft(applied);
+                                setFiltersOpen(true);
+                            }}
                         >
                             <GlassView
                                 glassEffectStyle={glassStyle}
@@ -580,7 +664,7 @@ export default function IncomeScreen() {
                             <GlassView
                                 glassEffectStyle={glassStyle}
                                 isInteractive
-                                tintColor="#FF9500"
+                                tintColor={accentColor(isDark)}
                                 colorScheme={isDark ? "dark" : "light"}
                                 style={styles.addBtn}
                             >
@@ -606,8 +690,10 @@ export default function IncomeScreen() {
                         }}
                     >
                         <View style={styles.center}>
-                            <ActivityIndicator />
-                            <Text style={[typography.footnote, { marginTop: 10, opacity: 0.7 }]}>Loading income...</Text>
+                            <ActivityIndicator color={spinner} />
+                            <Text style={[typography.footnote, { marginTop: 10, opacity: 0.7, color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" }]}>
+                                Loading income...
+                            </Text>
                         </View>
                     </View>
                 ) : (
@@ -627,17 +713,32 @@ export default function IncomeScreen() {
                         bounces
                         onScrollBeginDrag={closeAllSwipes}
                         onMomentumScrollBegin={closeAllSwipes}
-                        renderItem={({ item }) => (
-                            <IncomeCard
-                                item={item}
-                                isDark={isDark}
-                                onPress={openEdit}
-                                onDelete={openDelete}
-                                onSwipeStart={onSwipeStart}
-                                onSwipeOpen={onSwipeOpen}
-                                onSwipeClose={onSwipeClose}
-                            />
-                        )}
+                        renderItem={({ item, index }) => {
+                            // Day groups only make sense when sorted by date; otherwise rows stand alone.
+                            const byDate = applied.sortBy === "date";
+                            const prev = rows[index - 1];
+                            const next = rows[index + 1];
+                            const key = groupKey(item);
+                            const isFirst = !byDate || !prev || groupKey(prev) !== key;
+                            const isLast = !byDate || !next || groupKey(next) !== key;
+                            const upcoming = key === "upcoming";
+                            return (
+                                <IncomeCard
+                                    item={item}
+                                    isDark={isDark}
+                                    heading={byDate && isFirst ? (upcoming ? "Upcoming" : dayLabel(item.date)) : null}
+                                    isFirst={isFirst}
+                                    isLast={isLast}
+                                    showDate={!byDate || upcoming}
+                                    onPress={openEdit}
+                                    onDelete={openDelete}
+                                    onMarkReceived={markReceived}
+                                    onSwipeStart={onSwipeStart}
+                                    onSwipeOpen={onSwipeOpen}
+                                    onSwipeClose={onSwipeClose}
+                                />
+                            );
+                        }}
                         refreshControl={
                             <RefreshControl
                                 refreshing={refreshing || q.isRefetching}
@@ -651,6 +752,17 @@ export default function IncomeScreen() {
                         onEndReached={onEndReached}
                         onEndReachedThreshold={0.6}
                         ListFooterComponent={<ListFooter />}
+                        ListEmptyComponent={
+                            // Only once loading is done; a failed load shows its error toast instead
+                            q.isFetching || q.isError ? null : (
+                                <IncomeEmptyState
+                                    isDark={isDark}
+                                    filtered={filtersActive}
+                                    onAdd={() => setAddOpen(true)}
+                                    onClearFilters={clearFilters}
+                                />
+                            )
+                        }
                     />
                 )}
 
@@ -659,18 +771,7 @@ export default function IncomeScreen() {
                     draft={draft}
                     setDraft={setDraft}
                     onClose={() => setFiltersOpen(false)}
-                    onClear={() => {
-                        const cleared: IncomeFiltersDraft = { ...emptyFilters };
-                        const shouldRefetch = !isSameFilters(applied, cleared);
-
-                        setDraft(cleared);
-                        setApplied(cleared);
-                        setFiltersOpen(false);
-
-                        if (shouldRefetch) {
-                            q.refreshTop();
-                        }
-                    }}
+                    onClear={clearFilters}
                     onApply={() => {
                         const shouldRefetch = !isSameFilters(applied, draft);
                         setApplied(draft);
@@ -746,71 +847,42 @@ const styles = StyleSheet.create({
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     empty: { paddingVertical: 28, alignItems: "center" },
 
-    cardWrap: { marginBottom: 12, borderRadius: 18 },
-
-    card: {
-        borderRadius: 18,
-        overflow: "hidden",
-        // borderWidth: StyleSheet.hairlineWidth,
-        padding: 14,
-        position: "relative",
-    },
-
-    swipeActionsWrap: {
-        width: 86,
-        marginBottom: 12,
-        justifyContent: "center",
-        alignItems: "center",
-    },
+    swipeActionsWrap: { width: 76, flexDirection: "row", justifyContent: "space-evenly", alignItems: "center" },
     deleteAction: { justifyContent: "center", alignItems: "center" },
-    deleteBtn: {
-        height: 56,
-        width: 56,
-        borderRadius: 18,
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "hidden",
-    },
+    deleteBtn: { height: 44, width: 44, borderRadius: 14, alignItems: "center", justifyContent: "center", overflow: "hidden" },
 
-    row: { flexDirection: "row", alignItems: "center", gap: 12 },
-
-    avatar: {
-        height: 44,
-        width: 44,
-        borderRadius: 16,
-        alignItems: "center",
-        justifyContent: "center",
-        // borderWidth: StyleSheet.hairlineWidth,
-    },
-
-    mid: { flex: 1, minWidth: 0 },
-
-    TextHero: { ...typography.bodyEmphasized },
-    subText: { ...typography.caption1, fontWeight: "700", marginTop: 3 },
-
-    miniStatsRow: { marginTop: 10, flexDirection: "row", gap: 8, flexWrap: "wrap" },
-    miniPill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
-    miniPillText: { ...typography.caption1, fontWeight: "700" },
-
-    rightBadge: {
-        width: 92,
-        borderRadius: 18,
-        paddingVertical: 10,
-        paddingHorizontal: 10,
-        alignItems: "flex-end",
-        justifyContent: "center",
-    },
-
-    badgeTop: { ...typography.caption2, fontWeight: "800", opacity: 0.9 },
-    badgeBottom: { ...typography.caption1, fontWeight: "700", marginTop: 4 },
-
-    rightBubble: {
+    // ---- empty state (same as the cost list) ----
+    emptyWrap: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 28, paddingBottom: 40 },
+    emptyArt: { width: 240, marginBottom: 28, alignItems: "center" },
+    ghostCard: { width: 240, borderRadius: 16, paddingVertical: 4, overflow: "hidden" },
+    ghostRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+    ghostSeparator: { position: "absolute", top: 0, left: 52, right: 0, height: StyleSheet.hairlineWidth },
+    ghostIcon: { width: 30, height: 30, borderRadius: 8 },
+    ghostBar: { height: 8, borderRadius: 4 },
+    emptyBadge: {
         position: "absolute",
-        right: -24,
-        top: -18,
-        width: 170,
-        height: 170,
-        borderRadius: 999,
-        transform: [{ rotate: "18deg" }],
+        bottom: -22,
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        borderWidth: 4,
+        alignItems: "center",
+        justifyContent: "center",
     },
+    emptyBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 20, paddingVertical: 10, paddingHorizontal: 18, borderRadius: 999 },
+
+    // ---- income rows (grouped by day, iOS list style, like the cost list) ----
+    dayHeading: { ...typography.footnoteEmphasized, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 7 },
+    groupGap: { marginBottom: 16 },
+    incomeRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 11, overflow: "hidden" },
+    rowSeparator: { position: "absolute", top: 0, left: 60, right: 0, height: StyleSheet.hairlineWidth },
+    typeIcon: { width: 34, height: 34, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+    typeIconText: { color: "#FFFFFF", fontSize: 10, fontWeight: "800", letterSpacing: 0.2 },
+    mid: { flex: 1, minWidth: 0 },
+    incomeName: { ...typography.body, fontWeight: "500" },
+    secondRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
+    incomeSub: { ...typography.footnote, flexShrink: 1 },
+    right: { alignItems: "flex-end", maxWidth: 140 },
+    incomeAmount: { ...typography.body, fontWeight: "600", fontVariant: ["tabular-nums"] },
+    incomeLine: { ...typography.footnote, marginTop: 2 },
 });

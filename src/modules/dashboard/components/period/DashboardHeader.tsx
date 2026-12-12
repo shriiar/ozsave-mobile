@@ -9,10 +9,11 @@ import { typography } from "../../../../theme/typography";
 
 export type RangeKey = "7d" | "14d" | "30d";
 
+// 7d / 14d / 30d are really a calendar week, two weeks and a month, so say that.
 const RANGE_TABS: { key: RangeKey; label: string }[] = [
-  { key: "7d", label: "7D" },
-  { key: "14d", label: "14D" },
-  { key: "30d", label: "30D" },
+  { key: "7d", label: "Week" },
+  { key: "14d", label: "2 weeks" },
+  { key: "30d", label: "Month" },
 ];
 
 const SEGMENT_PADDING = 3;
@@ -20,8 +21,10 @@ const SEGMENT_PADDING = 3;
 export function DashboardHeader(props: {
   range: RangeKey;
   onRangeChange: (r: RangeKey) => void;
-  title: string;
-  subtitle: string;
+  /** The period in plain words, e.g. "7 – 13 Dec" or "December 2026". */
+  dateLabel: string;
+  /** Where that is from today, e.g. "This week", "Last month", "3 weeks ago". */
+  relativeLabel: string;
   canGoForward: boolean;
   onPrev: () => void;
   onNext: () => void;
@@ -33,8 +36,10 @@ export function DashboardHeader(props: {
   const insets = useSafeAreaInsets();
 
   const textPrimary = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-  const textMuted = isDark ? "rgba(148,163,184,0.95)" : "#64748B";
-  const hairline = isDark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.10)";
+  const textMuted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
+  const hairline = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)";
+  // iOS segmented control: a raised neutral thumb, no brand colour (orange is kept for actions)
+  const thumbColor = isDark ? "rgba(255,255,255,0.20)" : "#FFFFFF";
 
   // --- Slide-to-select segmented control -----------------------------------
   // A single PanResponder drives both taps and drags across the whole strip,
@@ -126,64 +131,11 @@ export function DashboardHeader(props: {
       glassEffectStyle={glassStyle}
       colorScheme={isDark ? "dark" : "light"}
       onLayout={props.onLayout}
-      style={[styles.header, { paddingTop: insets.top + 10 }]}
+      style={[styles.header, { paddingTop: insets.top + 8 }]}
     >
-      <View style={styles.headerRow}>
-        <View style={{ flex: 1 }}>
-          {!!props.subtitle && (
-            <Text style={[typography.subheadlineEmphasized, { color: textPrimary }]} numberOfLines={1}>
-              {props.subtitle}
-            </Text>
-          )}
-        </View>
-
-        {/* Prev/Next — two separate rounded glass buttons, each with its own
-            native isInteractive press feedback, matching every other button
-            in the app (Save/Close/Add/Filters). */}
-        <View style={styles.stepper}>
-          <Pressable
-            onPress={props.onPrev}
-            style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-            accessibilityRole="button"
-            accessibilityLabel="Previous period"
-          >
-            <GlassView
-              glassEffectStyle={glassStyle}
-              isInteractive
-              tintColor="#FF9500"
-              colorScheme={isDark ? "dark" : "light"}
-              style={styles.stepperBtn}
-            >
-              <Ionicons name="chevron-back" size={18} color="#fff" />
-            </GlassView>
-          </Pressable>
-
-          <Pressable
-            onPress={props.onNext}
-            disabled={!props.canGoForward}
-            style={({ pressed }) => [{ opacity: !props.canGoForward ? 0.3 : pressed ? 0.75 : 1 }]}
-            accessibilityRole="button"
-            accessibilityLabel="Next period"
-            accessibilityState={{ disabled: !props.canGoForward }}
-          >
-            <GlassView
-              glassEffectStyle={glassStyle}
-              isInteractive
-              tintColor="#FF9500"
-              colorScheme={isDark ? "dark" : "light"}
-              style={styles.stepperBtn}
-            >
-              <Ionicons name="chevron-forward" size={18} color="#fff" />
-            </GlassView>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Range segmented control — one glass capsule with a highlight thumb
-          you can tap OR drag your finger across to slide the selection,
-          like Apple's native segmented control. */}
+      {/* Range: Week / 2 weeks / Month. Tap or drag across, like the native segmented control. */}
       <View
-        style={[styles.segmentedWrap, { opacity: segmentPressed ? 0.75 : 1 }]}
+        style={[styles.segmentedWrap, { opacity: segmentPressed ? 0.85 : 1 }]}
         onLayout={(e) => {
           const w = Math.max(0, e.nativeEvent.layout.width - SEGMENT_PADDING * 2);
           trackWidthRef.current = w;
@@ -191,17 +143,11 @@ export function DashboardHeader(props: {
         }}
         {...panResponder.panHandlers}
       >
-        <GlassView
-          glassEffectStyle={glassStyle}
-          isInteractive
-          colorScheme={isDark ? "dark" : "light"}
-          style={StyleSheet.absoluteFillObject}
-        />
         <View
           pointerEvents="none"
           style={[
             StyleSheet.absoluteFillObject,
-            { borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: hairline },
+            { borderRadius: 10, backgroundColor: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)" },
           ]}
         />
 
@@ -216,7 +162,9 @@ export function DashboardHeader(props: {
                 top: SEGMENT_PADDING,
                 bottom: SEGMENT_PADDING,
                 width: thumbWidth,
-                backgroundColor: "#FF9500",
+                backgroundColor: thumbColor,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: hairline,
                 transform: [{ translateX: thumbX }],
               },
             ]}
@@ -232,14 +180,13 @@ export function DashboardHeader(props: {
                 style={styles.segmentTouch}
                 accessible
                 accessibilityRole="button"
-                accessibilityLabel={`Last ${opt.label.replace("D", "")} days`}
+                accessibilityLabel={opt.label}
                 accessibilityState={{ selected: active }}
               >
                 <Text
                   style={[
                     active ? typography.footnoteEmphasized : typography.footnote,
-                    styles.segmentText,
-                    { color: active ? "#fff" : textMuted },
+                    { color: textPrimary },
                   ]}
                 >
                   {opt.label}
@@ -248,6 +195,44 @@ export function DashboardHeader(props: {
             );
           })}
         </View>
+      </View>
+
+      {/* Period stepper: ‹  7 – 13 Dec / This week  › */}
+      <View style={styles.stepperRow}>
+        <Pressable
+          onPress={props.onPrev}
+          hitSlop={8}
+          style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Previous period"
+        >
+          <GlassView glassEffectStyle={glassStyle} isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.stepperBtn}>
+            <Ionicons name="chevron-back" size={18} color={textPrimary} />
+          </GlassView>
+        </Pressable>
+
+        <View style={styles.periodText} accessible accessibilityLabel={`${props.dateLabel}, ${props.relativeLabel}`}>
+          <Text style={[typography.headline, { color: textPrimary }]} numberOfLines={1}>
+            {props.dateLabel}
+          </Text>
+          <Text style={[typography.footnote, { color: textMuted, marginTop: 1 }]} numberOfLines={1}>
+            {props.relativeLabel}
+          </Text>
+        </View>
+
+        <Pressable
+          onPress={props.onNext}
+          disabled={!props.canGoForward}
+          hitSlop={8}
+          style={({ pressed }) => [{ opacity: !props.canGoForward ? 0.3 : pressed ? 0.6 : 1 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Next period"
+          accessibilityState={{ disabled: !props.canGoForward }}
+        >
+          <GlassView glassEffectStyle={glassStyle} isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.stepperBtn}>
+            <Ionicons name="chevron-forward" size={18} color={textPrimary} />
+          </GlassView>
+        </Pressable>
       </View>
     </GlassView>
   );
@@ -264,15 +249,14 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     borderRadius: 18,
   },
-  headerRow: {
+  stepperRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginBottom: 8,
+    marginTop: 12,
   },
-  stepper: {
-    flexDirection: "row",
-    gap: 8,
+  periodText: {
+    flex: 1,
+    alignItems: "center",
   },
   stepperBtn: {
     height: 36,
@@ -284,7 +268,7 @@ const styles = StyleSheet.create({
   },
   segmentedWrap: {
     flexDirection: "row",
-    height: 30,
+    height: 32,
     borderRadius: 10,
     overflow: "hidden",
   },
@@ -300,8 +284,5 @@ const styles = StyleSheet.create({
   },
   segmentThumb: {
     borderRadius: 7,
-  },
-  segmentText: {
-    letterSpacing: 0.2,
   },
 });

@@ -5,7 +5,10 @@ export type AdminSearchUser = {
   _id: string;
   name: string;
   email: string;
-  invited: boolean;
+  /** Set locally after inviting (the server leaves already-invited people out of search) */
+  invited?: boolean;
+  /** The house they're in, if any; someone already in a house can't be invited */
+  house?: string | null;
 };
 
 type ApiResponse<T> = {
@@ -31,5 +34,15 @@ export const AdminApi = {
 
   async removeInvite(userId: string): Promise<any> {
     return apiRequest("PUT", `/admin/remove-invitation/${userId}`);
+  },
+
+  /** Takes this member out of the house (their past costs and balances stay as they are). */
+  async removeMember(userId: string): Promise<any> {
+    return apiRequest("PUT", `/admin/remove-user/${userId}`);
+  },
+
+  /** Makes this member the house admin; the current admin becomes a regular member. */
+  async handoverControl(userId: string): Promise<any> {
+    return apiRequest("PUT", `/admin/handover-control/${userId}`);
   },
 };

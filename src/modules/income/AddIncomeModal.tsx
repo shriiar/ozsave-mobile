@@ -1,688 +1,497 @@
 // src/modules/income/AddIncomeModal.tsx
-import React, { useMemo, useState } from "react";
+//
+// Add income, in the same iOS "grouped" layout as Add Cost (and built from its pieces):
+//   INCOME: name, amount   ·   DETAILS: Received / Expected, date, type   ·   tags and notes (tucked away)
+import React, { useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+    Modal,
+    View,
+    Text,
+    Pressable,
+    ScrollView,
+    TextInput,
+    Platform,
+    KeyboardAvoidingView,
+    Keyboard,
+    ActivityIndicator,
+    Alert,
+    StyleSheet,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { GlassView } from "expo-glass-effect";
-import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
-import { Picker } from "@react-native-picker/picker";
 
-import { useTheme } from "@/src/context/ThemeContext";
-import { useGlassStyle } from "@/src/context/GlassStyleContext";
-import { useAddIncome } from "@/src/modules/income/hooks/useIncomeApi";
-import type { AddIncomePayload, IncomeSource, IncomeStatus, IncomeType } from "@/src/modules/income/api";
-import { typography } from "@/src/theme/typography";
+import { useTheme } from "../../context/ThemeContext";
+import { useGlassStyle } from "../../context/GlassStyleContext";
+import { typography } from "../../theme/typography";
+import { useAddIncome } from "./hooks/useIncomeApi";
+import type { AddIncomePayload, IncomeType } from "./api";
+import {
+    DateRow,
+    Expandable,
+    FieldError,
+    SectionHeader,
+    Separator,
+    costFormStyles as styles,
+    useTokens,
+    type Tokens,
+    ymdToday,
+} from "../cost/AddCostModal";
 
 type Props = { open: boolean; onClose: () => void };
 
-function ymdToday() {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function ymdFromDate(d: Date) {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function dateFromYmd(ymd: string) {
-  const [y, m, d] = ymd.split("-").map((x) => Number(x));
-  if (!y || !m || !d) return new Date();
-  return new Date(y, m - 1, d);
-}
+export type Kind = "received" | "expected";
 
 type FormState = {
-  name: string;
-  amount: string;
-  date: string; // YYYY-MM-DD
-  source: IncomeSource;
-  incomeType: IncomeType;
-  status: IncomeStatus;
-  tagsText: string;
-  notes: string;
+    name: string;
+    amount: string;
+    kind: Kind;
+    date: string; // YYYY-MM-DD
+    incomeType: IncomeType;
+    tags: string[];
+    notes: string;
 };
 
-function SourceSelect({
-  value,
-  onChange,
-  disabled,
-  isDark,
-  borderColor,
-  bgColor,
-  textColor,
-  mutedColor,
-}: {
-  value: IncomeSource;
-  onChange: (v: IncomeSource) => void;
-  disabled: boolean;
-  isDark: boolean;
-  borderColor: string;
-  bgColor: string;
-  textColor: string;
-  mutedColor: string;
-}) {
-  return (
-    <View style={[styles.pickerWrap, { borderColor, backgroundColor: bgColor }]}>
-      <Picker
-        enabled={!disabled}
-        selectedValue={value}
-        onValueChange={(v) => onChange(String(v) as IncomeSource)}
-        dropdownIconColor={isDark ? "rgba(255,255,255,0.8)" : "rgba(15,23,42,0.7)"}
-        style={{ color: textColor }}
-        itemStyle={{ color: textColor, fontSize: 16 }}
-      >
-        <Picker.Item label="Actual" value="manual" />
-        <Picker.Item label="Estimate" value="estimate" />
-      </Picker>
-    </View>
-  );
+type Errors = { name?: string; amount?: string };
+
+export const MAX_TAGS = 20;
+
+// Same colours as the dashboard's income card
+const TYPE_OPTIONS: { value: IncomeType; label: string; light: string; dark: string }[] = [
+    { value: "tfn", label: "TFN", light: "#D63384", dark: "#F0559E" },
+    { value: "abn", label: "ABN", light: "#7C3AED", dark: "#9D6BFF" },
+    { value: "cash", label: "Cash", light: "#30B0C7", dark: "#40C8E0" },
+];
+
+export function validateIncome(form: { name: string; amount: string }): Errors {
+    const e: Errors = {};
+    const name = form.name.trim();
+    if (!name) e.name = "Name is required.";
+    else if (name.length < 3) e.name = "Name needs at least 3 characters.";
+    else if (name.length > 30) e.name = "Name must be 30 characters or less.";
+    if (!form.amount) e.amount = "Amount is required.";
+    else if (!(Number(form.amount) > 0)) e.amount = "Amount must be more than $0.";
+    return e;
 }
 
-function IncomeTypeSelect({
-  value,
-  onChange,
-  disabled,
-  isDark,
-  borderColor,
-  bgColor,
-  textColor,
-  mutedColor,
-}: {
-  value: IncomeType;
-  onChange: (v: IncomeType) => void;
-  disabled: boolean;
-  isDark: boolean;
-  borderColor: string;
-  bgColor: string;
-  textColor: string;
-  mutedColor: string;
-}) {
-  return (
-    <View style={[styles.pickerWrap, { borderColor, backgroundColor: bgColor }]}>
-      <Picker
-        enabled={!disabled}
-        selectedValue={value}
-        onValueChange={(v) => onChange(String(v) as IncomeType)}
-        dropdownIconColor={isDark ? "rgba(255,255,255,0.8)" : "rgba(15,23,42,0.7)"}
-        style={{ color: textColor }}
-        itemStyle={{ color: textColor, fontSize: 16 }}
-      >
-        <Picker.Item label="TFN" value="tfn" />
-        <Picker.Item label="ABN" value="abn" />
-        <Picker.Item label="Cash" value="cash" />
-      </Picker>
-    </View>
-  );
-}
-
-function StatusSelect({
-  value,
-  onChange,
-  disabled,
-  isDark,
-  borderColor,
-  bgColor,
-  textColor,
-  mutedColor,
-}: {
-  value: IncomeStatus;
-  onChange: (v: IncomeStatus) => void;
-  disabled: boolean;
-  isDark: boolean;
-  borderColor: string;
-  bgColor: string;
-  textColor: string;
-  mutedColor: string;
-}) {
-  return (
-    <View style={[styles.pickerWrap, { borderColor, backgroundColor: bgColor }]}>
-      <Picker
-        enabled={!disabled}
-        selectedValue={value}
-        onValueChange={(v) => onChange(String(v) as IncomeStatus)}
-        dropdownIconColor={isDark ? "rgba(255,255,255,0.8)" : "rgba(15,23,42,0.7)"}
-        style={{ color: textColor }}
-        itemStyle={{ color: textColor, fontSize: 16 }}
-      >
-        <Picker.Item label="Confirmed" value="confirmed" />
-        <Picker.Item label="Pending" value="pending" />
-        <Picker.Item label="Ignored" value="ignored" />
-      </Picker>
-    </View>
-  );
-}
-
-function DateField({
-  valueYmd,
-  onChangeYmd,
-  disabled,
-  isDark,
-  borderColor,
-  bgColor,
-  textColor,
-  mutedColor,
-}: {
-  valueYmd: string;
-  onChangeYmd: (v: string) => void;
-  disabled: boolean;
-  isDark: boolean;
-  borderColor: string;
-  bgColor: string;
-  textColor: string;
-  mutedColor: string;
-}) {
-  const [show, setShow] = useState(false);
-  const { glassStyle } = useGlassStyle();
-  const valueDate = useMemo(() => dateFromYmd(valueYmd), [valueYmd]);
-
-  function onChange(_: DateTimePickerEvent, selected?: Date) {
-    if (!selected) {
-      setShow(false);
-      return;
-    }
-    onChangeYmd(ymdFromDate(selected));
-    if (Platform.OS === "android") setShow(false);
-  }
-
-  return (
-    <>
-      <Pressable
-        disabled={disabled}
-        onPress={() => setShow(true)}
-        style={({ pressed }) => [
-          styles.selectField,
-          {
-            opacity: pressed ? 0.9 : 1,
-            borderColor,
-            backgroundColor: bgColor,
-          },
-        ]}
-      >
-        <Text style={[typography.footnote, { color: textColor }]}>
-          {valueYmd || "Select date"}
-        </Text>
-        <Ionicons name="calendar-outline" size={16} color={mutedColor} />
-      </Pressable>
-
-      {show ? (
-        Platform.OS === "ios" ? (
-          <Modal transparent animationType="fade" onRequestClose={() => setShow(false)}>
-            <View style={StyleSheet.absoluteFill}>
-              <Pressable style={StyleSheet.absoluteFill} onPress={() => setShow(false)}>
-                <View
-                  style={{
-                    flex: 1,
-                    backgroundColor: isDark ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.18)",
-                  }}
-                />
-              </Pressable>
-
-              <View style={[styles.modalOverlay, { backgroundColor: "transparent" }]}>
-                <GlassView
-                  glassEffectStyle={glassStyle}
-                  colorScheme={isDark ? "dark" : "light"}
-                  style={[styles.dateSheet, { borderColor }]}
-                >
-                  <View style={[styles.selectHeader, { borderBottomColor: borderColor }]}>
-                    <Text style={[typography.subheadlineEmphasized, { color: textColor }]}>Select date</Text>
-                    <Text style={[typography.caption1, { color: mutedColor, marginTop: 2 }]}>
-                      Pick a day
-                    </Text>
-                  </View>
-
-                  <View style={{ padding: 12 }}>
-                    <DateTimePicker
-                      value={valueDate}
-                      mode="date"
-                      display="spinner"
-                      onChange={onChange}
-                      themeVariant={isDark ? "dark" : "light"}
-                    />
-                  </View>
-
-                  <View style={[styles.selectFooter, { borderTopColor: borderColor }]}>
+/** Received | Expected, in the same neutral iOS style as the dashboard switches. */
+export function KindSwitch({ value, onChange, disabled, isDark, T }: { value: Kind; onChange: (k: Kind) => void; disabled: boolean; isDark: boolean; T: Tokens }) {
+    return (
+        <View style={[incomeFormStyles.segment, { backgroundColor: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)" }]}>
+            {(["received", "expected"] as Kind[]).map((k) => {
+                const active = value === k;
+                return (
                     <Pressable
-                      onPress={() => setShow(false)}
-                      style={({ pressed }) => [{ opacity: pressed ? 0.88 : 1 }]}
+                        key={k}
+                        disabled={disabled}
+                        onPress={() => onChange(k)}
+                        style={[
+                            incomeFormStyles.segItem,
+                            active
+                                ? {
+                                      backgroundColor: isDark ? "rgba(255,255,255,0.20)" : "#FFFFFF",
+                                      borderWidth: StyleSheet.hairlineWidth,
+                                      borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)",
+                                  }
+                                : null,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
                     >
-                      <GlassView
-                        glassEffectStyle={glassStyle}
-                        isInteractive
-                        colorScheme={isDark ? "dark" : "light"}
-                        style={styles.doneBtn}
-                      >
-                        <Text style={[styles.doneBtnText, { color: isDark ? "rgba(255,255,255,0.88)" : "#1a1a1a" }]}>Done</Text>
-                      </GlassView>
+                        <Text style={[active ? typography.footnoteEmphasized : typography.footnote, { color: T.text }]}>
+                            {k === "received" ? "Received" : "Expected"}
+                        </Text>
                     </Pressable>
-                  </View>
-                </GlassView>
-              </View>
-            </View>
-          </Modal>
-        ) : (
-          <DateTimePicker value={valueDate} mode="date" display="default" onChange={onChange} />
-        )
-      ) : null}
-    </>
-  );
+                );
+            })}
+        </View>
+    );
+}
+
+/** TFN / ABN / Cash as chips with the dashboard colours; the picked one gets the soft orange. */
+export function TypeChips<V extends IncomeType | "all" = IncomeType>({
+    value,
+    onChange,
+    disabled,
+    isDark,
+    T,
+    allLabel,
+}: {
+    value: V;
+    onChange: (t: V) => void;
+    disabled: boolean;
+    isDark: boolean;
+    T: Tokens;
+    /** Adds a first chip that means "any type" (used by the filter). */
+    allLabel?: string;
+}) {
+    const allActive = value === "all";
+    return (
+        <View style={incomeFormStyles.typeRow}>
+            {allLabel ? (
+                <Pressable
+                    disabled={disabled}
+                    onPress={() => onChange("all" as V)}
+                    style={({ pressed }) => [
+                        incomeFormStyles.typeChip,
+                        { paddingLeft: 12, backgroundColor: allActive ? T.accentSoft : T.chip, opacity: pressed ? 0.75 : 1 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: allActive }}
+                >
+                    <Text style={[typography.footnoteEmphasized, { color: allActive ? T.accent : T.text, paddingVertical: 3 }]}>{allLabel}</Text>
+                </Pressable>
+            ) : null}
+            {TYPE_OPTIONS.map((o) => {
+                const active = value === o.value;
+                return (
+                    <Pressable
+                        key={o.value}
+                        disabled={disabled}
+                        onPress={() => onChange(o.value as V)}
+                        style={({ pressed }) => [
+                            incomeFormStyles.typeChip,
+                            { backgroundColor: active ? T.accentSoft : T.chip, opacity: pressed ? 0.75 : 1 },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                    >
+                        <View style={[incomeFormStyles.typeBadge, { backgroundColor: isDark ? o.dark : o.light }]}>
+                            {o.value === "cash" ? (
+                                <Ionicons name="cash-outline" size={12} color="#FFFFFF" />
+                            ) : (
+                                <Text style={incomeFormStyles.typeBadgeText}>{o.label}</Text>
+                            )}
+                        </View>
+                        <Text style={[typography.footnoteEmphasized, { color: active ? T.accent : T.text }]}>{o.label}</Text>
+                    </Pressable>
+                );
+            })}
+        </View>
+    );
+}
+
+/** Adds the typed tag(s) to the list: commas split, duplicates and anything past the limit are skipped. */
+export function addTags(tags: string[], raw: string) {
+    const next = [...tags];
+    for (const p of raw.split(",").map((t) => t.trim()).filter(Boolean)) {
+        if (!next.some((t) => t.toLowerCase() === p.toLowerCase()) && next.length < MAX_TAGS) next.push(p);
+    }
+    return next;
+}
+
+/** "Add tags or notes" row that opens (eased) to tag chips + a notes field. */
+export function TagsAndNotes({
+    tags,
+    onTags,
+    draft,
+    onDraft,
+    notes,
+    onNotes,
+    open,
+    onToggle,
+    disabled,
+    T,
+}: {
+    tags: string[];
+    onTags: (t: string[]) => void;
+    draft: string;
+    onDraft: (v: string) => void;
+    notes: string;
+    onNotes: (v: string) => void;
+    open: boolean;
+    onToggle: () => void;
+    disabled: boolean;
+    T: Tokens;
+}) {
+    const hasMore = tags.length > 0 || !!notes.trim();
+    // Typing a comma or pressing return turns the draft into a tag chip
+    const commit = (raw: string) => {
+        onTags(addTags(tags, raw));
+        onDraft("");
+    };
+    return (
+        <View style={[styles.card, { backgroundColor: T.card }]}>
+            <Pressable
+                disabled={disabled}
+                onPress={() => {
+                    if (open) Keyboard.dismiss();
+                    onToggle();
+                }}
+                style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: open }}
+            >
+                <Text style={[typography.body, { color: T.accent, flex: 1 }]}>
+                    {hasMore && !open ? "Tags and notes" : "Add tags or notes"}
+                </Text>
+                <Ionicons name={open ? "chevron-up" : "chevron-down"} size={16} color={T.placeholder} />
+            </Pressable>
+            <Expandable open={open}>
+                <Separator T={T} />
+                <View style={incomeFormStyles.tagsWrap}>
+                    {tags.map((t) => (
+                        <Pressable
+                            key={t}
+                            disabled={disabled}
+                            onPress={() => onTags(tags.filter((x) => x !== t))}
+                            style={({ pressed }) => [incomeFormStyles.tagChip, { backgroundColor: T.chip, opacity: pressed ? 0.7 : 1 }]}
+                            accessibilityLabel={`Remove tag ${t}`}
+                        >
+                            <Text style={[typography.footnote, { color: T.text }]}>{t}</Text>
+                            <Ionicons name="close" size={12} color={T.muted} />
+                        </Pressable>
+                    ))}
+                    {tags.length < MAX_TAGS ? (
+                        <TextInput
+                            value={draft}
+                            onChangeText={(v) => (v.includes(",") ? commit(v) : onDraft(v))}
+                            onSubmitEditing={() => commit(draft)}
+                            blurOnSubmit={false}
+                            placeholder={tags.length ? "Add tag" : "Add tags, like salary or bonus"}
+                            placeholderTextColor={T.placeholder}
+                            autoCapitalize="none"
+                            returnKeyType="done"
+                            editable={!disabled}
+                            style={[typography.body, incomeFormStyles.tagInput, { color: T.text }]}
+                        />
+                    ) : null}
+                </View>
+                <Separator T={T} />
+                <TextInput
+                    value={notes}
+                    onChangeText={onNotes}
+                    placeholder="Notes (optional)"
+                    placeholderTextColor={T.placeholder}
+                    multiline
+                    editable={!disabled}
+                    style={[styles.notesInput, { color: T.text }]}
+                />
+            </Expandable>
+        </View>
+    );
 }
 
 export default function AddIncomeModal({ open, onClose }: Props) {
-  const { resolvedTheme } = useTheme();
-  const { glassStyle } = useGlassStyle();
-  const isDark = resolvedTheme === "dark";
+    const { resolvedTheme } = useTheme();
+    const { glassStyle } = useGlassStyle();
+    const isDark = resolvedTheme === "dark";
+    const T = useTokens(isDark);
 
-  const add = useAddIncome();
-  const saving = add.isPending;
+    const add = useAddIncome();
+    const saving = add.isPending;
 
-  const makeInitial = (): FormState => ({
-    name: "",
-    amount: "",
-    date: ymdToday(),
-    source: "manual",
-    incomeType: "tfn",
-    status: "confirmed",
-    tagsText: "",
-    notes: "",
-  });
+    const emptyForm = useMemo<FormState>(
+        () => ({ name: "", amount: "", kind: "received", date: ymdToday(), incomeType: "tfn", tags: [], notes: "" }),
+        // a fresh "today" each time the sheet opens
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [open]
+    );
 
-  const [form, setForm] = useState<FormState>(makeInitial());
-  const [error, setError] = useState<string | null>(null);
+    const [form, setForm] = useState<FormState>(emptyForm);
+    const [tagDraft, setTagDraft] = useState("");
+    const [moreOpen, setMoreOpen] = useState(false);
+    /** Field errors stay hidden until the first Save press, then update live as fields are fixed. */
+    const [showErrors, setShowErrors] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const scrollRef = useRef<ScrollView>(null);
 
-  React.useEffect(() => {
-    if (!open) return;
-    setForm(makeInitial());
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    React.useEffect(() => {
+        if (!open) return;
+        setForm(emptyForm);
+        setTagDraft("");
+        setMoreOpen(false);
+        setShowErrors(false);
+        setError(null);
+    }, [open, emptyForm]);
 
-  const T = useMemo(() => {
-    const modalBgGrad = isDark
-      ? ["rgba(2,6,23,0.58)", "rgba(15,23,42,0.46)", "rgba(2,6,23,0.38)"]
-      : ["rgba(255,255,255,0.78)", "rgba(255,255,255,0.62)", "rgba(255,255,255,0.52)"];
+    const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || tagDraft.trim().length > 0;
 
-    const glowA = isDark
-      ? ["rgba(79,70,229,0.20)", "rgba(168,85,247,0.10)", "rgba(0,0,0,0)"]
-      : ["rgba(79,70,229,0.22)", "rgba(168,85,247,0.10)", "rgba(0,0,0,0)"];
+    function set<K extends keyof FormState>(field: K, value: FormState[K]) {
+        setForm((prev) => ({ ...prev, [field]: value }));
+    }
 
-    const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
-    const headerBorder = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.06)";
+    const errors = validateIncome(form);
+    const shown: Errors = showErrors ? errors : {};
 
-    const text = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-    const muted = isDark ? "rgba(148,163,184,0.82)" : "#64748B";
-
-    const inputBg = isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.045)";
-    const inputBorder = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
-
-    const primary = "#4F46E5";
-    const danger = isDark ? "#FCA5A5" : "#B91C1C";
-
-    const shadow = isDark
-      ? {
-          shadowColor: "#000",
-          shadowOpacity: 0.6,
-          shadowRadius: 36,
-          shadowOffset: { width: 0, height: 18 },
-          elevation: 16,
+    /** X button, swipe down (when changed) and Android back all come through here. */
+    function requestClose() {
+        if (saving) return;
+        if (!dirty) {
+            onClose();
+            return;
         }
-      : {
-          shadowColor: "#000",
-          shadowOpacity: 0.14,
-          shadowRadius: 28,
-          shadowOffset: { width: 0, height: 14 },
-          elevation: 12,
+        Alert.alert("Discard this income?", "What you've entered will be lost.", [
+            { text: "Keep editing", style: "cancel" },
+            { text: "Discard", style: "destructive", onPress: onClose },
+        ]);
+    }
+
+    function handleSave() {
+        setError(null);
+        const e = validateIncome(form);
+        if (Object.keys(e).length) {
+            setShowErrors(true);
+            scrollRef.current?.scrollTo({ y: 0, animated: true });
+            return;
+        }
+        // A tag still being typed counts too
+        const tags = addTags(form.tags, tagDraft);
+
+        const payload: AddIncomePayload = {
+            name: form.name.trim(),
+            amount: Number(form.amount),
+            date: new Date(form.date).toISOString(),
+            source: form.kind === "expected" ? "estimate" : "manual",
+            incomeType: form.incomeType,
+            status: "confirmed",
+            tags: tags.length ? tags : undefined,
+            notes: form.notes.trim() || undefined,
         };
-
-    return { modalBgGrad, glowA, border, headerBorder, text, muted, inputBg, inputBorder, primary, danger, shadow };
-  }, [isDark]);
-
-  function update<K extends keyof FormState>(key: K, value: FormState[K]) {
-    setForm((p) => ({ ...p, [key]: value }));
-  }
-
-  function buildPayload(): AddIncomePayload {
-    const trimmedName = form.name.trim();
-    const amountNum = Number(form.amount);
-
-    if (!trimmedName) throw new Error("Income name is required.");
-    if (trimmedName.length < 3 || trimmedName.length > 30) {
-      throw new Error("Income name must be between 3 and 30 characters.");
-    }
-    if (!form.amount || !Number.isFinite(amountNum) || amountNum <= 0) {
-      throw new Error("Amount must be a number greater than 0.");
+        add.mutate(payload, {
+            onSuccess: () => onClose(),
+            onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Failed to add income"),
+        });
     }
 
-    let dateIso: string | undefined;
-    if (form.date) {
-      const d = new Date(form.date);
-      if (Number.isNaN(d.getTime())) throw new Error("Date is invalid.");
-      dateIso = d.toISOString();
-    }
+    const incomeHasError = !!(shown.name || shown.amount);
 
-    const tags: string[] | undefined =
-      form.tagsText.trim().length === 0
-        ? undefined
-        : form.tagsText
-            .split(",")
-            .map((t) => t.trim())
-            .filter(Boolean)
-            .slice(0, 20);
+    return (
+        <Modal
+            visible={open}
+            animationType="slide"
+            presentationStyle="pageSheet"
+            allowSwipeDismissal={!dirty && !saving}
+            onRequestClose={requestClose}
+        >
+            <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+                <View style={[styles.modal, { backgroundColor: T.page }]}>
+                    {/* Header */}
+                    <View style={styles.header}>
+                        <Pressable onPress={requestClose} disabled={saving} hitSlop={10}>
+                            <GlassView glassEffectStyle={glassStyle} isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
+                                <Ionicons name="close" size={18} color={T.text} />
+                            </GlassView>
+                        </Pressable>
 
-    return {
-      name: trimmedName,
-      amount: amountNum,
-      date: dateIso,
-      source: form.source,
-      incomeType: form.incomeType,
-      status: form.status,
-      tags,
-      notes: form.notes.trim() || undefined,
-    };
-  }
+                        <Text style={[typography.headline, { color: T.text }]}>Add income</Text>
 
-  function handleSave() {
-    setError(null);
-
-    let payload: AddIncomePayload;
-    try {
-      payload = buildPayload();
-    } catch (e: any) {
-      setError(e?.message || "Invalid form data");
-      return;
-    }
-
-    add.mutate(payload, {
-      onSuccess: () => onClose(),
-      onError: (err: any) => {
-        setError(err?.response?.data?.message || err?.message || "Failed to save income");
-      },
-    });
-  }
-
-  return (
-    <Modal
-      visible={open}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={() => !saving && onClose()}
-    >
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.kav}>
-              <View style={[styles.modal, { backgroundColor: isDark ? "#0a0a0a" : "#ffffff" }]}>
-
-                {/* Header */}
-                <View style={[styles.header, { borderBottomColor: T.headerBorder }]}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
-                    <View style={[styles.iconPill, { borderColor: T.border, backgroundColor: T.inputBg }]}>
-                      <Ionicons name="cash-outline" size={18} color={T.text} />
+                        <Pressable onPress={handleSave} disabled={saving} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
+                            <GlassView
+                                glassEffectStyle={glassStyle}
+                                isInteractive={!saving}
+                                tintColor={T.accent}
+                                colorScheme={isDark ? "dark" : "light"}
+                                style={styles.saveBtn}
+                            >
+                                {saving ? (
+                                    <ActivityIndicator color="#fff" size="small" />
+                                ) : (
+                                    <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Save</Text>
+                                )}
+                            </GlassView>
+                        </Pressable>
                     </View>
 
-                    <View style={{ flex: 1 }}>
-                      <Text style={[typography.headline, { color: T.text }]}>Add income</Text>
-                    </View>
-                  </View>
+                    <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+                        {/* Name + amount */}
+                        <SectionHeader title="INCOME" T={T} />
+                        <View style={[styles.card, { backgroundColor: T.card }, incomeHasError ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
+                            <TextInput
+                                value={form.name}
+                                onChangeText={(v) => set("name", v)}
+                                placeholder="Name, like Woolworths pay"
+                                placeholderTextColor={shown.name ? T.danger : T.placeholder}
+                                maxLength={30}
+                                editable={!saving}
+                                returnKeyType="next"
+                                style={[styles.nameInput, incomeFormStyles.fullRow, { color: T.text }]}
+                            />
+                            <FieldError message={shown.name} T={T} style={{ paddingTop: 0 }} />
+                            <Separator T={T} />
+                            <View style={styles.row}>
+                                <Text style={[styles.rowLabel, { color: T.text }]}>Amount</Text>
+                                <View style={styles.amountWrap}>
+                                    <Text style={[typography.body, { color: shown.amount ? T.danger : form.amount ? T.text : T.placeholder }]}>$</Text>
+                                    <TextInput
+                                        value={form.amount}
+                                        onChangeText={(v) => set("amount", v.replace(/[^0-9.]/g, ""))}
+                                        placeholder="0.00"
+                                        placeholderTextColor={shown.amount ? T.danger : T.placeholder}
+                                        keyboardType="decimal-pad"
+                                        editable={!saving}
+                                        style={[styles.amountInput, { color: T.text }]}
+                                    />
+                                </View>
+                            </View>
+                            <FieldError message={shown.amount} T={T} style={{ paddingTop: 0 }} />
+                        </View>
 
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Pressable
-                      onPress={handleSave}
-                      disabled={saving}
-                      style={({ pressed }) => [{ opacity: pressed ? 0.92 : 1 }]}
-                    >
-                      <GlassView
-                        glassEffectStyle={glassStyle}
-                        isInteractive={!saving}
-                        tintColor="#FF9500"
-                        colorScheme={isDark ? "dark" : "light"}
-                        style={styles.headerSaveBtn}
-                      >
-                        {saving ? (
-                          <ActivityIndicator color="#fff" size="small" />
-                        ) : (
-                          <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Save</Text>
-                        )}
-                      </GlassView>
-                    </Pressable>
+                        {/* Received or expected, when, and what kind */}
+                        <SectionHeader title="DETAILS" T={T} />
+                        <View style={[styles.card, { backgroundColor: T.card }]}>
+                            <View style={incomeFormStyles.switchWrap}>
+                                <KindSwitch value={form.kind} onChange={(k) => set("kind", k)} disabled={saving} isDark={isDark} T={T} />
+                            </View>
+                            <Separator T={T} />
+                            <DateRow
+                                label={form.kind === "expected" ? "Expected on" : "Date"}
+                                valueYmd={form.date}
+                                onChangeYmd={(v) => set("date", v)}
+                                disabled={saving}
+                                isDark={isDark}
+                                T={T}
+                            />
+                            <Separator T={T} />
+                            <View style={incomeFormStyles.typeBlock}>
+                                <Text style={[styles.rowLabel, { color: T.text }]}>Type</Text>
+                                <TypeChips value={form.incomeType} onChange={(t) => set("incomeType", t)} disabled={saving} isDark={isDark} T={T} />
+                            </View>
+                        </View>
+                        <Text style={[typography.footnote, incomeFormStyles.footnote, { color: T.muted }]}>
+                            {form.kind === "expected"
+                                ? "Money you're planning on. It counts as expected on the dashboard until you add it as received."
+                                : "Money you've already been paid."}
+                        </Text>
 
-                    <Pressable
-                      onPress={() => !saving && onClose()}
-                      disabled={saving}
-                      hitSlop={10}
-                      style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-                    >
-                      <GlassView
-                        glassEffectStyle={glassStyle}
-                        isInteractive={!saving}
-                        colorScheme={isDark ? "dark" : "light"}
-                        style={styles.closeBtn}
-                      >
-                        <Ionicons name="close" size={18} color={T.text} />
-                      </GlassView>
-                    </Pressable>
-                  </View>
+                        {/* Tags and notes, tucked away until wanted */}
+                        <TagsAndNotes
+                            tags={form.tags}
+                            onTags={(t) => set("tags", t)}
+                            draft={tagDraft}
+                            onDraft={setTagDraft}
+                            notes={form.notes}
+                            onNotes={(v) => set("notes", v)}
+                            open={moreOpen}
+                            onToggle={() => setMoreOpen((v) => !v)}
+                            disabled={saving}
+                            T={T}
+                        />
+
+                        {error ? (
+                            <View style={[styles.card, styles.errorCard, { backgroundColor: T.card, borderColor: T.danger }]}>
+                                <Text style={[typography.subheadlineEmphasized, { color: T.danger }]}>Can’t save</Text>
+                                <Text style={[typography.footnote, { color: T.danger, marginTop: 4 }]}>{error}</Text>
+                            </View>
+                        ) : null}
+                    </ScrollView>
                 </View>
-
-                {/* Body */}
-                <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-                  <View style={[styles.block, { borderColor: T.border }]}>
-                    <Text style={[styles.label, { color: T.muted }]}>Name</Text>
-                    <TextInput
-                      value={form.name}
-                      onChangeText={(v) => update("name", v)}
-                      placeholder="Eg. Woolworths pay, Uber Eats, freelance"
-                      placeholderTextColor={isDark ? "rgba(148,163,184,0.55)" : "rgba(100,116,139,0.65)"}
-                      style={[styles.input, { color: T.text, backgroundColor: T.inputBg, borderColor: T.inputBorder }]}
-                    />
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 12 }]}>Amount (AUD)</Text>
-                    <TextInput
-                      value={form.amount}
-                      onChangeText={(v) => update("amount", v)}
-                      placeholder="0.00"
-                      keyboardType="decimal-pad"
-                      placeholderTextColor={isDark ? "rgba(148,163,184,0.55)" : "rgba(100,116,139,0.65)"}
-                      style={[styles.input, { color: T.text, backgroundColor: T.inputBg, borderColor: T.inputBorder }]}
-                    />
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 12 }]}>Date</Text>
-                    <DateField
-                      valueYmd={form.date}
-                      onChangeYmd={(v) => update("date", v)}
-                      disabled={saving}
-                      isDark={isDark}
-                      borderColor={T.inputBorder}
-                      bgColor={T.inputBg}
-                      textColor={T.text}
-                      mutedColor={T.muted}
-                    />
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 12 }]}>Source</Text>
-                    <SourceSelect
-                      value={form.source}
-                      onChange={(v) => update("source", v)}
-                      disabled={saving}
-                      isDark={isDark}
-                      borderColor={T.inputBorder}
-                      bgColor={T.inputBg}
-                      textColor={T.text}
-                      mutedColor={T.muted}
-                    />
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 12 }]}>Income type</Text>
-                    <IncomeTypeSelect
-                      value={form.incomeType}
-                      onChange={(v) => update("incomeType", v)}
-                      disabled={saving}
-                      isDark={isDark}
-                      borderColor={T.inputBorder}
-                      bgColor={T.inputBg}
-                      textColor={T.text}
-                      mutedColor={T.muted}
-                    />
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 12 }]}>Tags (optional)</Text>
-                    <TextInput
-                      value={form.tagsText}
-                      onChangeText={(v) => update("tagsText", v)}
-                      placeholder="Eg. salary, tfn, casual, bonus (comma separated)"
-                      placeholderTextColor={isDark ? "rgba(148,163,184,0.55)" : "rgba(100,116,139,0.65)"}
-                      style={[styles.input, { color: T.text, backgroundColor: T.inputBg, borderColor: T.inputBorder }]}
-                    />
-                    <Text style={[typography.caption2, { marginTop: 6, color: T.muted }]}>
-                      Up to 20 tags.
-                    </Text>
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 12 }]}>Notes (optional)</Text>
-                    <TextInput
-                      value={form.notes}
-                      onChangeText={(v) => update("notes", v)}
-                      placeholder="Eg. Week 23 pay after tax, includes Sunday penalty."
-                      placeholderTextColor={isDark ? "rgba(148,163,184,0.55)" : "rgba(100,116,139,0.65)"}
-                      multiline
-                      style={[
-                        styles.input,
-                        styles.textarea,
-                        { color: T.text, backgroundColor: T.inputBg, borderColor: T.inputBorder },
-                      ]}
-                    />
-                  </View>
-
-                  {error ? (
-                    <View style={[styles.errorBox, { borderColor: "rgba(239,68,68,0.30)", backgroundColor: "rgba(239,68,68,0.10)" }]}>
-                      <Text style={[typography.footnoteEmphasized, { color: T.danger }]}>Can’t save</Text>
-                      <Text style={[typography.footnote, { color: T.danger, marginTop: 4 }]}>{error}</Text>
-                    </View>
-                  ) : null}
-                </ScrollView>
-              </View>
-        </KeyboardAvoidingView>
-    </Modal>
-  );
+            </KeyboardAvoidingView>
+        </Modal>
+    );
 }
 
-const styles = StyleSheet.create({
-  kav: { flex: 1 },
-
-  modal: {
-    flex: 1,
-    borderRadius: 24,
-    overflow: "hidden",
-  },
-
-  header: {
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    // borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 10,
-  },
-  iconPill: {
-    height: 36,
-    width: 36,
-    borderRadius: 14,
-    // borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  closeBtn: {
-    height: 36,
-    width: 36,
-    borderRadius: 18,
-    // borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  headerSaveBtn: {
-    height: 36,
-    minWidth: 64,
-    paddingHorizontal: 16,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-
-  body: { padding: 16, paddingBottom: 40 },
-
-  block: { borderRadius: 16,
-    // borderWidth: StyleSheet.hairlineWidth,
-    padding: 14 },
-
-  label: { ...typography.caption1 },
-
-  input: {
-    marginTop: 8,
-    // borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: Platform.OS === "ios" ? 12 : 10,
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  textarea: { minHeight: 92, textAlignVertical: "top" },
-
-  // selects
-  selectField: {
-    marginTop: 8,
-    // borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  pickerWrap: {
-    marginTop: 8,
-    // borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    overflow: "hidden",
-  },
-
-  errorBox: { marginTop: 14, borderRadius: 16, 
-    // borderWidth: StyleSheet.hairlineWidth, 
-    padding: 12 },
-
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "center", padding: 18 },
-
-  selectHeader: { padding: 14, 
-    // borderBottomWidth: StyleSheet.hairlineWidth 
-  },
-  selectFooter: { padding: 12 },
-  doneBtn: {
-    minHeight: 40,
-    borderRadius: 14,
-    paddingVertical: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  doneBtnText: {
-    ...typography.subheadlineEmphasized,
-    letterSpacing: 0.2,
-  },
-
-  dateSheet: {
-    borderRadius: 16,
-    overflow: "hidden",
-    // borderWidth: StyleSheet.hairlineWidth,
-    maxHeight: "70%",
-    width: "100%",
-  },
+export const incomeFormStyles = StyleSheet.create({
+    fullRow: { flex: 0, paddingHorizontal: 16, paddingVertical: 14 },
+    switchWrap: { paddingHorizontal: 16, paddingVertical: 10 },
+    segment: { flexDirection: "row", borderRadius: 9, padding: 2 },
+    segItem: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 6, borderRadius: 7 },
+    typeBlock: { paddingHorizontal: 16, paddingVertical: 12, gap: 10 },
+    typeRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+    typeChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingLeft: 6, paddingRight: 12, borderRadius: 16 },
+    typeBadge: { width: 22, height: 22, borderRadius: 6, alignItems: "center", justifyContent: "center" },
+    typeBadgeText: { color: "#FFFFFF", fontSize: 8, fontWeight: "800" },
+    footnote: { marginTop: -6, marginBottom: 6, marginHorizontal: 16 },
+    tagsWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, paddingHorizontal: 16, paddingVertical: 10 },
+    tagChip: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 5, paddingHorizontal: 10, borderRadius: 14 },
+    tagInput: { flexGrow: 1, minWidth: 120, paddingVertical: 4 },
 });

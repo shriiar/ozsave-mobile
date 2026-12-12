@@ -1,487 +1,314 @@
-import React, { memo, useMemo, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native";
-import { BlurView } from "expo-blur";
-import { LinearGradient } from "expo-linear-gradient";
-import { PieChart } from "react-native-gifted-charts";
+// Bills for the month, iOS style:
+//   [ Left to pay in December  $2,897.99  ·  $45.00 paid of $2,942.99  ·  progress ]
+//   [ next 3 upcoming bills (icon, name, date / "in 2 days", amount)  ·  Show all N ]
+//   [ Paid ›  (expands)  ·  After bills  (income − costs − bills still to come) ]
+import React, { memo, useEffect, useMemo, useState } from "react";
+import { View, Text, StyleSheet, Pressable } from "react-native";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
-import { money2 } from "./formatters";
+import { accentColor } from "../../../../theme/accent";
 import type { BillingSavingsPlanner, BillOccurrence } from "../../api";
+import { Expandable } from "../../../cost/AddCostModal";
 
-// Apple iOS system colors — keeps every accent in this card mapped to a
-// named UIKit system color instead of an arbitrary hex.
-const SYS = {
-  green: "#34C759",
-  red: "#FF3B30",
-  orange: "#FF9500",
-  yellow: "#FFCC00",
-  indigo: "#5856D6",
-  blue: "#007AFF",
-  cyan: "#32ADE6",
-  teal: "#30B0C7",
-  mint: "#00C7BE",
-  purple: "#AF52DE",
-  pink: "#FF2D55",
-  brown: "#A2845E",
-  gray: "#8E8E93",
-};
+/** Chevron that turns with the same 280ms ease in-out as the list it opens. */
+function Chevron({ open, closedDeg, color }: { open: boolean; closedDeg: number; color: string }) {
+    const p = useSharedValue(open ? 1 : 0);
+    useEffect(() => {
+        p.value = withTiming(open ? 1 : 0, { duration: 280, easing: Easing.inOut(Easing.ease) });
+    }, [open, p]);
+    const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${closedDeg + (180 - closedDeg) * p.value}deg` }] }));
+    return (
+        <Animated.View style={style}>
+            <Ionicons name="chevron-down" size={16} color={color} />
+        </Animated.View>
+    );
+}
 
-type Props = {
-  data?: BillingSavingsPlanner;
-};
-
+type Props = { data?: BillingSavingsPlanner };
 type MonthKind = "past" | "current" | "future";
 
-type UiVars = {
-  text: string;
-  sub: string;
-  border: string;
-  cardGrad: string[];
-  innerGrad: string[];
-  tileBg: string;
-  barTrack: string;
-};
+const PREVIEW_COUNT = 3;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-function buildUi(isDark: boolean): UiVars {
-  return {
-    text: isDark ? "rgba(226,232,240,0.92)" : "rgba(15,23,42,0.92)",
-    sub: isDark ? "rgba(148,163,184,0.82)" : "rgba(100,116,139,0.92)",
-    border: isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)",
-    cardGrad: isDark
-      ? ["rgba(5,5,5,0.58)", "rgba(18,18,18,0.46)", "rgba(5,5,5,0.38)"]
-      : ["rgba(255,255,255,0.78)", "rgba(255,255,255,0.62)", "rgba(255,255,255,0.52)"],
-    innerGrad: isDark
-      ? ["rgba(22,22,22,0.55)", "rgba(12,12,12,0.40)"]
-      : ["rgba(237,237,237,0.90)", "rgba(255,255,255,0.65)"],
-    tileBg: isDark ? "rgba(22,22,22,0.60)" : "rgba(237,237,237,0.90)",
-    barTrack: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)",
-  };
+// Same icons as the cost list, so a bill looks like the cost it becomes
+const CAT_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
+    groceries: "cart-outline",
+    rent: "home-outline",
+    utilities: "flash-outline",
+    transport: "bus-outline",
+    private_transport: "car-outline",
+    eating_out: "restaurant-outline",
+    shopping: "bag-outline",
+    health: "medkit-outline",
+    entertainment: "film-outline",
+    education: "school-outline",
+    subscriptions: "repeat-outline",
+    personal_care: "sparkles-outline",
+    insurance: "shield-checkmark-outline",
+    travel: "airplane-outline",
+};
+const catIcon = (cat: string) => CAT_ICONS[String(cat ?? "").toLowerCase()] ?? "pricetag-outline";
+
+function money(n: number) {
+    const v = Number.isFinite(n) ? n : 0;
+    return `$${v.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-const CAT_COLORS: Record<string, string> = {
-  groceries: SYS.green,
-  rent: SYS.red,
-  utilities: SYS.cyan,
-  transport: SYS.orange, // Public Transport
-  private_transport: SYS.brown,
-  eating_out: SYS.teal,
-  shopping: SYS.yellow,
-  health: SYS.pink,
-  entertainment: SYS.purple,
-  education: SYS.mint,
-  subscriptions: SYS.indigo,
-  personal_care: "#FF6482",
-  insurance: SYS.blue,
-  travel: "#8E6FF7", // Travel/Holidays
-  // "other" intentionally omitted — falls back to SYS.gray below.
-};
-
-function catColor(cat: string) {
-  return CAT_COLORS[cat.toLowerCase()] ?? SYS.gray;
-}
-
-// "transport" and "travel" have display labels that differ from their wire
-// value (Public Transport / Travel/Holidays); everything else title-cases
-// straight from the raw category value, so new categories work for free.
-const CAT_LABEL_OVERRIDES: Record<string, string> = {
-  transport: "Public Transport",
-  travel: "Travel/Holidays",
-};
-
-function catLabel(raw: string) {
-  const key = String(raw ?? "").trim().toLowerCase();
-  if (!key) return "";
-  if (CAT_LABEL_OVERRIDES[key]) return CAT_LABEL_OVERRIDES[key];
-  return key
-    .replace(/[_-]+/g, " ")
-    .split(" ")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+function parseYmd(ymd: string) {
+    const [y, m, d] = String(ymd ?? "").slice(0, 10).split("-").map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
 }
 
 function monthKind(month: string): MonthKind {
-  const today = new Date();
-  const current = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-  if (month < current) return "past";
-  if (month > current) return "future";
-  return "current";
+    const t = new Date();
+    const current = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`;
+    return month < current ? "past" : month > current ? "future" : "current";
 }
 
-function monthKindLabel(kind: MonthKind) {
-  if (kind === "past") return { label: "Past month", color: SYS.gray };
-  if (kind === "future") return { label: "Future month", color: SYS.indigo };
-  return { label: "This month", color: SYS.green };
+function monthName(month: string) {
+    const m = Number(String(month).split("-")[1]);
+    return MONTHS_LONG[(m || 1) - 1];
 }
 
-function fmtMonth(m: string) {
-  const [y, mo] = m.split("-");
-  return new Date(Number(y), Number(mo) - 1, 1).toLocaleDateString("en-AU", {
-    month: "long",
-    year: "numeric",
-  });
-}
+const capitalise = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-function fmtDate(d: string) {
-  const parts = d.split("-");
-  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-  return `${parseInt(parts[2])} ${months[parseInt(parts[1]) - 1]}`;
+/** "Mon 14 Dec · in 2 days" for bills due within a week, otherwise "Tue 15 Dec · Monthly". */
+function billSubtitle(b: BillOccurrence, upcoming: boolean) {
+    const d = parseYmd(b.date);
+    const label = `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    if (upcoming) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const days = Math.round((d.getTime() - today.getTime()) / 86_400_000);
+        if (days === 0) return `${label} · today`;
+        if (days === 1) return `${label} · tomorrow`;
+        if (days > 1 && days <= 7) return `${label} · in ${days} days`;
+    }
+    return b.frequency ? `${label} · ${capitalise(b.frequency)}` : label;
 }
 
 export const BillingSavingsPlannerCard = memo(function BillingSavingsPlannerCard({ data }: Props) {
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
-  const ui = useMemo(() => buildUi(isDark), [isDark]);
+    const { resolvedTheme } = useTheme();
+    const isDark = resolvedTheme === "dark";
+    const accent = accentColor(isDark);
 
-  const derived = useMemo(() => {
+    const T = useMemo(
+        () => ({
+            card: isDark ? "#1C1C1E" : "#FFFFFF",
+            text: isDark ? "#FFFFFF" : "#000000",
+            muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
+            faint: isDark ? "rgba(235,235,245,0.3)" : "rgba(60,60,67,0.3)",
+            sep: isDark ? "rgba(84,84,88,0.6)" : "rgba(60,60,67,0.18)",
+            track: isDark ? "rgba(118,118,128,0.3)" : "rgba(118,118,128,0.16)",
+            iconBg: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)",
+            iconFg: isDark ? "rgba(235,235,245,0.8)" : "rgba(60,60,67,0.75)",
+            red: isDark ? "#FF453A" : "#D70015",
+            green: isDark ? "#30D158" : "#248A3D",
+            pressed: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)",
+        }),
+        [isDark]
+    );
+
+    const [showAllUpcoming, setShowAllUpcoming] = useState(false);
+    const [showPaid, setShowPaid] = useState(false);
+
+    const upcoming = useMemo(
+        () => [...(data?.bills?.upcoming ?? [])].sort((a, b) => a.date.localeCompare(b.date)),
+        [data?.bills?.upcoming]
+    );
+    const paid = useMemo(
+        () => [...(data?.bills?.ran ?? [])].sort((a, b) => b.date.localeCompare(a.date)),
+        [data?.bills?.ran]
+    );
+
     if (!data) return null;
+
     const kind = monthKind(data.month);
-    return { kind, kindMeta: monthKindLabel(kind), isFuture: kind === "future" };
-  }, [data?.month]);
+    const month = monthName(data.month);
+    const { totals, budget } = data;
+    const progress = totals.total > 0 ? Math.min(1, Math.max(0, totals.ran / totals.total)) : 0;
+    const noBills = upcoming.length === 0 && paid.length === 0;
 
-  const [showPaid, setShowPaid] = useState(false);
+    // Hero: what's left for this or a future month; what was paid for a past month
+    const heroLabel =
+        kind === "past" ? `Paid in ${month}` : kind === "future" ? `Due in ${month}` : `Left to pay in ${month}`;
+    const heroValue = kind === "past" ? totals.ran : totals.upcoming;
+    const heroSub =
+        kind === "future"
+            ? `${upcoming.length} ${upcoming.length === 1 ? "bill" : "bills"}`
+            : `${money(totals.ran)} paid of ${money(totals.total)}`;
 
-  const sortedUpcoming = useMemo(() => {
-    const list = data?.bills?.upcoming ?? [];
-    return [...list].sort((a, b) => a.date.localeCompare(b.date));
-  }, [data?.bills?.upcoming]);
+    const firstUpcoming = upcoming.slice(0, PREVIEW_COUNT);
+    const moreUpcoming = upcoming.slice(PREVIEW_COUNT);
+    const hiddenCount = upcoming.length - PREVIEW_COUNT;
 
-  if (!data || !derived) return null;
 
-  const { month, bills, totals, budget } = data;
-  const { mtdIncome, mtdCosts, bufferAfterUpcoming } = budget;
-  const { kindMeta, isFuture } = derived;
+    const buffer = budget.bufferAfterUpcoming;
 
-  const bufferPositive = bufferAfterUpcoming >= 0;
-
-  // Income vs. costs pie: Income gets its own slice alongside Monthly costs
-  // and Upcoming, so income is directly visible in the chart itself rather
-  // than only as a number below it. Colors match the tiles above 1:1
-  // (Income = green, Monthly costs = indigo, Upcoming = orange) so the pie
-  // doesn't introduce a second, conflicting color vocabulary for the same
-  // numbers.
-  const allocSlices = [
-    { key: "income", label: "Income", value: Math.max(mtdIncome, 0), color: SYS.green },
-    { key: "paid", label: "Monthly costs", value: Math.max(mtdCosts, 0), color: SYS.indigo },
-    { key: "upcoming", label: "Upcoming", value: Math.max(totals.upcoming, 0), color: SYS.orange },
-  ].filter((s) => s.value > 0);
-  const allocTotal = Math.max(allocSlices.reduce((sum, s) => sum + s.value, 0), 1);
-  const pieData = allocSlices.map((s) => ({
-    value: s.value,
-    color: s.color,
-    label: s.label,
-  }));
-
-  return (
-    <View style={[styles.wrap, { borderColor: ui.border }]}>
-      <BlurView intensity={isDark ? 26 : 40} tint={isDark ? "dark" : "light"} style={styles.card}>
-        <LinearGradient colors={ui.cardGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-        <View style={[styles.inner, { borderColor: ui.border }]}>
-          <LinearGradient colors={ui.innerGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-          <View style={styles.headerRow}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={[styles.title, { color: ui.text }]}>Billing planner</Text>
-              <Text style={[styles.subtitle, { color: ui.sub }]}>{fmtMonth(month)}</Text>
-            </View>
-            <View style={[styles.kindBadge, { backgroundColor: kindMeta.color + "22", borderColor: kindMeta.color + "44" }]}>
-              <Text style={[styles.kindLabel, { color: kindMeta.color }]}>{kindMeta.label}</Text>
-            </View>
-          </View>
-
-          <View style={styles.tilesGrid}>
-            <View style={styles.tilesRow}>
-              <Tile label="Paid" value={money2(totals.ran)} accent={SYS.red} ui={ui} />
-              <Tile label="Upcoming" value={money2(totals.upcoming)} accent={SYS.orange} ui={ui} />
-              <Tile label="Total" value={money2(totals.total)} accent={ui.text} ui={ui} />
-            </View>
-            <View style={styles.tilesRow}>
-              <Tile label="Income" value={money2(mtdIncome)} accent={SYS.green} ui={ui} />
-              <Tile label="Monthly costs" value={money2(mtdCosts)} accent={SYS.indigo} ui={ui} />
-            </View>
-          </View>
-
-          {!isFuture ? (
-            <View style={styles.barSection}>
-              <Text style={[styles.pieSectionLabel, { color: ui.sub }]}>Income vs costs</Text>
-
-              <View style={styles.pieRow}>
-                <View style={styles.pieDonutCol}>
-                  <View style={[styles.pieDonutPanel, { borderColor: ui.border }]}>
-                    <PieChart
-                      data={pieData as any}
-                      donut
-                      radius={62}
-                      innerRadius={40}
-                      strokeWidth={0}
-                      innerCircleColor={"transparent"}
-                    />
-                  </View>
+    return (
+        <View style={{ gap: 10 }}>
+            {/* Summary + upcoming */}
+            <View style={[styles.card, { backgroundColor: T.card }]}>
+                <View style={styles.hero}>
+                    <Text style={[typography.footnote, { color: T.muted }]}>{heroLabel}</Text>
+                    <Text style={[styles.heroValue, { color: T.text }]}>{money(heroValue)}</Text>
+                    {!noBills ? <Text style={[typography.footnote, { color: T.muted }]}>{heroSub}</Text> : null}
+                    {!noBills && kind !== "future" ? (
+                        <View style={[styles.track, { backgroundColor: T.track }]}>
+                            <View style={[styles.fill, { width: `${progress * 100}%`, backgroundColor: accent }]} />
+                        </View>
+                    ) : null}
                 </View>
 
-                <View style={styles.pieListCol}>
-                  {allocSlices.map((s) => (
-                    <View key={s.key} style={[styles.pieTile, { backgroundColor: ui.tileBg }]}>
-                      <View style={[styles.pieDot, { backgroundColor: s.color }]} />
-
-                      <Text style={[styles.pieItemLabel, { color: ui.text }]} numberOfLines={2}>
-                        {s.label}
-                      </Text>
-
-                      <View style={{ alignItems: "flex-end" }}>
-                        <Text style={[styles.pieItemAmount, { color: ui.text }]} numberOfLines={1}>
-                          {money2(s.value)}
-                        </Text>
-                        <Text style={[styles.pieItemPercent, { color: ui.sub }]}>
-                          {Math.round((s.value / allocTotal) * 100)}%
-                        </Text>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              </View>
-
-              <View
-                style={[
-                  styles.bufferPill,
-                  {
-                    backgroundColor: (bufferPositive ? SYS.green : SYS.red) + "1c",
-                    borderColor: (bufferPositive ? SYS.green : SYS.red) + "40",
-                  },
-                ]}
-              >
-                <Ionicons
-                  name={bufferPositive ? "arrow-up-circle" : "arrow-down-circle"}
-                  size={22}
-                  color={bufferPositive ? SYS.green : SYS.red}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={[typography.caption2, { color: ui.sub }]}>Buffer after upcoming</Text>
-                  <Text
-                    style={[
-                      typography.subheadlineEmphasized,
-                      { color: bufferPositive ? SYS.green : SYS.red, fontWeight: "800" },
-                    ]}
-                  >
-                    {bufferPositive ? "+" : "-"}{money2(Math.abs(bufferAfterUpcoming))}
-                  </Text>
-                </View>
-              </View>
+                {noBills ? (
+                    <Text style={[typography.subheadline, styles.empty, { color: T.muted }]}>
+                        No bills this month. Recurring bills you add show up here.
+                    </Text>
+                ) : upcoming.length === 0 ? (
+                    <>
+                        <View style={[styles.sep, { backgroundColor: T.sep }]} />
+                        <View style={styles.allPaid}>
+                            <Ionicons name="checkmark-circle" size={20} color={T.green} />
+                            <Text style={[typography.subheadline, { color: T.text }]}>All bills paid for {month}</Text>
+                        </View>
+                    </>
+                ) : (
+                    <>
+                        <View style={[styles.sep, { backgroundColor: T.sep }]} />
+                        {firstUpcoming.map((b, i) => (
+                            <BillRow key={`${b.name}-${b.date}-${i}`} b={b} upcoming T={T} first={i === 0} />
+                        ))}
+                        {moreUpcoming.length > 0 ? (
+                            <Expandable open={showAllUpcoming}>
+                                {moreUpcoming.map((b, i) => (
+                                    <BillRow key={`${b.name}-${b.date}-${i}`} b={b} upcoming T={T} first={false} />
+                                ))}
+                            </Expandable>
+                        ) : null}
+                        {hiddenCount > 0 ? (
+                            <>
+                            <View style={[styles.insetSep, { backgroundColor: T.sep }]} />
+                            <Pressable
+                                onPress={() => setShowAllUpcoming((v) => !v)}
+                                style={({ pressed }) => [styles.moreRow, pressed && { backgroundColor: T.pressed }]}
+                                accessibilityRole="button"
+                            >
+                                <Text style={[typography.subheadline, { color: accent, flex: 1 }]}>
+                                    {showAllUpcoming ? "Show less" : `Show all ${upcoming.length} upcoming`}
+                                </Text>
+                                <Chevron open={showAllUpcoming} closedDeg={0} color={T.faint} />
+                            </Pressable>
+                            </>
+                        ) : null}
+                    </>
+                )}
             </View>
-          ) : (
-            <View style={[styles.futureNote, { backgroundColor: ui.tileBg }]}>
-              <Text style={[styles.futureNoteText, { color: ui.sub }]}>
-                No income or costs recorded yet — this month is upcoming.
-              </Text>
-            </View>
-          )}
 
-          {sortedUpcoming.length > 0 && (
-            <BillList title="Upcoming bills" bills={sortedUpcoming} accent={SYS.orange} ui={ui} />
-          )}
+            {/* Paid + after bills */}
+            {paid.length > 0 || kind !== "future" ? (
+                <View style={[styles.card, styles.listCard, { backgroundColor: T.card }]}>
+                    {paid.length > 0 ? (
+                        <>
+                            <Pressable
+                                onPress={() => setShowPaid((v) => !v)}
+                                style={({ pressed }) => [styles.plainRow, pressed && { backgroundColor: T.pressed }]}
+                                accessibilityRole="button"
+                                accessibilityState={{ expanded: showPaid }}
+                            >
+                                <Text style={[typography.body, { color: T.text, flex: 1 }]}>Paid</Text>
+                                <Text style={[typography.subheadline, { color: T.muted }]}>
+                                    {paid.length} {paid.length === 1 ? "bill" : "bills"} · {money(totals.ran)}
+                                </Text>
+                                <Chevron open={showPaid} closedDeg={-90} color={T.faint} />
+                            </Pressable>
+                            <Expandable open={showPaid}>
+                                {paid.map((b, i) => (
+                                    <BillRow key={`${b.name}-${b.date}-${i}`} b={b} upcoming={false} T={T} first={false} />
+                                ))}
+                            </Expandable>
+                        </>
+                    ) : null}
 
-          {bills.ran.length > 0 && (
-            <View style={styles.listSection}>
-              <TouchableOpacity
-                style={styles.collapseHeader}
-                onPress={() => setShowPaid(v => !v)}
-                activeOpacity={0.7}
-                hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
-              >
-                <Text style={[styles.sectionTitle, { color: ui.sub, marginBottom: 0 }]}>Paid this month</Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Text style={{ fontSize: 11, fontWeight: "600", color: ui.sub }}>{bills.ran.length} bills</Text>
-                  <Text style={{ fontSize: 13, color: ui.sub }}>{showPaid ? "▾" : "›"}</Text>
+                    {kind !== "future" ? (
+                        <>
+                            {paid.length > 0 ? <View style={[styles.sep, { backgroundColor: T.sep }]} /> : null}
+                            <View style={styles.plainRow}>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={[typography.body, { color: T.text }]}>After bills</Text>
+                                    <Text style={[typography.caption1, { color: T.muted }]}>
+                                        Income, minus spending and bills left
+                                    </Text>
+                                </View>
+                                <Text style={[typography.bodyEmphasized, styles.num, { color: buffer < 0 ? T.red : T.green }]}>
+                                    {buffer < 0 ? "−" : "+"}
+                                    {money(Math.abs(buffer))}
+                                </Text>
+                            </View>
+                        </>
+                    ) : null}
                 </View>
-              </TouchableOpacity>
-              {showPaid && (
-                <ScrollView
-                  style={{ maxHeight: 200, marginTop: 8 }}
-                  contentContainerStyle={{ paddingBottom: 4 }}
-                  showsVerticalScrollIndicator={false}
-                  nestedScrollEnabled
-                >
-                  {bills.ran.map((b, i) => <BillItem key={`${b.name}-${b.date}-${i}`} b={b} accent={SYS.green} ui={ui} />)}
-                </ScrollView>
-              )}
-            </View>
-          )}
-
+            ) : null}
         </View>
-      </BlurView>
-    </View>
-  );
+    );
 });
 
-function Tile({
-  label,
-  value,
-  accent,
-  ui,
+function BillRow({
+    b,
+    upcoming,
+    T,
+    first,
 }: {
-  label: string;
-  value: string;
-  accent: string;
-  ui: UiVars;
+    b: BillOccurrence;
+    upcoming: boolean;
+    T: Record<string, string>;
+    first: boolean;
 }) {
-  return (
-    <View style={[styles.tile, { backgroundColor: ui.tileBg }]}>
-      <Text style={[styles.tileLabel, { color: ui.sub }]} numberOfLines={1}>{label}</Text>
-      <Text
-        style={[styles.tileValue, { color: accent }]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.7}
-      >
-        {value}
-      </Text>
-    </View>
-  );
+    return (
+        <View>
+            {!first ? <View style={[styles.insetSep, { backgroundColor: T.sep }]} /> : null}
+            <View style={styles.billRow}>
+                <View style={[styles.icon, { backgroundColor: T.iconBg }]}>
+                    <Ionicons name={catIcon(b.category)} size={17} color={T.iconFg} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[typography.body, { color: upcoming ? T.text : T.muted }]} numberOfLines={1}>
+                        {b.name}
+                    </Text>
+                    <Text style={[typography.footnote, { color: T.muted }]} numberOfLines={1}>
+                        {billSubtitle(b, upcoming)}
+                    </Text>
+                </View>
+                <Text style={[typography.body, styles.num, { color: upcoming ? T.text : T.muted }]}>{money(b.amount)}</Text>
+            </View>
+        </View>
+    );
 }
 
-function BillItem({ b, accent, ui }: { b: BillOccurrence; accent: string; ui: UiVars }) {
-  const cc = catColor(b.category);
-  return (
-    <View style={[styles.billRow, { backgroundColor: ui.tileBg }]}>
-      <View style={{ width: 3, borderRadius: 2, alignSelf: "stretch", backgroundColor: accent }} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[styles.billName, { color: ui.text }]} numberOfLines={1}>{b.name}</Text>
-        <Text style={[styles.billDate, { color: ui.sub }]}>{fmtDate(b.date)}</Text>
-      </View>
-      <View style={[styles.freqChip, { borderColor: ui.border }]}>
-        <Text style={[styles.freqText, { color: ui.sub }]}>{b.frequency}</Text>
-      </View>
-      <View style={[styles.catBadge, { backgroundColor: cc + "28" }]}>
-        <Text style={[styles.catText, { color: cc }]}>{catLabel(b.category)}</Text>
-      </View>
-      <Text style={[styles.billAmount, { color: ui.text }]}>{money2(b.amount)}</Text>
-    </View>
-  );
-}
-
-function BillList({
-  title,
-  bills,
-  accent,
-  ui,
-}: {
-  title: string;
-  bills: BillOccurrence[];
-  accent: string;
-  ui: UiVars;
-}) {
-  return (
-    <View style={styles.listSection}>
-      <Text style={[styles.sectionTitle, { color: ui.sub }]}>{title}</Text>
-      <ScrollView
-        style={{ maxHeight: 200 }}
-        contentContainerStyle={{ paddingBottom: 4 }}
-        showsVerticalScrollIndicator={false}
-        nestedScrollEnabled
-      >
-        {bills.map((b, i) => (
-          <BillItem key={`${b.name}-${b.date}-${i}`} b={b} accent={accent} ui={ui} />
-        ))}
-      </ScrollView>
-    </View>
-  );
-}
+const ICON = 30;
 
 const styles = StyleSheet.create({
-  wrap: { borderRadius: 18, overflow: "hidden" },
-  card: { borderRadius: 18, overflow: "hidden" },
-  inner: { borderRadius: 16, padding: 16, overflow: "hidden" },
+    card: { borderRadius: 16, paddingHorizontal: 16, overflow: "hidden" },
+    listCard: { paddingVertical: 2 },
 
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  title: { fontSize: 14, fontWeight: "700" },
-  subtitle: { marginTop: 8, fontSize: 13, fontWeight: "700" },
-  kindBadge: {
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    alignSelf: "flex-start",
-  },
-  kindLabel: { fontSize: 11, fontWeight: "700" },
+    hero: { paddingTop: 14, paddingBottom: 14 },
+    heroValue: { fontSize: 28, lineHeight: 34, fontWeight: "700", fontVariant: ["tabular-nums"], marginTop: 1 },
+    track: { height: 6, borderRadius: 3, marginTop: 10, overflow: "hidden" },
+    fill: { height: "100%", borderRadius: 3 },
 
-  tilesGrid: { gap: 10, marginTop: 16 },
-  tilesRow: { flexDirection: "row", gap: 10 },
-  tile: { flex: 1, borderRadius: 12, padding: 14 },
-  tileLabel: { fontSize: 11, fontWeight: "600" },
-  tileValue: { marginTop: 5, fontSize: 15, fontWeight: "800" },
+    sep: { height: StyleSheet.hairlineWidth },
+    insetSep: { height: StyleSheet.hairlineWidth, marginLeft: ICON + 12 },
 
-  barSection: { marginTop: 18, gap: 10 },
-  pieSectionLabel: { fontSize: 11, fontWeight: "700", marginBottom: 2 },
-  pieRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  pieDonutCol: { alignItems: "center" },
-  pieDonutPanel: {
-    height: 130,
-    width: 130,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  pieListCol: { flex: 1, minWidth: 0 },
-  pieTile: {
-    borderRadius: 14,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginBottom: 8,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  pieDot: { height: 8, width: 8, borderRadius: 4, marginTop: 3 },
-  pieItemLabel: { fontWeight: "700", fontSize: 12, flex: 1, minWidth: 0 },
-  pieItemAmount: { fontWeight: "700", fontSize: 12 },
-  pieItemPercent: { fontWeight: "700", fontSize: 11 },
-  bufferPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginTop: 6,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-  },
+    billRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
+    icon: { width: ICON, height: ICON, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+    num: { fontVariant: ["tabular-nums"] },
 
-  futureNote: {
-    marginTop: 16,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  futureNoteText: { fontSize: 12, fontWeight: "600", lineHeight: 18 },
+    moreRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, paddingLeft: ICON + 28, paddingRight: 16, marginHorizontal: -16 },
+    plainRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 12, marginHorizontal: -16, paddingHorizontal: 16 },
 
-  listSection: { marginTop: 18 },
-  collapseHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  sectionTitleRow: { borderLeftWidth: 3, paddingLeft: 7, marginBottom: 10 },
-  sectionTitle: { fontSize: 12, fontWeight: "700", marginBottom: 10 },
-
-  billRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    marginBottom: 8,
-    overflow: "hidden",
-  },
-  billName: { fontSize: 13, fontWeight: "700" },
-  billDate: { fontSize: 12, fontWeight: "500", marginTop: 3 },
-  freqChip: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 4, borderWidth: StyleSheet.hairlineWidth },
-  freqText: { fontSize: 10, fontWeight: "600" },
-  catBadge: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 },
-  catText: { fontSize: 11, fontWeight: "700" },
-  billAmount: { fontSize: 13, fontWeight: "700" },
+    allPaid: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 14 },
+    empty: { paddingBottom: 16 },
 });

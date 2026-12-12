@@ -1,706 +1,682 @@
-import { LinearGradient } from "expo-linear-gradient";
+// app/(user)/billing.tsx
+//
+// Bills list in the same iOS grouped-list style as Costs and Income:
+//   a summary card (about $X a month), then "Coming up" (soonest first) and "Ended" groups.
 import { GlassView } from "expo-glass-effect";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
-import {
-  ActivityIndicator,
-  Animated,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Animated, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Swipeable } from "react-native-gesture-handler";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
 import { useAuth } from "../../src/context/AuthContext";
 import { useTheme } from "../../src/context/ThemeContext";
 import { useGlassStyle } from "../../src/context/GlassStyleContext";
 import { typography } from "../../src/theme/typography";
-// Old pill nav bar shell — replaced by the native tab bar at app/(user)/_layout.tsx.
-// Kept for reference/rollback, not currently used.
-// import DashboardShell from "../../src/modules/shell/DashboardShell";
+import { accentColor } from "../../src/theme/accent";
 import { useScrollToTop } from "../../src/hooks/useScrollToTop";
 import { useRemountOnThemeRefocus } from "../../src/hooks/useRemountOnThemeRefocus";
 
 import type { BillingRow } from "../../src/modules/billing/api";
 import { useInfiniteBillings } from "../../src/modules/billing/hooks/useBillingApi";
-
 import AddBillingModal from "@/src/modules/billing/AddBillingModal";
 import EditBillingModal from "@/src/modules/billing/EditBillingModal";
 import DeleteBillingModal from "@/src/modules/billing/DeleteBillingModal";
 
+// Bills are few, so load them all at once; the groups and the monthly total need the whole set.
+const PAGE_SIZE = 50;
+
 function money(n: number) {
-  if (!Number.isFinite(n)) return "$0.00";
-  return `$${n.toFixed(2)}`;
+    if (!Number.isFinite(n)) return "$0.00";
+    return `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function formatDate(iso: string) {
-  try {
-    return new Date(iso).toLocaleDateString();
-  } catch {
-    return iso;
-  }
+// Same category colours and icons as the cost list and the dashboard bills card
+const SYS = {
+    green: "#34C759",
+    red: "#FF3B30",
+    orange: "#FF9500",
+    yellow: "#FFCC00",
+    indigo: "#5856D6",
+    blue: "#007AFF",
+    cyan: "#32ADE6",
+    teal: "#30B0C7",
+    mint: "#00C7BE",
+    purple: "#AF52DE",
+    pink: "#FF2D55",
+    brown: "#A2845E",
+    gray: "#8E8E93",
+};
+const CAT_COLORS: Record<string, string> = {
+    groceries: SYS.green,
+    rent: SYS.red,
+    utilities: SYS.cyan,
+    transport: SYS.orange,
+    private_transport: SYS.brown,
+    eating_out: SYS.teal,
+    shopping: SYS.yellow,
+    health: SYS.pink,
+    entertainment: SYS.purple,
+    education: SYS.mint,
+    subscriptions: SYS.indigo,
+    personal_care: "#FF6482",
+    insurance: SYS.blue,
+    travel: "#8E6FF7",
+};
+const CAT_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
+    groceries: "cart-outline",
+    rent: "home-outline",
+    utilities: "flash-outline",
+    transport: "bus-outline",
+    private_transport: "car-outline",
+    eating_out: "restaurant-outline",
+    shopping: "bag-outline",
+    health: "medkit-outline",
+    entertainment: "film-outline",
+    education: "school-outline",
+    subscriptions: "repeat-outline",
+    personal_care: "sparkles-outline",
+    insurance: "shield-checkmark-outline",
+    travel: "airplane-outline",
+};
+function catColor(cat?: string | null) {
+    return (cat && CAT_COLORS[cat.toLowerCase()]) || SYS.gray;
+}
+function catIcon(cat?: string | null): keyof typeof Ionicons.glyphMap {
+    if (!cat) return "calendar-outline"; // older server: no category sent
+    return CAT_ICONS[cat.toLowerCase()] ?? "pricetag-outline";
 }
 
-function capitalize(s?: string) {
-  if (!s) return "";
-  return s.charAt(0).toUpperCase() + s.slice(1);
+const FREQ_LABEL: Record<string, string> = { weekly: "Weekly", monthly: "Monthly", yearly: "Yearly" };
+/** Roughly what a bill costs per month, so weekly, monthly and yearly bills add up together. */
+function perMonth(amount: number, frequency: string) {
+    if (frequency === "weekly") return (amount * 52) / 12;
+    if (frequency === "yearly") return amount / 12;
+    return amount;
 }
 
+function startOfDay(d: Date) {
+    const x = new Date(d);
+    x.setHours(0, 0, 0, 0);
+    return x;
+}
+function daysUntil(iso: string) {
+    return Math.round((startOfDay(new Date(iso)).getTime() - startOfDay(new Date()).getTime()) / 86400000);
+}
+function shortDate(iso: string) {
+    const d = new Date(iso);
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+}
+/** "due today", "due tomorrow", "due in 3 days", "due Mon 5 Jan", "overdue". */
+function dueText(iso: string) {
+    const n = daysUntil(iso);
+    if (n < 0) return "overdue";
+    if (n === 0) return "due today";
+    if (n === 1) return "due tomorrow";
+    if (n <= 6) return `due in ${n} days`;
+    return `due ${shortDate(iso)}`;
+}
+/** A bill has ended when it's switched off, or its end date has passed. */
+function hasEnded(b: BillingRow) {
+    return !b.isActive || (!!b.endDate && new Date(b.endDate).getTime() < startOfDay(new Date()).getTime());
+}
 
-function BillingCard({
-  item,
-  isDark,
-  onPress,
-  onDelete,
-  onSwipeStart,
-  onSwipeOpen,
-  onSwipeClose,
-}: {
-  item: BillingRow;
-  isDark: boolean;
-  onPress: (id: string) => void;
-  onDelete: (id: string, name: string) => void;
-  onSwipeStart: (id: string) => void;
-  onSwipeOpen: (id: string, closeFn: () => void) => void;
-  onSwipeClose: (id: string) => void;
-}) {
-  const { glassStyle } = useGlassStyle();
-  const swipeRef = useRef<Swipeable>(null);
-  const closeSelf = () => swipeRef.current?.close();
-  // Pressable only cancels its own tap when the touch leaves its bounds —
-  // a straight horizontal swipe never does, so it fires onPress even
-  // while Swipeable is also reacting to the same drag. This flag, driven
-  // by Swipeable's own native gesture callback, is the reliable signal.
-  const isSwipingRef = useRef(false);
+/** Your part of a bill, when the server sends who shares it. */
+function yourShare(b: BillingRow, me?: string) {
+    if (!b.sharedBy || !me) return null;
+    const ids = b.sharedBy.map(String);
+    if (!ids.includes(String(me))) return 0;
+    return b.amount / Math.max(1, ids.length);
+}
 
-  const T = useMemo(() => {
-    const cardGrad = isDark
-      ? ["rgba(22,22,22,0.60)", "rgba(8,8,8,0.40)"]
-      : ["rgba(255,255,255,0.72)", "rgba(255,255,255,0.48)"];
+/** Total per month across bills that are still running. */
+function MonthlySummary({ rows, me, isDark }: { rows: BillingRow[]; me?: string; isDark: boolean }) {
+    const active = rows.filter((b) => !hasEnded(b));
+    const total = active.reduce((s, b) => s + perMonth(b.amount, b.frequency), 0);
+    const shares = active.map((b) => yourShare(b, me));
+    const knowShare = shares.length > 0 && shares.every((x) => x !== null);
+    const mine = active.reduce((s, b, i) => s + perMonth(shares[i] ?? 0, b.frequency), 0);
+    const next = [...active].sort((a, b) => +new Date(a.nextRunAt) - +new Date(b.nextRunAt))[0];
 
-    const ring = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.08)";
-    const text = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-    const muted = isDark ? "rgba(148,163,184,0.95)" : "rgba(42,45,49,0.95)";
-    const chipBg = isDark ? "rgba(255,255,255,0.06)" : "rgba(24,24,24,0.04)";
-
-    return { cardGrad, ring, text, muted, chipBg };
-  }, [isDark]);
-
-  function renderRightActions(
-    progress: Animated.AnimatedInterpolation<number>,
-    _dragX: Animated.AnimatedInterpolation<number>
-  ) {
-    // Only transform (scale/translateX) — never opacity here. Opacity on
-    // a GlassView ancestor permanently breaks its native rendering on
-    // iOS 26.1+ (falls back to flat/colorless), which is why the red
-    // tint disappeared when this animation briefly included opacity.
-    const scale = progress.interpolate({
-      inputRange: [0, 0.6, 1],
-      outputRange: [0, 1.15, 1],
-      extrapolate: "clamp",
-    });
-
-    const translateX = progress.interpolate({
-      inputRange: [0, 1],
-      outputRange: [18, 0],
-      extrapolate: "clamp",
-    });
+    const text = isDark ? "#FFFFFF" : "#000000";
+    const muted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
+    const sep = isDark ? "rgba(84,84,88,0.6)" : "rgba(60,60,67,0.18)";
 
     return (
-      <View style={styles.swipeActionsWrap}>
-        <Animated.View
-          style={[styles.deleteAction, { transform: [{ translateX }, { scale }] }]}
-        >
-          <Pressable
-            onPress={() => {
-              // Deliberately not closing the swipe here — keeping the card
-              // open makes it clear which item is being deleted while the
-              // confirmation is up.
-              onDelete(item._id, item.name);
-            }}
-            style={({ pressed }) => [{ opacity: pressed ? 0.86 : 1 }]}
-            hitSlop={10}
-          >
-            <GlassView
-              glassEffectStyle={glassStyle}
-              isInteractive
-              tintColor="rgba(239,68,68,0.95)"
-              colorScheme={isDark ? "dark" : "light"}
-              style={styles.deleteBtn}
-            >
-              <Ionicons name="trash-outline" size={18} color="#fff" />
-            </GlassView>
-          </Pressable>
-        </Animated.View>
-      </View>
-    );
-  }
-
-  return (
-    <Swipeable
-      ref={swipeRef}
-      renderRightActions={renderRightActions}
-      rightThreshold={28}
-      overshootRight={false}
-      friction={1.8}
-      activeOffsetX={[-8, 8]}
-      failOffsetY={[-20, 20]}
-      dragOffsetFromRightEdge={24}
-      onSwipeableOpenStartDrag={() => {
-        isSwipingRef.current = true;
-        onSwipeStart(item._id);
-      }}
-      onSwipeableOpen={() => {
-        isSwipingRef.current = false;
-        onSwipeOpen(item._id, closeSelf);
-      }}
-      onSwipeableClose={() => {
-        isSwipingRef.current = false;
-        onSwipeClose(item._id);
-      }}
-    >
-      <Pressable
-        onPress={() => {
-          if (isSwipingRef.current) return;
-          swipeRef.current?.close();
-          onPress(item._id);
-        }}
-        style={({ pressed }) => [{ opacity: pressed ? 0.95 : 1 }]}
-      >
-        <View style={styles.cardWrap}>
-          <GlassView
-            glassEffectStyle={glassStyle}
-            isInteractive
-            tintColor={isDark ? "rgba(0,0,0,0.55)" : undefined}
-            colorScheme={isDark ? "dark" : "light"}
-            style={[styles.card, { borderColor: T.ring }]}
-          >
-            <LinearGradient
-              colors={T.cardGrad as any}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-
-            <View
-              pointerEvents="none"
-              style={[
-                styles.rightBubble,
-                {
-                  backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)",
-                },
-              ]}
-            />
-
-            <View style={styles.row}>
-              <View
-                style={[
-                  styles.avatar,
-                  {
-                    backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.04)",
-                    borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.06)",
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="card-outline"
-                  size={18}
-                  color={isDark ? "rgba(255,255,255,0.88)" : "rgba(15,23,42,0.85)"}
-                />
-              </View>
-
-              <View style={styles.mid}>
-                <Text style={[styles.TextHero, { color: T.text }]} numberOfLines={1}>
-                  {item.name}
-                </Text>
-
-                <Text style={[styles.subText, { color: T.muted }]} numberOfLines={1}>
-                  Next run: {formatDate(item.nextRunAt)}
-                </Text>
-
-                <View style={styles.miniStatsRow}>
-                  {(() => {
-                    const freqColor =
-                      item.frequency === "weekly"
-                        ? "#3B82F6"
-                        : item.frequency === "monthly"
-                        ? "#A855F7"
-                        : item.frequency === "yearly"
-                        ? "#F59E0B"
-                        : T.muted;
-                    const freqBg = freqColor === T.muted ? T.chipBg : freqColor + (isDark ? "33" : "22");
-                    return (
-                      <View style={[styles.miniPill, { backgroundColor: freqBg }]}>
-                        <Text style={[styles.miniPillText, { color: isDark ? "#fff" : "#000" }]} numberOfLines={1}>
-                          {capitalize(item.frequency)}
+        <View style={[styles.summary, { backgroundColor: isDark ? "#1C1C1E" : "#FFFFFF" }]}>
+            <Text style={[typography.footnote, { color: muted }]}>Bills per month</Text>
+            <Text style={[styles.summaryAmount, { color: text }]}>{money(total)}</Text>
+            <Text style={[typography.footnote, { color: muted, marginTop: 2 }]}>
+                {active.length === 1 ? "1 bill running" : `${active.length} bills running`}
+                {knowShare ? ` · your share ${money(mine)}` : ""}
+            </Text>
+            {next ? (
+                <>
+                    <View style={[styles.summarySep, { backgroundColor: sep }]} />
+                    <View style={styles.summaryNext}>
+                        <Ionicons name="time-outline" size={15} color={muted} />
+                        <Text style={[typography.footnote, { color: muted, flex: 1 }]} numberOfLines={1}>
+                            Next: <Text style={{ color: text, fontWeight: "600" }}>{next.name}</Text> {money(next.amount)}, {dueText(next.nextRunAt)}
                         </Text>
-                      </View>
-                    );
-                  })()}
-
-                  {(() => {
-                    const statusColor = item.isActive ? "#22C55E" : "#EF4444";
-                    const statusBg = statusColor + (isDark ? "33" : "22");
-                    return (
-                      <View style={[styles.miniPill, { backgroundColor: statusBg }]}>
-                        <Text style={[styles.miniPillText, { color: isDark ? "#fff" : "#000" }]} numberOfLines={1}>
-                          {item.isActive ? "Active" : "Inactive"}
-                        </Text>
-                      </View>
-                    );
-                  })()}
-                </View>
-              </View>
-
-              <View
-                style={[
-                  styles.rightBadge,
-                  { backgroundColor: isDark ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.04)" },
-                ]}
-              >
-                <Text style={[styles.badgeTop, { color: T.text }]}>Amount</Text>
-                <Text style={[styles.badgeBottom, { color: T.muted }]}>{money(item.amount)}</Text>
-              </View>
-            </View>
-          </GlassView>
+                    </View>
+                </>
+            ) : null}
         </View>
-      </Pressable>
-    </Swipeable>
-  );
+    );
+}
+
+/** Drawn empty state, same style as the cost and income lists. */
+function BillsEmptyState({ isDark, onAdd }: { isDark: boolean; onAdd: () => void }) {
+    const accent = accentColor(isDark);
+    const card = isDark ? "#1C1C1E" : "#FFFFFF";
+    const bar = isDark ? "rgba(255,255,255,0.10)" : "rgba(60,60,67,0.10)";
+    const barSoft = isDark ? "rgba(255,255,255,0.06)" : "rgba(60,60,67,0.06)";
+    const text = isDark ? "#FFFFFF" : "#000000";
+    const muted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
+    const ghostRows = [
+        { tint: SYS.red, name: 96, sub: 70, amt: 44 },
+        { tint: SYS.indigo, name: 80, sub: 88, amt: 36 },
+        { tint: SYS.cyan, name: 112, sub: 56, amt: 48 },
+    ];
+    return (
+        <Reanimated.View entering={FadeIn.duration(320).easing(REasing.inOut(REasing.ease))} style={styles.emptyWrap}>
+            <View style={styles.emptyArt}>
+                <View style={[styles.ghostCard, { backgroundColor: card }]}>
+                    {ghostRows.map((r, i) => (
+                        <View key={i} style={[styles.ghostRow, { opacity: 1 - i * 0.28 }]}>
+                            {i > 0 ? <View style={[styles.ghostSeparator, { backgroundColor: barSoft }]} /> : null}
+                            <View style={[styles.ghostIcon, { backgroundColor: r.tint + (isDark ? "33" : "22") }]} />
+                            <View style={{ flex: 1, gap: 6 }}>
+                                <View style={[styles.ghostBar, { width: r.name, backgroundColor: bar }]} />
+                                <View style={[styles.ghostBar, { width: r.sub, height: 6, backgroundColor: barSoft }]} />
+                            </View>
+                            <View style={[styles.ghostBar, { width: r.amt, backgroundColor: bar }]} />
+                        </View>
+                    ))}
+                </View>
+                <View style={[styles.emptyBadge, { backgroundColor: accent, borderColor: isDark ? "#000000" : "#F2F2F7" }]}>
+                    <Ionicons name="repeat" size={26} color="#FFFFFF" />
+                </View>
+            </View>
+            <Text style={[typography.title3, { color: text, fontWeight: "600", textAlign: "center" }]}>No bills yet</Text>
+            <Text style={[typography.subheadline, { color: muted, textAlign: "center", marginTop: 6, maxWidth: 280 }]}>
+                Add rent, power or subscriptions once, and they'll repeat on their own.
+            </Text>
+            <Pressable
+                onPress={onAdd}
+                style={({ pressed }) => [styles.emptyBtn, { backgroundColor: accent + (isDark ? "33" : "22"), opacity: pressed ? 0.7 : 1 }]}
+            >
+                <Ionicons name="add-circle" size={18} color={accent} />
+                <Text style={[typography.subheadlineEmphasized, { color: accent }]}>Add bill</Text>
+            </Pressable>
+        </Reanimated.View>
+    );
+}
+
+function BillCard({
+    item,
+    isDark,
+    me,
+    heading,
+    isFirst,
+    isLast,
+    onPress,
+    onDelete,
+    onSwipeStart,
+    onSwipeOpen,
+    onSwipeClose,
+}: {
+    item: BillingRow;
+    isDark: boolean;
+    me?: string;
+    heading: string | null;
+    isFirst: boolean;
+    isLast: boolean;
+    onPress: (id: string) => void;
+    onDelete: (id: string, name: string) => void;
+    onSwipeStart: (id: string) => void;
+    onSwipeOpen: (id: string, closeFn: () => void) => void;
+    onSwipeClose: (id: string) => void;
+}) {
+    const { glassStyle } = useGlassStyle();
+    const swipeRef = useRef<Swipeable>(null);
+    const closeSelf = () => swipeRef.current?.close();
+    // Pressable only cancels its own tap when the touch leaves its bounds —
+    // a straight horizontal swipe never does, so it fires onPress even
+    // while Swipeable is also reacting to the same drag. This flag, driven
+    // by Swipeable's own native gesture callback, is the reliable signal.
+    const isSwipingRef = useRef(false);
+
+    const T = useMemo(
+        () => ({
+            row: isDark ? "#1C1C1E" : "#FFFFFF",
+            separator: isDark ? "rgba(84,84,88,0.6)" : "rgba(60,60,67,0.18)",
+            text: isDark ? "#FFFFFF" : "#000000",
+            muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
+            secondary: isDark ? "rgba(235,235,245,0.78)" : "rgba(60,60,67,0.82)",
+            accent: accentColor(isDark),
+            danger: isDark ? "#FF6961" : "#D70015",
+        }),
+        [isDark]
+    );
+
+    const ended = hasEnded(item);
+    const cc = catColor(item.category);
+    const freq = FREQ_LABEL[item.frequency] ?? item.frequency;
+    const days = daysUntil(item.nextRunAt);
+    const soon = !ended && days <= 3;
+    const status = ended
+        ? item.endDate && new Date(item.endDate).getTime() < Date.now()
+            ? `ended ${shortDate(item.endDate)}`
+            : "paused"
+        : dueText(item.nextRunAt);
+    const share = yourShare(item, me);
+    const shareLine = share === null ? null : share > 0 ? `your share ${money(share)}` : "not your share";
+
+    function renderRightActions(progress: Animated.AnimatedInterpolation<number>, _dragX: Animated.AnimatedInterpolation<number>) {
+        // Only transform (scale/translateX) — never opacity here. Opacity on
+        // a GlassView ancestor permanently breaks its native rendering on
+        // iOS 26.1+ (falls back to flat/colorless).
+        const scale = progress.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1.15, 1], extrapolate: "clamp" });
+        const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [18, 0], extrapolate: "clamp" });
+        return (
+            <View style={styles.swipeActionsWrap}>
+                <Animated.View style={[styles.deleteAction, { transform: [{ translateX }, { scale }] }]}>
+                    <Pressable
+                        onPress={() => {
+                            // Deliberately not closing the swipe here — keeping the
+                            // row open makes it clear which item is being deleted
+                            // while the confirmation is up.
+                            onDelete(item._id, item.name);
+                        }}
+                        style={({ pressed }) => [{ opacity: pressed ? 0.86 : 1 }]}
+                        hitSlop={10}
+                        accessibilityLabel={`Delete ${item.name}`}
+                    >
+                        <GlassView
+                            glassEffectStyle={glassStyle}
+                            isInteractive
+                            tintColor="rgba(239,68,68,0.95)"
+                            colorScheme={isDark ? "dark" : "light"}
+                            style={styles.deleteBtn}
+                        >
+                            <Ionicons name="trash-outline" size={18} color="#fff" />
+                        </GlassView>
+                    </Pressable>
+                </Animated.View>
+            </View>
+        );
+    }
+
+    return (
+        <View style={isLast ? styles.groupGap : null}>
+            {heading ? <Text style={[styles.dayHeading, { color: T.muted }]}>{heading}</Text> : null}
+            <Swipeable
+                ref={swipeRef}
+                renderRightActions={renderRightActions}
+                rightThreshold={28}
+                overshootRight={false}
+                friction={1.8}
+                activeOffsetX={[-8, 8]}
+                failOffsetY={[-20, 20]}
+                dragOffsetFromRightEdge={24}
+                onSwipeableOpenStartDrag={() => {
+                    isSwipingRef.current = true;
+                    onSwipeStart(item._id);
+                }}
+                onSwipeableOpen={() => {
+                    isSwipingRef.current = false;
+                    onSwipeOpen(item._id, closeSelf);
+                }}
+                onSwipeableClose={() => {
+                    isSwipingRef.current = false;
+                    onSwipeClose(item._id);
+                }}
+            >
+                <Pressable
+                    onPress={() => {
+                        if (isSwipingRef.current) return;
+                        swipeRef.current?.close();
+                        onPress(item._id);
+                    }}
+                    style={({ pressed }) => [
+                        styles.billRow,
+                        {
+                            backgroundColor: pressed ? (isDark ? "#2C2C2E" : "#E5E5EA") : T.row,
+                            borderTopLeftRadius: isFirst ? 14 : 0,
+                            borderTopRightRadius: isFirst ? 14 : 0,
+                            borderBottomLeftRadius: isLast ? 14 : 0,
+                            borderBottomRightRadius: isLast ? 14 : 0,
+                        },
+                    ]}
+                >
+                    {/* hairline between rows of the same group, inset past the icon like iOS lists */}
+                    {!isFirst ? <View style={[styles.rowSeparator, { backgroundColor: T.separator }]} /> : null}
+
+                    <View style={[styles.catIcon, { backgroundColor: cc + (isDark ? "33" : "22"), opacity: ended ? 0.55 : 1 }]}>
+                        <Ionicons name={catIcon(item.category)} size={18} color={cc} />
+                    </View>
+
+                    <View style={styles.mid}>
+                        <Text style={[styles.billName, { color: ended ? T.muted : T.text }]} numberOfLines={1}>
+                            {item.name}
+                        </Text>
+                        <Text style={[styles.billSub, { color: T.muted }]} numberOfLines={1}>
+                            {freq} ·{" "}
+                            <Text style={soon ? { color: days < 0 ? T.danger : T.accent, fontWeight: "600" } : null}>{status}</Text>
+                        </Text>
+                    </View>
+
+                    <View style={styles.right}>
+                        <Text style={[styles.billAmount, { color: ended ? T.muted : T.text }]}>{money(item.amount)}</Text>
+                        {shareLine ? (
+                            <Text style={[styles.billLine, { color: share ? T.secondary : T.muted }]} numberOfLines={1}>
+                                {shareLine}
+                            </Text>
+                        ) : null}
+                    </View>
+                </Pressable>
+            </Swipeable>
+        </View>
+    );
 }
 
 export default function BillingScreen() {
-  const listRef = useScrollToTop<FlatList>("/billing");
-  const remountKey = useRemountOnThemeRefocus();
-  const isFocused = useIsFocused();
-  const { glassStyle } = useGlassStyle();
+    const listRef = useScrollToTop<FlatList>("/billing");
+    const remountKey = useRemountOnThemeRefocus();
+    const isFocused = useIsFocused();
+    const { glassStyle } = useGlassStyle();
 
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
-  const { refreshing, refreshUser } = useAuth();
+    const { resolvedTheme } = useTheme();
+    const isDark = resolvedTheme === "dark";
+    const { refreshing, refreshUser, user } = useAuth();
+    const me = (user as any)?._id as string | undefined;
 
-  const insets = useSafeAreaInsets();
-  const TOPBAR_H = 52;
-  const bottomSpace = TOPBAR_H + insets.bottom + 16;
-  const [headerHeight, setHeaderHeight] = useState(insets.top + 92);
-  const headerGap = 8;
-  const topInset = headerHeight + headerGap;
+    const insets = useSafeAreaInsets();
+    const TOPBAR_H = 52;
+    const bottomSpace = TOPBAR_H + insets.bottom + 16;
+    const [headerHeight, setHeaderHeight] = useState(insets.top + 92);
+    const headerGap = 8;
+    const topInset = headerHeight + headerGap;
 
-  const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
-  const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
+    const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
+    const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
 
-  const [limit] = useState(10);
-  const [addOpen, setAddOpen] = useState(false);
-  const [editingBillingId, setEditingBillingId] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+    const [addOpen, setAddOpen] = useState(false);
+    const [editingBillingId, setEditingBillingId] = useState<string | null>(null);
+    const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
 
-  const swipeRefs = useRef<Record<string, () => void>>({});
-  const openSwipe = useRef<{ id: string; close: () => void } | null>(null);
-  const shownErrorRef = useRef<string | null>(null);
+    const swipeRefs = useRef<Record<string, () => void>>({});
+    const openSwipe = useRef<{ id: string; close: () => void } | null>(null);
+    const shownErrorRef = useRef<string | null>(null);
 
-  function closeOpenSwipe() {
-    openSwipe.current?.close?.();
-    openSwipe.current = null;
-  }
-
-  function closeAllSwipes() {
-    Object.values(swipeRefs.current).forEach((close) => close());
-    swipeRefs.current = {};
-  }
-
-  // Leaving this tab (e.g. cancelling a delete and switching to another
-  // tab) shouldn't leave a card stuck swiped open when you come back.
-  useEffect(() => {
-    if (!isFocused) closeAllSwipes();
-  }, [isFocused]);
-
-  function onSwipeStart(nextId: string) {
-    if (openSwipe.current && openSwipe.current.id !== nextId) closeOpenSwipe();
-  }
-
-  function onSwipeOpen(id: string, closeFn: () => void) {
-    Object.entries(swipeRefs.current).forEach(([key, close]) => {
-      if (key !== id) close();
-    });
-
-    swipeRefs.current[id] = closeFn;
-    openSwipe.current = { id, close: closeFn };
-  }
-
-  function onSwipeClose(id: string) {
-    delete swipeRefs.current[id];
-    if (openSwipe.current?.id === id) openSwipe.current = null;
-  }
-
-  function openEdit(id: string) {
-    closeOpenSwipe();
-    setEditingBillingId(id);
-  }
-
-  function closeEdit() {
-    setEditingBillingId(null);
-  }
-
-  function openDelete(id: string, name: string) {
-    // Deliberately not closing the swipe here — keeping the card open
-    // makes it clear which item is being deleted while the confirmation
-    // is up.
-    setDeleting({ id, name });
-  }
-
-  function closeDelete() {
-    setDeleting(null);
-  }
-
-  const q = useInfiniteBillings({
-    limit,
-  } as any);
-
-  useEffect(() => {
-    const rawError = q.error as any;
-  
-    const message =
-      rawError?.response?.data?.message ||
-      rawError?.message ||
-      null;
-  
-    if (!message) {
-      shownErrorRef.current = null;
-      return;
+    function closeOpenSwipe() {
+        openSwipe.current?.close?.();
+        openSwipe.current = null;
     }
-  
-    if (shownErrorRef.current === message) return;
-  
-    shownErrorRef.current = message;
-  
-    Toast.show({
-      type: "error",
-      text1: "Something went wrong",
-      text2: message,
-      position: "top",
-      autoHide: false,
-      onPress: () => Toast.hide(),
-    });
-  }, [q.error]);
-
-  const rows: BillingRow[] = useMemo(() => {
-    const pages = q.data?.pages ?? [];
-    const all = pages.flatMap((p: any) => p.data ?? []);
-
-    const map = new Map<string, BillingRow>();
-    for (const r of all) map.set(String(r._id), r);
-    return Array.from(map.values());
-  }, [q.data]);
-
-  const isInitialLoading = q.isLoading && rows.length === 0;
-
-  async function onRefresh() {
-    await refreshUser();
-    await q.refetch();
-  }
-
-  function onEndReached() {
-    if (q.hasNextPage && !q.isFetchingNextPage) q.fetchNextPage();
-  }
-
-  function ListFooter() {
-    if (!q.hasNextPage) return <View style={{ height: 10 }} />;
-
-    if (q.isFetchingNextPage) {
-      return (
-        <View style={{ paddingTop: 12, paddingBottom: bottomSpace }}>
-          <ActivityIndicator color={spinner} />
-        </View>
-      );
+    function closeAllSwipes() {
+        Object.values(swipeRefs.current).forEach((close) => close());
+        swipeRefs.current = {};
+    }
+    // Leaving this tab shouldn't leave a row stuck swiped open when you come back.
+    useEffect(() => {
+        if (!isFocused) closeAllSwipes();
+    }, [isFocused]);
+    function onSwipeStart(nextId: string) {
+        if (openSwipe.current && openSwipe.current.id !== nextId) closeOpenSwipe();
+    }
+    function onSwipeOpen(id: string, closeFn: () => void) {
+        Object.entries(swipeRefs.current).forEach(([key, close]) => {
+            if (key !== id) close();
+        });
+        swipeRefs.current[id] = closeFn;
+        openSwipe.current = { id, close: closeFn };
+    }
+    function onSwipeClose(id: string) {
+        delete swipeRefs.current[id];
+        if (openSwipe.current?.id === id) openSwipe.current = null;
+    }
+    function openEdit(id: string) {
+        closeOpenSwipe();
+        setEditingBillingId(id);
+    }
+    function openDelete(id: string, name: string) {
+        // Keep the row open so it's clear which bill the confirmation is about.
+        setDeleting({ id, name });
     }
 
-    return <View style={{ height: 12 }} />;
-  }
+    const q = useInfiniteBillings({ limit: PAGE_SIZE } as any);
 
-  return (
-    <>
-      <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
-        <GlassView
-          glassEffectStyle={glassStyle}
-          colorScheme={isDark ? "dark" : "light"}
-          onLayout={(e) => {
-            const next = Math.ceil(e.nativeEvent.layout.height);
-            if (next > 0 && next !== headerHeight) setHeaderHeight(next);
-          }}
-          style={[
-            styles.topHeaderGlass,
-            {
-              paddingTop: insets.top + 20,
-              borderBottomColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
-            },
-          ]}
-        >
-          <View style={[styles.headerRow, { marginBottom: 10 }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={[typography.headline, { color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" }]}>
-                Billing
-              </Text>
-              <Text style={[typography.footnote, styles.h2, { color: isDark ? "rgba(148,163,184,0.95)" : "#64748B" }]}>
-                Track recurring subscriptions for this house.
-              </Text>
-            </View>
+    useEffect(() => {
+        const rawError = q.error as any;
+        const message = rawError?.response?.data?.message || rawError?.message || null;
+        if (!message) {
+            shownErrorRef.current = null;
+            return;
+        }
+        if (shownErrorRef.current === message) return;
+        shownErrorRef.current = message;
+        Toast.show({ type: "error", text1: "Something went wrong", text2: message, position: "top", autoHide: false, onPress: () => Toast.hide() });
+    }, [q.error]);
 
-            <Pressable
-              style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-              onPress={() => setAddOpen(true)}
-            >
-              <GlassView
-                glassEffectStyle={glassStyle}
-                isInteractive
-                tintColor="#FF9500"
-                colorScheme={isDark ? "dark" : "light"}
-                style={styles.addBtn}
-              >
-                <Text
-                  style={[
-                    styles.addBtnText,
-                    { color: "#fff" },
-                  ]}
+    const all: BillingRow[] = useMemo(() => {
+        const pages = q.data?.pages ?? [];
+        const map = new Map<string, BillingRow>();
+        for (const r of pages.flatMap((p: any) => p.data ?? [])) map.set(String(r._id), r);
+        return Array.from(map.values());
+    }, [q.data]);
+
+    // Running bills soonest first, then ended ones (most recently changed first)
+    const rows = useMemo(() => {
+        const running = all.filter((b) => !hasEnded(b)).sort((a, b) => +new Date(a.nextRunAt) - +new Date(b.nextRunAt));
+        const ended = all.filter(hasEnded).sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
+        return [...running, ...ended];
+    }, [all]);
+
+    const isInitialLoading = q.isLoading && rows.length === 0;
+
+    async function onRefresh() {
+        await refreshUser();
+        await q.refetch();
+    }
+    function onEndReached() {
+        if (q.hasNextPage && !q.isFetchingNextPage) q.fetchNextPage();
+    }
+    function ListFooter() {
+        if (q.isFetchingNextPage) {
+            return (
+                <View style={{ paddingTop: 12, paddingBottom: bottomSpace }}>
+                    <ActivityIndicator color={spinner} />
+                </View>
+            );
+        }
+        return <View style={{ height: 10 }} />;
+    }
+
+    return (
+        <>
+            <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
+                <GlassView
+                    glassEffectStyle={glassStyle}
+                    colorScheme={isDark ? "dark" : "light"}
+                    onLayout={(e) => {
+                        const next = Math.ceil(e.nativeEvent.layout.height);
+                        if (next > 0 && next !== headerHeight) setHeaderHeight(next);
+                    }}
+                    style={[
+                        styles.topHeaderGlass,
+                        { paddingTop: insets.top + 20, borderBottomColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)" },
+                    ]}
                 >
-                  Add
-                </Text>
-              </GlassView>
-            </Pressable>
-          </View>
-        </GlassView>
+                    <View style={[styles.headerRow, { marginBottom: 10 }]}>
+                        <View style={{ flex: 1 }}>
+                            <Text style={[typography.headline, { color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" }]}>Bills</Text>
+                            <Text style={[typography.footnote, styles.h2, { color: isDark ? "rgba(148,163,184,0.95)" : "#64748B" }]}>
+                                Repeating bills for your house
+                            </Text>
+                        </View>
+                        <Pressable style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]} onPress={() => setAddOpen(true)}>
+                            <GlassView
+                                glassEffectStyle={glassStyle}
+                                isInteractive
+                                tintColor={accentColor(isDark)}
+                                colorScheme={isDark ? "dark" : "light"}
+                                style={styles.addBtn}
+                            >
+                                <Text style={[styles.addBtnText, { color: "#fff" }]}>Add</Text>
+                            </GlassView>
+                        </Pressable>
+                    </View>
+                </GlassView>
 
-        {isInitialLoading ? (
-          <View
-            style={{
-              flex: 1,
-              paddingTop: topInset,
-              paddingBottom: bottomSpace,
-            }}
-          >
-            <View style={styles.center}>
-              <ActivityIndicator />
-              <Text style={[typography.footnote, { marginTop: 10, opacity: 0.7 }]}>Loading billings...</Text>
+                {isInitialLoading ? (
+                    <View style={{ flex: 1, paddingTop: topInset, paddingBottom: bottomSpace }}>
+                        <View style={styles.center}>
+                            <ActivityIndicator color={spinner} />
+                            <Text style={[typography.footnote, { marginTop: 10, opacity: 0.7, color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" }]}>
+                                Loading bills...
+                            </Text>
+                        </View>
+                    </View>
+                ) : (
+                    <FlatList
+                        ref={listRef}
+                        style={{ flex: 1 }}
+                        data={rows}
+                        keyExtractor={(item) => item._id}
+                        showsVerticalScrollIndicator={false}
+                        contentContainerStyle={{ paddingTop: topInset, paddingBottom: bottomSpace, flexGrow: 1 }}
+                        alwaysBounceVertical
+                        bounces
+                        onScrollBeginDrag={closeAllSwipes}
+                        onMomentumScrollBegin={closeAllSwipes}
+                        ListHeaderComponent={rows.length ? <MonthlySummary rows={rows} me={me} isDark={isDark} /> : null}
+                        renderItem={({ item, index }) => {
+                            const group = hasEnded(item) ? "ended" : "running";
+                            const prev = rows[index - 1];
+                            const next = rows[index + 1];
+                            const isFirst = !prev || (hasEnded(prev) ? "ended" : "running") !== group;
+                            const isLast = !next || (hasEnded(next) ? "ended" : "running") !== group;
+                            return (
+                                <BillCard
+                                    item={item}
+                                    isDark={isDark}
+                                    me={me}
+                                    heading={isFirst ? (group === "running" ? "Coming up" : "Ended") : null}
+                                    isFirst={isFirst}
+                                    isLast={isLast}
+                                    onPress={openEdit}
+                                    onDelete={openDelete}
+                                    onSwipeStart={onSwipeStart}
+                                    onSwipeOpen={onSwipeOpen}
+                                    onSwipeClose={onSwipeClose}
+                                />
+                            );
+                        }}
+                        refreshControl={
+                            <RefreshControl
+                                refreshing={refreshing || q.isRefetching}
+                                onRefresh={onRefresh}
+                                tintColor={spinner}
+                                colors={[spinner]}
+                                progressBackgroundColor={androidBg}
+                                progressViewOffset={topInset}
+                            />
+                        }
+                        onEndReached={onEndReached}
+                        onEndReachedThreshold={0.6}
+                        ListEmptyComponent={q.isFetching || q.isError ? null : <BillsEmptyState isDark={isDark} onAdd={() => setAddOpen(true)} />}
+                        ListFooterComponent={<ListFooter />}
+                    />
+                )}
+
+                <AddBillingModal open={addOpen} onClose={() => setAddOpen(false)} />
+                <EditBillingModal open={!!editingBillingId} billingId={editingBillingId} onClose={() => setEditingBillingId(null)} />
+                <DeleteBillingModal
+                    open={!!deleting}
+                    billingId={deleting?.id ?? null}
+                    billingName={deleting?.name ?? ""}
+                    onClose={() => setDeleting(null)}
+                    onDeleted={() => {
+                        q.refetch();
+                    }}
+                />
             </View>
-          </View>
-        ) : (
-          <FlatList
-            ref={listRef}
-            style={{ flex: 1 }}
-            data={rows}
-            keyExtractor={(item) => item._id}
-            showsVerticalScrollIndicator={false}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{
-              paddingTop: topInset,
-              paddingBottom: bottomSpace,
-              flexGrow: 1,
-            }}
-            alwaysBounceVertical
-            bounces
-            onScrollBeginDrag={closeAllSwipes}
-            onMomentumScrollBegin={closeAllSwipes}
-            renderItem={({ item }) => (
-              <BillingCard
-                item={item}
-                isDark={isDark}
-                onPress={openEdit}
-                onDelete={openDelete}
-                onSwipeStart={onSwipeStart}
-                onSwipeOpen={onSwipeOpen}
-                onSwipeClose={onSwipeClose}
-              />
-            )}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing || q.isRefetching}
-                onRefresh={onRefresh}
-                tintColor={spinner}
-                colors={[spinner]}
-                progressBackgroundColor={androidBg}
-                progressViewOffset={topInset}
-              />
-            }
-            onEndReached={onEndReached}
-            onEndReachedThreshold={0.6}
-            ListEmptyComponent={
-              <View style={styles.empty}>
-                <Text style={[typography.footnote, { opacity: 0.7 }]}>No billings yet. Tap Add.</Text>
-              </View>
-            }
-            ListFooterComponent={<ListFooter />}
-          />
-        )}
-
-        <AddBillingModal open={addOpen} onClose={() => setAddOpen(false)} />
-
-        <EditBillingModal
-          open={!!editingBillingId}
-          billingId={editingBillingId}
-          onClose={closeEdit}
-        />
-
-        <DeleteBillingModal
-          open={!!deleting}
-          billingId={deleting?.id ?? null}
-          billingName={deleting?.name ?? ""}
-          onClose={closeDelete}
-          onDeleted={() => {
-            q.refetch();
-          }}
-        />
-      </View>
-    </>
-  );
+        </>
+    );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, paddingHorizontal: 14 },
-  topHeaderGlass: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 20,
-    paddingHorizontal: 18,
-    paddingBottom: 0,
-    borderRadius: 18,
-    // borderBottomWidth: StyleSheet.hairlineWidth,
-  },
+    screen: { flex: 1, paddingHorizontal: 14 },
+    topHeaderGlass: {
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 20,
+        paddingHorizontal: 18,
+        paddingBottom: 0,
+        borderRadius: 18,
+    },
+    headerRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingBottom: 10 },
+    h2: { marginTop: 2 },
+    addBtn: {
+        minHeight: 44,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        borderRadius: 14,
+        alignItems: "center",
+        justifyContent: "center",
+        overflow: "hidden",
+    },
+    addBtnText: { ...typography.footnoteEmphasized, color: "#fff" },
+    center: { flex: 1, justifyContent: "center", alignItems: "center" },
 
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    paddingBottom: 10,
-  },
+    // ---- summary card ----
+    summary: { borderRadius: 14, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, marginBottom: 18 },
+    summaryAmount: { ...typography.title1, fontWeight: "700", fontVariant: ["tabular-nums"], marginTop: 2 },
+    summarySep: { height: StyleSheet.hairlineWidth, marginTop: 12, marginRight: -16 },
+    summaryNext: { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 10 },
 
-  h2: { marginTop: 2 },
+    // ---- swipe ----
+    swipeActionsWrap: { width: 76, justifyContent: "center", alignItems: "center" },
+    deleteAction: { justifyContent: "center", alignItems: "center" },
+    deleteBtn: { height: 44, width: 44, borderRadius: 14, alignItems: "center", justifyContent: "center", overflow: "hidden" },
 
-  addBtn: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  addBtnText: { ...typography.footnoteEmphasized, color: "#fff" },
+    // ---- empty state (same as the cost list) ----
+    emptyWrap: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 28, paddingBottom: 40 },
+    emptyArt: { width: 240, marginBottom: 28, alignItems: "center" },
+    ghostCard: { width: 240, borderRadius: 16, paddingVertical: 4, overflow: "hidden" },
+    ghostRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+    ghostSeparator: { position: "absolute", top: 0, left: 52, right: 0, height: StyleSheet.hairlineWidth },
+    ghostIcon: { width: 30, height: 30, borderRadius: 8 },
+    ghostBar: { height: 8, borderRadius: 4 },
+    emptyBadge: {
+        position: "absolute",
+        bottom: -22,
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        borderWidth: 4,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    emptyBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 20, paddingVertical: 10, paddingHorizontal: 18, borderRadius: 999 },
 
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
-  empty: { paddingVertical: 28, alignItems: "center" },
-
-  cardWrap: { marginBottom: 12, borderRadius: 18 },
-
-  card: {
-    borderRadius: 18,
-    overflow: "hidden",
-    // borderWidth: StyleSheet.hairlineWidth,
-    padding: 14,
-    position: "relative",
-  },
-
-  swipeActionsWrap: {
-    width: 86,
-    marginBottom: 12,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-
-  deleteAction: {
-    justifyContent: "center",
-    alignItems: "center",
-  },
-
-  deleteBtn: {
-    height: 56,
-    width: 56,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-
-  avatar: {
-    height: 44,
-    width: 44,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    // borderWidth: StyleSheet.hairlineWidth,
-  },
-
-  mid: {
-    flex: 1,
-    minWidth: 0,
-  },
-
-  TextHero: { ...typography.bodyEmphasized },
-
-  subText: {
-    ...typography.caption1,
-    fontWeight: "700",
-    marginTop: 3,
-  },
-
-  miniStatsRow: {
-    marginTop: 10,
-    flexDirection: "row",
-    gap: 8,
-    flexWrap: "wrap",
-  },
-
-  miniPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-
-  miniPillText: {
-    ...typography.caption1,
-    fontWeight: "700",
-  },
-
-  rightBadge: {
-    width: 92,
-    borderRadius: 18,
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    alignItems: "flex-end",
-    justifyContent: "center",
-  },
-
-  badgeTop: {
-    ...typography.caption2,
-    fontWeight: "800",
-    opacity: 0.9,
-  },
-
-  badgeBottom: {
-    ...typography.caption1,
-    fontWeight: "700",
-    marginTop: 4,
-  },
-
-  rightBubble: {
-    position: "absolute",
-    right: -24,
-    top: -18,
-    width: 170,
-    height: 170,
-    borderRadius: 999,
-    transform: [{ rotate: "18deg" }],
-  },
+    // ---- bill rows (grouped, iOS list style, like the cost list) ----
+    dayHeading: { ...typography.footnoteEmphasized, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 7 },
+    groupGap: { marginBottom: 16 },
+    billRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 11, overflow: "hidden" },
+    rowSeparator: { position: "absolute", top: 0, left: 60, right: 0, height: StyleSheet.hairlineWidth },
+    catIcon: { width: 34, height: 34, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+    mid: { flex: 1, minWidth: 0 },
+    billName: { ...typography.body, fontWeight: "500" },
+    billSub: { ...typography.footnote, marginTop: 2 },
+    right: { alignItems: "flex-end", maxWidth: 140 },
+    billAmount: { ...typography.body, fontWeight: "600", fontVariant: ["tabular-nums"] },
+    billLine: { ...typography.footnote, marginTop: 2, fontVariant: ["tabular-nums"] },
 });

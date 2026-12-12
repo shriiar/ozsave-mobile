@@ -2,7 +2,8 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import * as SecureStore from "expo-secure-store";
 import { AuthApi } from "../modules/auth/api";
-import type { User } from "../modules/auth/types";
+import { userId, type User } from "../modules/auth/types";
+import { claimQueryCache, clearQueryCache } from "../lib/queryClient";
 
 type AuthContextType = {
   user: User | null;
@@ -100,9 +101,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   async function hardLogout() {
     // single place to fully clear auth
     await removeToken();
-    if (!mountedRef.current) return;
-    setTokenState(null);
-    setUser(null);
+    if (mountedRef.current) {
+      setTokenState(null);
+      setUser(null);
+    }
+    // After the user is cleared (screens have left), drop every cached screen's data so the
+    // next account starts from the server, not from what this one saw.
+    await clearQueryCache();
   }
 
   async function fetchUser(opts?: { onAuthFail?: "logout" | "keep" }) {
@@ -111,6 +116,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const me = await AuthApi.me();
+      if (!mountedRef.current) return;
+      // Before any screen shows: a cache saved by a different account is thrown away
+      const id = userId(me);
+      if (id) await claimQueryCache(id);
       if (!mountedRef.current) return;
       setUser(me);
     } catch (err: any) {
@@ -159,6 +168,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const normalized = email.trim().toLowerCase();
       const res = await AuthApi.login({ email: normalized, password });
+      // A new sign-in always starts with an empty cache
+      await clearQueryCache();
 
       const accessToken = res.data.accessToken;
       await setToken(accessToken);
@@ -174,6 +185,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   async function loginWithToken(t: string) {
     setBooting(true);
     try {
+      await clearQueryCache();
       await setToken(t);
       if (!mountedRef.current) return;
       setTokenState(t);

@@ -1,349 +1,252 @@
-import React, { useMemo } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
+// Expense breakdown, iOS style (like Screen Time's category bar):
+//   [ Spent by category · one bar split by category colour ]
+//   [ one row per category: coloured icon, name, share (+ change vs previous), amount › ]
+//   [ top 5, eased "Show all N categories" for the rest ]
+// Tapping a row opens Costs filtered to that category and the dashboard's period.
+import React, { useMemo, useState } from "react";
+import { View, Text, StyleSheet, Pressable } from "react-native";
 import { useRouter } from "expo-router";
-import { BlurView } from "expo-blur";
-import { LinearGradient } from "expo-linear-gradient";
-import { PieChart } from "react-native-gifted-charts";
+import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../../../context/ThemeContext";
-import { DASHBOARD_ACCENT } from "./formatters";
-
-const PIE_COLORS = ["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ec4899", "#14b8a6"];
-
-// Stable per-category colors (matching BillingSavingsPlannerCard's palette)
-// so a category keeps the same color regardless of what else appears in a
-// given period's breakdown. Falls back to the old position-based PIE_COLORS
-// for any category not in this map — including ones the frontend doesn't
-// know about yet.
-const CATEGORY_COLORS: Record<string, string> = {
-  groceries: "#34C759",
-  rent: "#FF3B30",
-  utilities: "#32ADE6",
-  transport: "#FF9500",
-  private_transport: "#A2845E",
-  eating_out: "#30B0C7",
-  shopping: "#FFCC00",
-  health: "#FF2D55",
-  entertainment: "#AF52DE",
-  education: "#00C7BE",
-  subscriptions: "#5856D6",
-  personal_care: "#FF6482",
-  insurance: "#007AFF",
-  travel: "#8E6FF7",
-};
-
-function colorForCategory(raw: string, fallbackIndex: number) {
-  const key = String(raw ?? "").trim().toLowerCase();
-  return CATEGORY_COLORS[key] ?? PIE_COLORS[fallbackIndex % PIE_COLORS.length];
-}
-
-// "transport"/"travel" display labels differ from their wire value
-// (Public Transport / Travel/Holidays); everything else title-cases
-// straight from the raw value, so new categories work with no changes here.
-const CATEGORY_LABEL_OVERRIDES: Record<string, string> = {
-  transport: "Public Transport",
-  travel: "Travel/Holidays",
-};
-
-function money(n: number) {
-  const v = Number(n ?? 0);
-  if (!Number.isFinite(v)) return "$0";
-  return `$${Math.round(v).toLocaleString()}`;
-}
-
-function titleizeCategory(raw: string) {
-    const s = String(raw ?? "").trim();
-    if (!s) return "";
-
-    const override = CATEGORY_LABEL_OVERRIDES[s.toLowerCase()];
-    if (override) return override;
-
-    // turn underscores/hyphens into spaces, collapse multiple spaces
-    const spaced = s.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
-
-    // Title Case each word
-    return spaced
-      .split(" ")
-      .map((w) => {
-        const lower = w.toLowerCase();
-        return lower.charAt(0).toUpperCase() + lower.slice(1);
-      })
-      .join(" ");
-  }
+import { typography } from "../../../../theme/typography";
+import { accentColor } from "../../../../theme/accent";
+import { Expandable } from "../../../cost/AddCostModal";
 
 export type CategoryPieItem = {
-  category: string;
-  amount: number;
-  percent: number;
+    category: string;
+    amount: number;
+    percent: number;
 };
 
 export type CategoryInsights = {
-  headline?: string;
-  top3?: Array<{
-    category: string;
-    current: number;
-    delta?: number;
-    currentSharePct?: number;
-  }>;
+    headline?: string | null;
+    top3?: Array<{
+        category: string;
+        current: number;
+        delta?: number;
+        currentSharePct?: number;
+    }>;
 };
 
 type Props = {
-  pie: CategoryPieItem[];
-  categoryInsights?: CategoryInsights;
-  // Dashboard's currently displayed period, so tapping a category row can
-  // jump to Cost pre-filtered to exactly what was tapped.
-  periodFrom?: string;
-  periodTo?: string;
+    pie: CategoryPieItem[];
+    categoryInsights?: CategoryInsights;
+    // Dashboard's currently displayed period, so tapping a category row can
+    // jump to Cost pre-filtered to exactly what was tapped.
+    periodFrom?: string;
+    periodTo?: string;
 };
 
-export function CategorySectionCard(props: Props) {
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
-  const router = useRouter();
+const PREVIEW_COUNT = 5;
 
-  const ui = useMemo(() => {
-    const text = isDark ? "rgba(226,232,240,0.92)" : "rgba(15,23,42,0.92)";
-    const sub = isDark ? "rgba(148,163,184,0.80)" : "rgba(15,23,42,0.70)";
-    const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
+// iOS system colours (dark variants are a touch brighter), one per category so a
+// category keeps its colour whatever else is in the period.
+const CAT: Record<string, { icon: keyof typeof Ionicons.glyphMap; light: string; dark: string }> = {
+    groceries: { icon: "cart-outline", light: "#34C759", dark: "#30D158" },
+    rent: { icon: "home-outline", light: "#FF3B30", dark: "#FF453A" },
+    utilities: { icon: "flash-outline", light: "#32ADE6", dark: "#64D2FF" },
+    transport: { icon: "bus-outline", light: "#FF9500", dark: "#FF9F0A" },
+    private_transport: { icon: "car-outline", light: "#A2845E", dark: "#AC8E68" },
+    eating_out: { icon: "restaurant-outline", light: "#30B0C7", dark: "#40C8E0" },
+    shopping: { icon: "bag-outline", light: "#FFCC00", dark: "#FFD60A" },
+    health: { icon: "medkit-outline", light: "#FF2D55", dark: "#FF375F" },
+    entertainment: { icon: "film-outline", light: "#AF52DE", dark: "#BF5AF2" },
+    education: { icon: "school-outline", light: "#00C7BE", dark: "#63E6E2" },
+    subscriptions: { icon: "repeat-outline", light: "#5856D6", dark: "#5E5CE6" },
+    personal_care: { icon: "sparkles-outline", light: "#FF6482", dark: "#FF6482" },
+    insurance: { icon: "shield-checkmark-outline", light: "#007AFF", dark: "#0A84FF" },
+    travel: { icon: "airplane-outline", light: "#8E6FF7", dark: "#9D84FF" },
+};
+const FALLBACK = { icon: "pricetag-outline" as const, light: "#8E8E93", dark: "#98989D" };
 
-    const cardGrad = isDark
-      ? ["rgba(5,5,5,0.58)", "rgba(18,18,18,0.46)", "rgba(5,5,5,0.38)"]
-      : ["rgba(255,255,255,0.78)", "rgba(255,255,255,0.62)", "rgba(255,255,255,0.52)"];
+const LABEL_OVERRIDES: Record<string, string> = {
+    transport: "Public transport",
+    private_transport: "Private transport",
+    travel: "Travel and holidays",
+};
 
-    const innerGrad = isDark
-      ? ["rgba(22,22,22,0.55)", "rgba(12,12,12,0.40)"]
-      : ["rgba(237,237,237,0.90)", "rgba(255,255,255,0.65)"];
-
-    const tileBg = isDark ? "rgba(22,22,22,0.60)" : "rgba(237,237,237,0.90)";
-
-    return { text, sub, border, cardGrad, innerGrad, tileBg };
-  }, [isDark]);
-
-  const pie = useMemo(() => (props.pie ?? []).slice(0, 7), [props.pie]);
-  const hasData = pie.length > 0;
-
-  // Sum every category, not just the displayed top 7, so the total is
-  // always accurate even when there are more categories than fit the list.
-  const totalAmount = useMemo(
-    () => (props.pie ?? []).reduce((sum, p) => sum + Number(p.amount ?? 0), 0),
-    [props.pie]
-  );
-
-  const top3 = props.categoryInsights?.top3 ?? [];
-  const hasTop3 = top3.length > 0;
-
-  const pieData = useMemo(() => {
-    return pie.map((p, i) => ({
-      value: Number(p.amount ?? 0),
-      text: `${Math.round(Number(p.percent ?? 0))}%`,
-      color: colorForCategory(p.category, i),
-      category: p.category,
-      amount: Number(p.amount ?? 0),
-      percent: Number(p.percent ?? 0),
-    }));
-  }, [pie]);
-
-  return (
-    <View style={[styles.wrap, { borderColor: ui.border }]}>
-      <BlurView intensity={isDark ? 26 : 40} tint={isDark ? "dark" : "light"} style={styles.card}>
-        <LinearGradient colors={ui.cardGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-        <View style={[styles.inner, { borderColor: ui.border }]}>
-          <LinearGradient colors={ui.innerGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-          <View style={{ paddingHorizontal: 12, paddingTop: 10 }}>
-            <Text style={{ color: ui.text, fontWeight: "700", fontSize: 14 }}>Expense breakdown</Text>
-            <Text style={{ color: ui.sub, fontWeight: "600", fontSize: 13, marginTop: 6 }} numberOfLines={2}>
-              {props.categoryInsights?.headline ?? "Top categories for this period."}
-            </Text>
-          </View>
-
-          {hasData ? (
-            <View style={{ marginTop: 10 }}>
-              {/* Donut (left) + category listing (right), side by side */}
-              <View style={styles.row}>
-                <View style={styles.donutCol}>
-                  <View style={[styles.donutPanel, { borderColor: ui.border }]}>
-                    <PieChart
-                      data={pieData as any}
-                      donut
-                      radius={62}
-                      innerRadius={40}
-                      strokeWidth={0}
-                      innerCircleColor={"transparent"}
-                      // showText
-                      textColor={ui.text}
-                      textSize={10}
-                    />
-                  </View>
-
-                  <View style={{ alignItems: "center", marginTop: 8 }}>
-                    <Text
-                      style={{ color: ui.text, fontWeight: "800", fontSize: 14 }}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.7}
-                    >
-                      {money(totalAmount)}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.listCol}>
-                  <ScrollView style={{ maxHeight: 148 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
-                    {pie.map((c, i) => {
-                      const color = colorForCategory(c.category, i);
-
-                      return (
-                        <Pressable
-                          key={c.category}
-                          onPress={() =>
-                            router.push({
-                              pathname: "/cost",
-                              params: {
-                                category: c.category,
-                                ...(props.periodFrom ? { from: props.periodFrom } : {}),
-                                ...(props.periodTo ? { to: props.periodTo } : {}),
-                              },
-                            })
-                          }
-                          style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${titleizeCategory(c.category)}: ${money(c.amount)}`}
-                        >
-                          <View
-                            style={[styles.tile, { borderColor: ui.border, backgroundColor: ui.tileBg }]}
-                          >
-                            <View style={{ height: 8, width: 8, borderRadius: 4, backgroundColor: color, marginTop: 3 }} />
-
-                            <Text
-                              style={{ color: ui.text, fontWeight: "700", fontSize: 12, flex: 1, minWidth: 0 }}
-                              numberOfLines={2}
-                            >
-                              {titleizeCategory(c.category)}
-                            </Text>
-
-                            <View style={{ alignItems: "flex-end" }}>
-                              <Text style={{ color: ui.text, fontWeight: "700", fontSize: 12 }} numberOfLines={1}>
-                                {money(c.amount)}
-                              </Text>
-                              <Text style={{ color: ui.sub, fontWeight: "700", fontSize: 11 }}>{c.percent}%</Text>
-                            </View>
-                          </View>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              </View>
-
-              {/* Top 3 */}
-              {hasTop3 ? (
-                <View style={{ paddingHorizontal: 12, marginTop: 12, paddingBottom: 12 }}>
-                  <View style={[styles.top3Box, { borderColor: ui.border, backgroundColor: ui.tileBg }]}>
-                    <Text style={{ color: ui.text, fontWeight: "700", fontSize: 13, marginBottom: 10 }}>
-                      Top 3 vs previous
-                    </Text>
-
-                    <ScrollView style={{ maxHeight: 220 }} showsVerticalScrollIndicator={false}>
-                      {top3.map((r, idx) => {
-                        const delta = Number(r.delta ?? 0);
-                        const up = delta > 0;
-                        const down = delta < 0;
-
-                        const deltaText = !up && !down ? "No change" : `${up ? "▲" : "▼"} ${money(Math.abs(delta))}`;
-                        const deltaColor = !up && !down ? ui.sub : up ? DASHBOARD_ACCENT.cost : DASHBOARD_ACCENT.income;
-
-                        return (
-                          <View key={`${r.category}-${idx}`} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 8 }}>
-                            <View style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
-                              <Text style={{ color: ui.text, fontWeight: "700", fontSize: 13 }} numberOfLines={1}>
-                              {titleizeCategory(r.category)}
-                              </Text>
-                              <Text style={{ color: ui.sub, fontWeight: "700", fontSize: 12 }}>
-                                Share {Number(r.currentSharePct ?? 0).toFixed(1)}%
-                              </Text>
-                            </View>
-
-                            <View style={{ alignItems: "flex-end" }}>
-                              <Text style={{ color: ui.text, fontWeight: "700", fontSize: 13 }}>{money(r.current)}</Text>
-                              <Text style={{ color: deltaColor, fontWeight: "700", fontSize: 12 }}>{deltaText}</Text>
-                            </View>
-                          </View>
-                        );
-                      })}
-                    </ScrollView>
-                  </View>
-                </View>
-              ) : (
-                <View style={{ paddingBottom: 12 }} />
-              )}
-            </View>
-          ) : (
-            <View style={{ paddingHorizontal: 12, paddingTop: 14, paddingBottom: 14 }}>
-              <Text style={{ color: ui.sub, fontWeight: "700", fontSize: 13 }}>
-                No category data available for this period.
-              </Text>
-            </View>
-          )}
-        </View>
-      </BlurView>
-    </View>
-  );
+function catLabel(raw: string) {
+    const key = String(raw ?? "").trim().toLowerCase();
+    if (!key) return "Other";
+    if (LABEL_OVERRIDES[key]) return LABEL_OVERRIDES[key];
+    const s = key.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+function money(n: number) {
+    const v = Number.isFinite(n) ? n : 0;
+    return `$${v.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function CategorySectionCard(props: Props) {
+    const { resolvedTheme } = useTheme();
+    const isDark = resolvedTheme === "dark";
+    const router = useRouter();
+    const [showAll, setShowAll] = useState(false);
+
+    const T = useMemo(
+        () => ({
+            card: isDark ? "#1C1C1E" : "#FFFFFF",
+            text: isDark ? "#FFFFFF" : "#000000",
+            muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
+            faint: isDark ? "rgba(235,235,245,0.3)" : "rgba(60,60,67,0.3)",
+            sep: isDark ? "rgba(84,84,88,0.6)" : "rgba(60,60,67,0.18)",
+            track: isDark ? "rgba(118,118,128,0.3)" : "rgba(118,118,128,0.16)",
+            pressed: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)",
+            up: isDark ? "#FF453A" : "#D70015", // spending more than before
+            down: isDark ? "#30D158" : "#248A3D", // spending less
+        }),
+        [isDark]
+    );
+
+    const rows = useMemo(() => {
+        const list = (props.pie ?? []).filter((p) => Number(p.amount ?? 0) > 0);
+        const total = list.reduce((s, p) => s + Number(p.amount ?? 0), 0);
+        // Only a real change: if the category had nothing before, the "change" is just its whole amount
+        const deltas = new Map(
+            (props.categoryInsights?.top3 ?? [])
+                .filter((t) => t.delta != null && Math.abs(Number(t.current ?? 0) - Number(t.delta)) > 0.01)
+                .map((t) => [String(t.category).toLowerCase(), t.delta])
+        );
+        return [...list]
+            .sort((a, b) => Number(b.amount) - Number(a.amount))
+            .map((p) => {
+                const key = String(p.category).toLowerCase();
+                const meta = CAT[key] ?? FALLBACK;
+                const amount = Number(p.amount ?? 0);
+                return {
+                    category: p.category,
+                    label: catLabel(p.category),
+                    icon: meta.icon,
+                    color: isDark ? meta.dark : meta.light,
+                    amount,
+                    // Work the share out here so every row adds up to 100% of what's shown
+                    share: total > 0 ? (amount / total) * 100 : 0,
+                    delta: deltas.get(key),
+                };
+            });
+    }, [props.pie, props.categoryInsights?.top3, isDark]);
+
+    const openCategory = (category: string) =>
+        router.push({
+            pathname: "/cost",
+            params: {
+                category,
+                ...(props.periodFrom ? { from: props.periodFrom } : {}),
+                ...(props.periodTo ? { to: props.periodTo } : {}),
+            },
+        });
+
+    if (rows.length === 0) {
+        return (
+            <View style={[styles.card, { backgroundColor: T.card }]}>
+                <View style={styles.emptyRow}>
+                    <Ionicons name="pie-chart-outline" size={22} color={T.faint} />
+                    <Text style={[typography.subheadline, { color: T.muted, flex: 1 }]}>
+                        No spending by category in this period.
+                    </Text>
+                </View>
+            </View>
+        );
+    }
+
+    const first = rows.slice(0, PREVIEW_COUNT);
+    const more = rows.slice(PREVIEW_COUNT);
+
+    const renderRow = (r: (typeof rows)[number], isFirst: boolean) => {
+        const pct = r.share < 1 ? "<1%" : `${Math.round(r.share)}%`;
+        const d = Number(r.delta ?? 0);
+        const showDelta = r.delta != null && Math.abs(d) >= 0.01;
+        return (
+            <View key={r.category}>
+                {!isFirst ? <View style={[styles.insetSep, { backgroundColor: T.sep }]} /> : null}
+                <Pressable
+                    onPress={() => openCategory(r.category)}
+                    style={({ pressed }) => [styles.row, pressed && { backgroundColor: T.pressed }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${r.label}, ${money(r.amount)}, ${pct} of spending`}
+                >
+                    <View style={[styles.icon, { backgroundColor: r.color }]}>
+                        <Ionicons name={r.icon} size={16} color="#FFFFFF" />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={[typography.body, { color: T.text }]} numberOfLines={1}>
+                            {r.label}
+                        </Text>
+                        <Text style={[typography.footnote, { color: T.muted }]} numberOfLines={1}>
+                            {pct}
+                            {showDelta ? (
+                                <Text style={{ color: d > 0 ? T.up : T.down }}>
+                                    {"  "}
+                                    {d > 0 ? "▲" : "▼"} {money(Math.abs(d))} vs before
+                                </Text>
+                            ) : null}
+                        </Text>
+                    </View>
+                    <Text style={[typography.body, styles.num, { color: T.text }]}>{money(r.amount)}</Text>
+                    <Ionicons name="chevron-forward" size={16} color={T.faint} />
+                </Pressable>
+            </View>
+        );
+    };
+
+    return (
+        <View style={[styles.card, { backgroundColor: T.card }]}>
+            <View style={styles.top}>
+                <Text style={[typography.footnote, { color: T.muted }]}>
+                    {props.categoryInsights?.headline || "Spent by category"}
+                </Text>
+                {/* One bar split by category, widest first */}
+                <View style={[styles.bar, { backgroundColor: T.track }]}>
+                    {rows.map((r, i) => (
+                        <View
+                            key={r.category}
+                            style={{
+                                flex: r.share,
+                                backgroundColor: r.color,
+                                marginLeft: i === 0 ? 0 : 2,
+                            }}
+                        />
+                    ))}
+                </View>
+            </View>
+
+            <View style={[styles.sep, { backgroundColor: T.sep }]} />
+            {first.map((r, i) => renderRow(r, i === 0))}
+            {more.length > 0 ? (
+                <>
+                    <Expandable open={showAll}>{more.map((r) => renderRow(r, false))}</Expandable>
+                    <View style={[styles.insetSep, { backgroundColor: T.sep }]} />
+                    <Pressable
+                        onPress={() => setShowAll((v) => !v)}
+                        style={({ pressed }) => [styles.moreRow, pressed && { backgroundColor: T.pressed }]}
+                        accessibilityRole="button"
+                    >
+                        <Text style={[typography.subheadline, { color: accentColor(isDark), flex: 1 }]}>
+                            {showAll ? "Show less" : `Show all ${rows.length} categories`}
+                        </Text>
+                        <Ionicons name={showAll ? "chevron-up" : "chevron-down"} size={16} color={T.faint} />
+                    </Pressable>
+                </>
+            ) : null}
+        </View>
+    );
+}
+
+const ICON = 30;
+
 const styles = StyleSheet.create({
-  wrap: {
-    borderRadius: 18,
-    overflow: "hidden",
-    // borderWidth: StyleSheet.hairlineWidth,
-  },
-  card: {
-    borderRadius: 18,
-    overflow: "hidden",
-  },
-  inner: {
-    borderRadius: 16,
-    // borderWidth: StyleSheet.hairlineWidth,
-    overflow: "hidden",
-    paddingBottom: 2,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    paddingHorizontal: 12,
-  },
-  donutCol: {
-    alignItems: "center",
-  },
-  donutPanel: {
-    height: 130,
-    width: 130,
-    borderRadius: 16,
-    // borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  listCol: {
-    flex: 1,
-    minWidth: 0,
-  },
-  tile: {
-    borderRadius: 14,
-    // borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginBottom: 8,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  top3Box: {
-    borderRadius: 14,
-    // borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-  },
+    card: { borderRadius: 16, paddingHorizontal: 16, overflow: "hidden" },
+    top: { paddingTop: 14, paddingBottom: 14 },
+    bar: { flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", marginTop: 10 },
+
+    sep: { height: StyleSheet.hairlineWidth },
+    insetSep: { height: StyleSheet.hairlineWidth, marginLeft: ICON + 12 },
+
+    row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, marginHorizontal: -16, paddingHorizontal: 16 },
+    icon: { width: ICON, height: ICON, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+    num: { fontVariant: ["tabular-nums"] },
+
+    moreRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, paddingLeft: ICON + 28, paddingRight: 16, marginHorizontal: -16 },
+    emptyRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 16 },
 });

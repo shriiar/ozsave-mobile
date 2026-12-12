@@ -1,914 +1,444 @@
-import React, { useMemo, useState } from "react";
+// src/modules/billing/AddBillingModal.tsx
+//
+// Add a repeating bill, in the same grouped layout as Add Cost / Add Income (built from their pieces):
+//   BILL: name, amount, category  ·  REPEATS: how often, first due, end date  ·  WHO PAYS: payer, shared by  ·  notes
+import React, { useMemo, useRef, useState } from "react";
 import {
-  Modal,
-  View,
-  Text,
-  Pressable,
-  StyleSheet,
-  ScrollView,
-  TextInput,
-  Platform,
-  KeyboardAvoidingView,
-  ActivityIndicator,
+    Modal,
+    View,
+    Text,
+    Pressable,
+    ScrollView,
+    TextInput,
+    Platform,
+    KeyboardAvoidingView,
+    ActivityIndicator,
+    Alert,
+    Switch,
+    StyleSheet,
+    Keyboard,
 } from "react-native";
-
 import { Ionicons } from "@expo/vector-icons";
 import { GlassView } from "expo-glass-effect";
-import { LinearGradient } from "expo-linear-gradient";
-import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
-import { Picker } from "@react-native-picker/picker";
 import { useTheme } from "../../context/ThemeContext";
 import { useGlassStyle } from "../../context/GlassStyleContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAddBilling } from "./hooks/useBillingApi";
 import { typography } from "../../theme/typography";
+import {
+    CategoryPill,
+    DateRow,
+    Expandable,
+    FieldError,
+    PaidByRow,
+    SectionHeader,
+    Separator,
+    SharedByRow,
+    costFormStyles as styles,
+    useTokens,
+    ymdToday,
+    type Tokens,
+} from "../cost/AddCostModal";
 
-type Member = {
-  _id: string;
-  name: string;
-  email: string;
-};
+type Member = { _id: string; name: string; email: string };
 
 type Props = {
-  open: boolean;
-  onClose: () => void;
+    open: boolean;
+    onClose: () => void;
 };
 
-type Frequency = "weekly" | "monthly" | "yearly";
+export type Frequency = "weekly" | "monthly" | "yearly";
 
 type BillingForm = {
-  name: string;
-  amount: string;
-  category: string;
-  frequency: Frequency;
-  startDate: string;
-  endDate: string;
-  paidBy: string;
-  sharedBy: string[];
-  notes: string;
+    name: string;
+    amount: string;
+    category: string;
+    frequency: Frequency;
+    startDate: string; // YYYY-MM-DD
+    hasEnd: boolean;
+    endDate: string; // YYYY-MM-DD
+    paidBy: string;
+    sharedBy: string[];
+    notes: string;
 };
 
-const CATEGORY_OPTIONS = [
-  { key: "groceries", label: "Groceries" },
-  { key: "rent", label: "Rent" },
-  { key: "utilities", label: "Utilities" },
-  { key: "transport", label: "Public Transport" },
-  { key: "private_transport", label: "Private Transport" },
-  { key: "eating_out", label: "Eating out" },
-  { key: "shopping", label: "Shopping" },
-  { key: "health", label: "Health" },
-  { key: "entertainment", label: "Entertainment" },
-  { key: "education", label: "Education" },
-  { key: "subscriptions", label: "Subscriptions" },
-  { key: "personal_care", label: "Personal Care" },
-  { key: "insurance", label: "Insurance" },
-  { key: "travel", label: "Travel/Holidays" },
-  { key: "other", label: "Other" },
+type Errors = Partial<Record<"name" | "amount" | "category" | "sharedBy" | "endDate", string>>;
+
+export const FREQUENCY_OPTIONS: { key: Frequency; label: string; every: string }[] = [
+    { key: "weekly", label: "Weekly", every: "every week" },
+    { key: "monthly", label: "Monthly", every: "every month" },
+    { key: "yearly", label: "Yearly", every: "every year" },
 ];
-
-const FREQUENCY_OPTIONS: { key: Frequency; label: string }[] = [
-  { key: "weekly", label: "Weekly" },
-  { key: "monthly", label: "Monthly" },
-  { key: "yearly", label: "Yearly" },
-];
-
-function ymdToday() {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function initials(name?: string) {
-  const s = (name ?? "").trim();
-  if (!s) return "?";
-  const parts = s.split(/\s+/).slice(0, 2);
-  return parts.map((p) => p[0]?.toUpperCase()).join("");
-}
-
-function ymdFromDate(d: Date) {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
 
 function dateFromYmd(ymd: string) {
-  const [y, m, d] = ymd.split("-").map((x) => Number(x));
-  if (!y || !m || !d) return new Date();
-  return new Date(y, m - 1, d);
+    const [y, m, d] = ymd.split("-").map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
+}
+function niceDate(ymd: string, withYear = false) {
+    const d = dateFromYmd(ymd);
+    const showYear = withYear || d.getFullYear() !== new Date().getFullYear();
+    return d.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", ...(showYear ? { year: "numeric" } : {}) });
+}
+function addMonths(ymd: string, n: number) {
+    const d = dateFromYmd(ymd);
+    d.setMonth(d.getMonth() + n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function money(n: number) {
+    return `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function CategorySelect({
-  value,
-  onChange,
-  disabled,
-  isDark,
-  borderColor,
-  bgColor,
-  textColor,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  disabled: boolean;
-  isDark: boolean;
-  borderColor: string;
-  bgColor: string;
-  textColor: string;
-  mutedColor: string;
-}) {
-  return (
-    <View style={[styles.pickerWrap, { borderColor, backgroundColor: bgColor }]}>
-      <Picker
-        enabled={!disabled}
-        selectedValue={value || CATEGORY_OPTIONS[0]?.key}
-        onValueChange={(v) => onChange(String(v))}
-        dropdownIconColor={isDark ? "rgba(255,255,255,0.8)" : "rgba(15,23,42,0.7)"}
-        style={{ color: textColor }}
-        itemStyle={{ color: textColor, fontSize: 16 }}
-      >
-        {CATEGORY_OPTIONS.map((c) => (
-          <Picker.Item key={c.key} label={c.label} value={c.key} />
-        ))}
-      </Picker>
-    </View>
-  );
+export function validateBill(form: {
+    name: string;
+    amount: string;
+    category: string;
+    sharedBy: string[];
+    startDate: string;
+    hasEnd: boolean;
+    endDate: string;
+}): Errors {
+    const e: Errors = {};
+    const name = form.name.trim();
+    if (!name) e.name = "Name is required.";
+    else if (name.length < 3) e.name = "Use at least 3 characters.";
+    else if (name.length > 20) e.name = "Keep it to 20 characters.";
+    const amount = Number(form.amount);
+    if (!form.amount) e.amount = "Amount is required.";
+    else if (!Number.isFinite(amount) || amount <= 0) e.amount = "Amount must be more than $0.";
+    if (!form.category) e.category = "Pick a category.";
+    if (!form.sharedBy.length) e.sharedBy = "Pick at least one person.";
+    if (form.hasEnd && form.endDate < form.startDate) e.endDate = "The end date is before the first due date.";
+    return e;
 }
 
-function FrequencySelect({
-  value,
-  onChange,
-  disabled,
-  isDark,
-  borderColor,
-  bgColor,
-  textColor,
+/** "Weekly / Monthly / Yearly" segments. */
+export function FrequencySwitch({
+    value,
+    onChange,
+    disabled,
+    isDark,
+    T,
 }: {
-  value: Frequency;
-  onChange: (v: Frequency) => void;
-  disabled: boolean;
-  isDark: boolean;
-  borderColor: string;
-  bgColor: string;
-  textColor: string;
-  mutedColor: string;
+    value: Frequency;
+    onChange: (f: Frequency) => void;
+    disabled: boolean;
+    isDark: boolean;
+    T: Tokens;
 }) {
-  return (
-    <View style={[styles.pickerWrap, { borderColor, backgroundColor: bgColor }]}>
-      <Picker
-        enabled={!disabled}
-        selectedValue={value || "monthly"}
-        onValueChange={(v) => onChange(v as Frequency)}
-        dropdownIconColor={isDark ? "rgba(255,255,255,0.8)" : "rgba(15,23,42,0.7)"}
-        style={{ color: textColor }}
-        itemStyle={{ color: textColor, fontSize: 16 }}
-      >
-        {FREQUENCY_OPTIONS.map((f) => (
-          <Picker.Item key={f.key} label={f.label} value={f.key} />
-        ))}
-      </Picker>
-    </View>
-  );
-}
-
-function DateField({
-  valueYmd,
-  onChangeYmd,
-  disabled,
-  isDark,
-  borderColor,
-  bgColor,
-  textColor,
-  mutedColor,
-  title = "Select date",
-  subtitle = "Pick a day",
-  minimumDate,
-}: {
-  valueYmd: string;
-  onChangeYmd: (v: string) => void;
-  disabled: boolean;
-  isDark: boolean;
-  borderColor: string;
-  bgColor: string;
-  textColor: string;
-  mutedColor: string;
-  title?: string;
-  subtitle?: string;
-  minimumDate?: Date;
-}) {
-  const [show, setShow] = React.useState(false);
-  const { glassStyle } = useGlassStyle();
-  const valueDate = React.useMemo(() => dateFromYmd(valueYmd), [valueYmd]);
-
-  function onChange(_: DateTimePickerEvent, selected?: Date) {
-    if (!selected) {
-      setShow(false);
-      return;
-    }
-    onChangeYmd(ymdFromDate(selected));
-    if (Platform.OS === "android") setShow(false);
-  }
-
-  return (
-    <>
-      <Pressable
-        disabled={disabled}
-        onPress={() => setShow(true)}
-        style={({ pressed }) => [
-          styles.selectField,
-          {
-            opacity: pressed ? 0.9 : 1,
-            borderColor,
-            backgroundColor: bgColor,
-          },
-        ]}
-      >
-        <Text style={[typography.footnote, { color: textColor }]}>
-          {valueYmd || "Select date"}
-        </Text>
-        <Ionicons name="calendar-outline" size={16} color={mutedColor} />
-      </Pressable>
-
-      {show ? (
-        Platform.OS === "ios" ? (
-          <Modal transparent animationType="fade" onRequestClose={() => setShow(false)}>
-            <View style={StyleSheet.absoluteFill}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={() => setShow(false)}>
-              <View
-                style={{
-                  flex: 1,
-                  backgroundColor: isDark ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.18)",
-                }}
-              />
-            </Pressable>
-            <View style={[styles.modalOverlay, { backgroundColor: "transparent" }]}>
-              <GlassView
-                glassEffectStyle={glassStyle}
-                colorScheme={isDark ? "dark" : "light"}
-                style={[styles.dateSheet, { borderColor }]}
-              >
-
-                <View style={[styles.selectHeader, { borderBottomColor: borderColor }]}> 
-                  <Text style={[typography.subheadlineEmphasized, { color: textColor }]}>{title}</Text>
-                  <Text style={[typography.caption1, { color: mutedColor, marginTop: 2 }]}>
-                    {subtitle}
-                  </Text>
-                </View>
-
-                <View style={{ padding: 12 }}>
-                  <DateTimePicker
-                    value={valueDate}
-                    mode="date"
-                    display="spinner"
-                    onChange={onChange}
-                    themeVariant={isDark ? "dark" : "light"}
-                    minimumDate={minimumDate}
-                  />
-                </View>
-
-                <View style={[styles.selectFooter, { borderTopColor: borderColor }]}>
-                  <Pressable
-                    onPress={() => setShow(false)}
-                    style={({ pressed }) => [{ opacity: pressed ? 0.88 : 1 }]}
-                  >
-                    <GlassView
-                      glassEffectStyle={glassStyle}
-                      isInteractive
-                      colorScheme={isDark ? "dark" : "light"}
-                      style={styles.doneBtn}
+    return (
+        <View style={[local.segment, { backgroundColor: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)" }]}>
+            {FREQUENCY_OPTIONS.map((o) => {
+                const active = value === o.key;
+                return (
+                    <Pressable
+                        key={o.key}
+                        disabled={disabled}
+                        onPress={() => onChange(o.key)}
+                        style={[local.segmentItem, active ? [local.segmentActive, { backgroundColor: isDark ? "#636366" : "#FFFFFF" }] : null]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
                     >
-                      <Text style={[styles.doneBtnText, { color: isDark ? "rgba(255,255,255,0.88)" : "#1a1a1a" }]}>Done</Text>
-                    </GlassView>
-                  </Pressable>
-                </View>
-              </GlassView>
-            </View>
-            </View>
-          </Modal>
-        ) : (
-          <DateTimePicker
-            value={valueDate}
-            mode="date"
-            display="default"
-            onChange={onChange}
-            minimumDate={minimumDate}
-          />
-        )
-      ) : null}
-    </>
-  );
+                        <Text style={[typography.footnoteEmphasized, { color: T.text, fontWeight: active ? "600" : "400" }]}>{o.label}</Text>
+                    </Pressable>
+                );
+            })}
+        </View>
+    );
+}
+
+/** One line under REPEATS that says what will happen, e.g. "Due Fri 12 Dec, then every month until …". */
+export function repeatSummary(frequency: Frequency, startDate: string, hasEnd: boolean, endDate: string) {
+    const every = FREQUENCY_OPTIONS.find((o) => o.key === frequency)?.every ?? "";
+    const start = startDate < ymdToday() ? `Started ${niceDate(startDate)}` : `First due ${niceDate(startDate)}`;
+    const end =
+        hasEnd && endDate >= startDate
+            ? `, until ${dateFromYmd(endDate).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`
+            : "";
+    return `${start}, then ${every}${end}.`;
 }
 
 export default function AddBillingModal({ open, onClose }: Props) {
-  const { resolvedTheme } = useTheme();
-  const { glassStyle } = useGlassStyle();
-  const isDark = resolvedTheme === "dark";
-  const { user } = useAuth();
+    const { resolvedTheme } = useTheme();
+    const { glassStyle } = useGlassStyle();
+    const isDark = resolvedTheme === "dark";
+    const T = useTokens(isDark);
+    const { user } = useAuth();
 
-  const members: Member[] = useMemo(() => {
-    return ((user as any)?.house?.members ?? []) as Member[];
-  }, [user]);
+    const members: Member[] = useMemo(() => ((user as any)?.house?.members ?? []) as Member[], [user]);
+    const currentUserId = (user as any)?._id as string | undefined;
 
-  const currentUserId = (user as any)?._id as string | undefined;
-
-  const makeInitial = (): BillingForm => ({
-    name: "",
-    amount: "",
-    category: "",
-    frequency: "monthly",
-    startDate: ymdToday(),
-    endDate: "",
-    paidBy: currentUserId ?? "",
-    sharedBy: currentUserId ? [currentUserId] : [],
-    notes: "",
-  });
-
-  const [form, setForm] = useState<BillingForm>(makeInitial());
-  const [error, setError] = useState<string | null>(null);
-
-  const add = useAddBilling();
-  const saving = add.isPending;
-
-  React.useEffect(() => {
-    if (!open) return;
-    setForm(makeInitial());
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  const T = useMemo(() => {
-    const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
-    const headerBorder = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.06)";
-
-    const text = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-    const muted = isDark ? "rgba(148,163,184,0.82)" : "#64748B";
-
-    const inputBg = isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.045)";
-    const inputBorder = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
-
-    const primary = "#4F46E5";
-    const danger = isDark ? "#FCA5A5" : "#B91C1C";
-
-    const shadow = isDark
-      ? {
-          shadowColor: "#000",
-          shadowOpacity: 0.6,
-          shadowRadius: 36,
-          shadowOffset: { width: 0, height: 18 },
-          elevation: 16,
-        }
-      : {
-          shadowColor: "#000",
-          shadowOpacity: 0.14,
-          shadowRadius: 28,
-          shadowOffset: { width: 0, height: 14 },
-          elevation: 12,
+    const makeInitial = (): BillingForm => {
+        const today = ymdToday();
+        return {
+            name: "",
+            amount: "",
+            category: "",
+            frequency: "monthly",
+            startDate: today,
+            hasEnd: false,
+            endDate: addMonths(today, 12),
+            paidBy: currentUserId ?? "",
+            sharedBy: currentUserId ? [currentUserId] : [],
+            notes: "",
         };
-
-    return {
-      border,
-      headerBorder,
-      text,
-      muted,
-      inputBg,
-      inputBorder,
-      primary,
-      danger,
-      shadow,
     };
-  }, [isDark]);
 
-  function update<K extends keyof BillingForm>(key: K, value: BillingForm[K]) {
-    setForm((prev) => ({ ...prev, [key]: value }));
-  }
+    const [form, setForm] = useState<BillingForm>(makeInitial);
+    const [initialForm, setInitialForm] = useState<BillingForm>(makeInitial);
+    const [notesOpen, setNotesOpen] = useState(false);
+    const [showErrors, setShowErrors] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const scrollRef = useRef<ScrollView>(null);
 
-  function toggleShared(memberId: string) {
-    setForm((prev) => {
-      const exists = prev.sharedBy.includes(memberId);
-      const next = exists
-        ? prev.sharedBy.filter((id) => id !== memberId)
-        : [...prev.sharedBy, memberId];
+    const add = useAddBilling();
+    const saving = add.isPending;
 
-      return { ...prev, sharedBy: next };
-    });
-  }
+    // Each opening starts clean
+    React.useEffect(() => {
+        if (!open) return;
+        const f = makeInitial();
+        setForm(f);
+        setInitialForm(f);
+        setNotesOpen(false);
+        setShowErrors(false);
+        setError(null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open]);
 
-  function selectAllShared() {
-    setForm((prev) => ({ ...prev, sharedBy: members.map((m) => m._id) }));
-  }
-
-  function selectJustMeShared() {
-    if (!currentUserId) return;
-    setForm((prev) => ({ ...prev, sharedBy: [currentUserId] }));
-  }
-
-  function buildPayload() {
-    if (!members.length) throw new Error("No members in this house. You cannot add a billing yet.");
-
-    const name = form.name.trim();
-    if (!name || name.length < 3 || name.length > 20) {
-      throw new Error("Name must be 3-20 characters.");
+    function set<K extends keyof BillingForm>(key: K, value: BillingForm[K]) {
+        setForm((prev) => ({ ...prev, [key]: value }));
     }
+
+    const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
+    const errors = validateBill(form);
+    const shown: Errors = showErrors ? errors : {};
 
     const amount = Number(form.amount);
-    if (!form.amount || amount <= 0) {
-      throw new Error("Amount must be greater than 0.");
+    const perPerson = form.sharedBy.length > 1 && amount > 0 ? amount / form.sharedBy.length : null;
+
+    function requestClose() {
+        if (saving) return;
+        if (!dirty) {
+            onClose();
+            return;
+        }
+        Alert.alert("Discard this bill?", "What you've entered will be lost.", [
+            { text: "Keep editing", style: "cancel" },
+            { text: "Discard", style: "destructive", onPress: onClose },
+        ]);
     }
 
-    if (!form.category.trim()) {
-      throw new Error("Category is required.");
+    function handleSave() {
+        setError(null);
+        if (!members.length) {
+            setError("Join or create a house first. Bills are shared with your housemates.");
+            return;
+        }
+        const e = validateBill(form);
+        if (Object.keys(e).length) {
+            setShowErrors(true);
+            if (e.name || e.amount || e.category) scrollRef.current?.scrollTo({ y: 0, animated: true });
+            return;
+        }
+        add.mutate(
+            {
+                name: form.name.trim(),
+                amount,
+                category: form.category,
+                frequency: form.frequency,
+                startDate: new Date(form.startDate).toISOString(),
+                endDate: form.hasEnd ? new Date(form.endDate).toISOString() : undefined,
+                paidBy: form.paidBy || currentUserId || members[0]._id,
+                sharedBy: form.sharedBy,
+                notes: form.notes.trim() || undefined,
+            } as any,
+            {
+                onSuccess: () => onClose(),
+                onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Failed to save bill"),
+            }
+        );
     }
 
-    if (!form.paidBy) {
-      throw new Error("Select who pays.");
-    }
+    const billHasError = !!(shown.name || shown.amount || shown.category);
 
-    if (!form.sharedBy.length) {
-      throw new Error("Select at least one member.");
-    }
-
-    if (!form.startDate) {
-      throw new Error("Start date required.");
-    }
-
-    if (form.endDate && form.endDate < form.startDate) {
-      throw new Error("End date cannot be before start date.");
-    }
-
-    return {
-      name,
-      amount,
-      category: form.category,
-      frequency: form.frequency,
-      startDate: new Date(form.startDate).toISOString(),
-      endDate: form.endDate ? new Date(form.endDate).toISOString() : undefined,
-      paidBy: form.paidBy,
-      sharedBy: form.sharedBy,
-      notes: form.notes.trim() || undefined,
-    };
-  }
-
-  function handleSave() {
-    setError(null);
-
-    try {
-      const payload = buildPayload();
-
-      add.mutate(payload as any, {
-        onSuccess: () => onClose(),
-        onError: (err: any) => {
-          setError(err?.response?.data?.message || err?.message || "Failed to save billing");
-        },
-      });
-    } catch (e: any) {
-      setError(e?.message || "Invalid form data");
-    }
-  }
-
-  return (
-    <Modal
-      visible={open}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={() => !saving && onClose()}
-    >
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.kav}>
-              <View style={[styles.modal, { backgroundColor: isDark ? "#0a0a0a" : "#ffffff" }]}>
-
-                <View style={[styles.header, { borderBottomColor: T.headerBorder }]}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
-                    <View style={[styles.iconPill, { borderColor: T.border, backgroundColor: T.inputBg }]}> 
-                      <Ionicons name="add" size={18} color={T.text} />
-                    </View>
-
-                    <View style={{ flex: 1 }}>
-                      <Text style={[typography.headline, { color: T.text }]}>Add billing</Text>
-                    </View>
-                  </View>
-
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Pressable
-                      onPress={handleSave}
-                      disabled={saving}
-                      style={({ pressed }) => [{ opacity: pressed ? 0.92 : 1 }]}
-                    >
-                      <GlassView
-                        glassEffectStyle={glassStyle}
-                        isInteractive={!saving}
-                        tintColor="#FF9500"
-                        colorScheme={isDark ? "dark" : "light"}
-                        style={styles.headerSaveBtn}
-                      >
-                        {saving ? (
-                          <ActivityIndicator color="#fff" size="small" />
-                        ) : (
-                          <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Save</Text>
-                        )}
-                      </GlassView>
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() => !saving && onClose()}
-                      disabled={saving}
-                      hitSlop={10}
-                      style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-                    >
-                      <GlassView
-                        glassEffectStyle={glassStyle}
-                        isInteractive={!saving}
-                        colorScheme={isDark ? "dark" : "light"}
-                        style={styles.closeBtn}
-                      >
-                        <Ionicons name="close" size={18} color={T.text} />
-                      </GlassView>
-                    </Pressable>
-                  </View>
-                </View>
-
-                <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-                  <View> 
-                    <View style={styles.blockHeader}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.blockTitle, { color: T.text }]}>Billing details</Text>
-                        <Text style={[styles.blockSub, { color: T.muted }]}>Name, amount, category and billing frequency.</Text>
-                      </View>
-                    </View>
-
-                    <Text style={[styles.label, { color: T.muted }]}>Name</Text>
-                    <TextInput
-                      value={form.name}
-                      onChangeText={(v) => update("name", v)}
-                      placeholder="Eg. Rent, Netflix"
-                      placeholderTextColor={isDark ? "rgba(148,163,184,0.55)" : "rgba(100,116,139,0.65)"}
-                      style={[styles.input, { color: T.text, backgroundColor: T.inputBg, borderColor: T.inputBorder }]}
-                    />
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 12 }]}>Amount (AUD)</Text>
-                    <TextInput
-                      value={form.amount}
-                      onChangeText={(v) => update("amount", v)}
-                      placeholder="0.00"
-                      keyboardType="decimal-pad"
-                      placeholderTextColor={isDark ? "rgba(148,163,184,0.55)" : "rgba(100,116,139,0.65)"}
-                      style={[styles.input, { color: T.text, backgroundColor: T.inputBg, borderColor: T.inputBorder }]}
-                    />
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 14 }]}>Category</Text>
-                    <CategorySelect
-                      value={form.category}
-                      onChange={(v) => update("category", v)}
-                      disabled={saving}
-                      isDark={isDark}
-                      borderColor={T.inputBorder}
-                      bgColor={T.inputBg}
-                      textColor={T.text}
-                      mutedColor={T.muted}
-                    />
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 14 }]}>Frequency</Text>
-                    <FrequencySelect
-                      value={form.frequency}
-                      onChange={(v) => update("frequency", v)}
-                      disabled={saving}
-                      isDark={isDark}
-                      borderColor={T.inputBorder}
-                      bgColor={T.inputBg}
-                      textColor={T.text}
-                      mutedColor={T.muted}
-                    />
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 14 }]}>Notes (optional)</Text>
-                    <TextInput
-                      value={form.notes}
-                      onChangeText={(v) => update("notes", v)}
-                      placeholder="Eg. Shared iCloud 2TB"
-                      placeholderTextColor={isDark ? "rgba(148,163,184,0.55)" : "rgba(100,116,139,0.65)"}
-                      multiline
-                      style={[
-                        styles.input,
-                        styles.textarea,
-                        { color: T.text, backgroundColor: T.inputBg, borderColor: T.inputBorder },
-                      ]}
-                    />
-                  </View>
-
-                  <View style={[styles.block, { borderColor: T.border, backgroundColor: "transparent" }]}> 
-                    <View style={styles.blockHeader}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.blockTitle, { color: T.text }]}>Schedule</Text>
-                        <Text style={[styles.blockSub, { color: T.muted }]}>Start date and optional end date.</Text>
-                      </View>
-                    </View>
-
-                    <Text style={[styles.label, { color: T.muted }]}>Start date</Text>
-                    <DateField
-                      valueYmd={form.startDate}
-                      onChangeYmd={(v) => update("startDate", v)}
-                      disabled={saving}
-                      isDark={isDark}
-                      borderColor={T.inputBorder}
-                      bgColor={T.inputBg}
-                      textColor={T.text}
-                      mutedColor={T.muted}
-                      title="Select start date"
-                      subtitle="Choose when billing starts"
-                    />
-
-                    <Text style={[styles.label, { color: T.muted, marginTop: 14 }]}>End date (optional)</Text>
-                    <DateField
-                      valueYmd={form.endDate || form.startDate}
-                      onChangeYmd={(v) => update("endDate", v)}
-                      disabled={saving}
-                      isDark={isDark}
-                      borderColor={T.inputBorder}
-                      bgColor={T.inputBg}
-                      textColor={T.text}
-                      mutedColor={T.muted}
-                      title="Select end date"
-                      subtitle="Leave empty if billing has no end"
-                      minimumDate={dateFromYmd(form.startDate)}
-                    />
-
-                    {form.endDate ? (
-                      <Pressable
-                        disabled={saving}
-                        onPress={() => update("endDate", "")}
-                        style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1, marginTop: 10, alignSelf: "flex-start" }]}
-                      >
-                        <Text style={[typography.footnoteEmphasized, { color: T.text }]}>Clear end date</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-
-                  <View style={[styles.block, { borderColor: T.border, backgroundColor: "transparent" }]}> 
-                    <View style={styles.blockHeader}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.blockTitle, { color: T.text }]}>Paid by</Text>
-                        <Text style={[styles.blockSub, { color: T.muted }]}>Choose the member who pays this billing.</Text>
-                      </View>
-                    </View>
-
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 4 }}>
-                      {members.map((m) => {
-                        const active = form.paidBy === m._id;
-                        return (
-                          <Pressable
-                            key={m._id}
-                            disabled={saving}
-                            onPress={() => update("paidBy", m._id)}
-                            style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
-                          >
-                            <GlassView
-                              glassEffectStyle={glassStyle}
-                              isInteractive={!saving}
-                              tintColor={active ? "rgba(79,70,229,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
-                              colorScheme={isDark ? "dark" : "light"}
-                              style={[
-                                styles.memberChip,
-                                { borderColor: active ? "rgba(79,70,229,0.45)" : T.border },
-                              ]}
-                            >
-                              <View style={[styles.avatar, { borderColor: T.border }]}>
-                                <Text style={{ color: T.text, fontWeight: "600", fontSize: 11 }}>{initials(m.name)}</Text>
-                              </View>
-
-                              <View style={{ minWidth: 140 }}>
-                                <Text numberOfLines={1} style={[typography.footnoteEmphasized, { color: T.text }]}>{m.name}</Text>
-                                <Text numberOfLines={1} style={[typography.caption1, { color: T.muted }]}>{m.email}</Text>
-                              </View>
+    return (
+        <Modal visible={open} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={!dirty && !saving} onRequestClose={requestClose}>
+            <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+                <View style={[styles.modal, { backgroundColor: T.page }]}>
+                    {/* Header */}
+                    <View style={styles.header}>
+                        <Pressable onPress={requestClose} disabled={saving} hitSlop={10}>
+                            <GlassView glassEffectStyle={glassStyle} isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
+                                <Ionicons name="close" size={18} color={T.text} />
                             </GlassView>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  </View>
-
-                  <View style={[styles.block, { borderColor: T.border, backgroundColor: "transparent" }]}> 
-                    <View style={styles.blockHeader}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.blockTitle, { color: T.text }]}>Shared by</Text>
-                        <Text style={[styles.blockSub, { color: T.muted }]}>Choose who shares this billing.</Text>
-                      </View>
-                    </View>
-
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 2 }}>
-                      <Text style={[styles.label, { color: T.muted }]}>Members</Text>
-
-                      <View style={{ flexDirection: "row", gap: 14 }}>
-                        <Pressable disabled={saving} onPress={selectAllShared} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}> 
-                          <Text style={[typography.footnoteEmphasized, { color: T.text }]}>All</Text>
                         </Pressable>
 
-                        {currentUserId ? (
-                          <Pressable disabled={saving} onPress={selectJustMeShared} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
-                            <Text style={[typography.footnoteEmphasized, { color: T.text }]}>Just me</Text>
-                          </Pressable>
-                        ) : null}
-                      </View>
-                    </View>
+                        <Text style={[typography.headline, { color: T.text }]}>Add bill</Text>
 
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 10 }}>
-                      {members.map((m) => {
-                        const checked = form.sharedBy.includes(m._id);
-                        return (
-                          <Pressable
-                            key={m._id}
-                            disabled={saving}
-                            onPress={() => toggleShared(m._id)}
-                            style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
-                          >
-                            <GlassView
-                              glassEffectStyle={glassStyle}
-                              isInteractive={!saving}
-                              tintColor={checked ? "rgba(16,185,129,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
-                              colorScheme={isDark ? "dark" : "light"}
-                              style={[
-                                styles.sharedChip,
-                                { borderColor: checked ? "rgba(16,185,129,0.45)" : T.border },
-                              ]}
-                            >
-                              <View
-                                style={[
-                                  styles.dot,
-                                  {
-                                    backgroundColor: checked
-                                      ? "rgba(16,185,129,1)"
-                                      : isDark
-                                      ? "rgba(148,163,184,0.35)"
-                                      : "rgba(100,116,139,0.35)",
-                                  },
-                                ]}
-                              />
-                              <Text style={[typography.footnoteEmphasized, { color: T.text }]}>{m.name}</Text>
+                        <Pressable onPress={handleSave} disabled={saving} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
+                            <GlassView glassEffectStyle={glassStyle} isInteractive={!saving} tintColor={T.accent} colorScheme={isDark ? "dark" : "light"} style={styles.saveBtn}>
+                                {saving ? (
+                                    <ActivityIndicator color="#fff" size="small" />
+                                ) : (
+                                    <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Save</Text>
+                                )}
                             </GlassView>
-                          </Pressable>
-                        );
-                      })}
+                        </Pressable>
                     </View>
 
-                    {form.sharedBy.length === 0 ? (
-                      <Text style={[typography.caption1, { marginTop: 10, color: T.danger, fontWeight: "600" }]}>
-                        Select at least 1 member.
-                      </Text>
-                    ) : null}
-                  </View>
+                    <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+                        {/* Name, amount, category */}
+                        <SectionHeader title="BILL" T={T} />
+                        <View style={[styles.card, { backgroundColor: T.card }, billHasError ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
+                            <TextInput
+                                value={form.name}
+                                onChangeText={(v) => set("name", v)}
+                                placeholder="Name, like Rent or Netflix"
+                                placeholderTextColor={shown.name ? T.danger : T.placeholder}
+                                maxLength={20}
+                                editable={!saving}
+                                style={[styles.nameInput, local.fullRow, { color: T.text }]}
+                            />
+                            <FieldError message={shown.name} T={T} style={{ paddingTop: 0 }} />
+                            <Separator T={T} />
+                            <View style={styles.row}>
+                                <Text style={[styles.rowLabel, { color: T.text }]}>Amount</Text>
+                                <View style={styles.amountWrap}>
+                                    <Text style={[typography.body, { color: shown.amount ? T.danger : form.amount ? T.text : T.placeholder }]}>$</Text>
+                                    <TextInput
+                                        value={form.amount}
+                                        onChangeText={(v) => set("amount", v.replace(/[^0-9.]/g, ""))}
+                                        placeholder="0.00"
+                                        placeholderTextColor={shown.amount ? T.danger : T.placeholder}
+                                        keyboardType="decimal-pad"
+                                        editable={!saving}
+                                        style={[styles.amountInput, { color: T.text }]}
+                                    />
+                                </View>
+                            </View>
+                            <FieldError message={shown.amount} T={T} style={{ paddingTop: 0 }} />
+                            <Separator T={T} />
+                            <View style={styles.row}>
+                                <Text style={[styles.rowLabel, { color: shown.category ? T.danger : T.text }]}>Category</Text>
+                                <CategoryPill value={form.category} onChange={(v) => set("category", v)} disabled={saving} T={T} />
+                            </View>
+                            <FieldError message={shown.category} T={T} style={{ paddingTop: 0 }} />
+                        </View>
 
-                  {error ? (
-                    <View style={[styles.errorBox, { borderColor: "rgba(239,68,68,0.30)", backgroundColor: "rgba(239,68,68,0.10)" }]}> 
-                      <Text style={[typography.footnoteEmphasized, { color: T.danger }]}>Can’t save</Text>
-                      <Text style={[typography.footnote, { color: T.danger, marginTop: 4 }]}>{error}</Text>
-                    </View>
-                  ) : null}
-                </ScrollView>
-              </View>
-        </KeyboardAvoidingView>
-    </Modal>
-  );
+                        {/* How often, when it starts, when it ends */}
+                        <SectionHeader title="REPEATS" T={T} />
+                        <View style={[styles.card, { backgroundColor: T.card }]}>
+                            <View style={local.switchWrap}>
+                                <FrequencySwitch value={form.frequency} onChange={(f) => set("frequency", f)} disabled={saving} isDark={isDark} T={T} />
+                            </View>
+                            <Separator T={T} />
+                            <DateRow
+                                label={form.startDate < ymdToday() ? "Started" : "First due"}
+                                valueYmd={form.startDate}
+                                onChangeYmd={(v) => set("startDate", v)}
+                                disabled={saving}
+                                isDark={isDark}
+                                T={T}
+                            />
+                            <Separator T={T} />
+                            <View style={styles.row}>
+                                <Text style={[styles.rowLabel, { color: T.text }]}>End date</Text>
+                                <Switch
+                                    value={form.hasEnd}
+                                    onValueChange={(v) => set("hasEnd", v)}
+                                    disabled={saving}
+                                    trackColor={{ true: T.accent, false: undefined }}
+                                />
+                            </View>
+                            <Expandable open={form.hasEnd}>
+                                <Separator T={T} />
+                                <DateRow label="Ends on" valueYmd={form.endDate} onChangeYmd={(v) => set("endDate", v)} disabled={saving} isDark={isDark} T={T} />
+                                <FieldError message={shown.endDate} T={T} style={{ paddingTop: 0 }} />
+                            </Expandable>
+                        </View>
+                        <Text style={[typography.footnote, local.footnote, { color: T.muted }]}>
+                            {repeatSummary(form.frequency, form.startDate, form.hasEnd, form.endDate)}
+                        </Text>
+
+                        {/* Who pays it and who shares it */}
+                        <SectionHeader title="WHO PAYS" T={T} />
+                        <View style={[styles.card, { backgroundColor: T.card }, shown.sharedBy ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
+                            <PaidByRow members={members} paidBy={form.paidBy} onPaidBy={(id) => set("paidBy", id)} disabled={saving} T={T} />
+                            <Separator T={T} />
+                            <SharedByRow
+                                members={members}
+                                sharedBy={form.sharedBy}
+                                onToggle={(id) =>
+                                    set("sharedBy", form.sharedBy.includes(id) ? form.sharedBy.filter((x) => x !== id) : [...form.sharedBy, id])
+                                }
+                                onEveryone={() => set("sharedBy", members.map((m) => m._id))}
+                                error={shown.sharedBy}
+                                disabled={saving}
+                                T={T}
+                            />
+                        </View>
+                        {perPerson != null ? (
+                            <Text style={[typography.footnote, local.footnote, { color: T.muted }]}>
+                                {money(perPerson)} each, split {form.sharedBy.length} ways.
+                            </Text>
+                        ) : null}
+
+                        {/* Notes, tucked away until wanted */}
+                        <View style={[styles.card, { backgroundColor: T.card }]}>
+                            <Pressable
+                                disabled={saving}
+                                onPress={() => {
+                                    if (notesOpen) Keyboard.dismiss();
+                                    setNotesOpen((v) => !v);
+                                }}
+                                style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}
+                                accessibilityRole="button"
+                                accessibilityState={{ expanded: notesOpen }}
+                            >
+                                <Text style={[typography.body, { color: T.accent, flex: 1 }]}>
+                                    {form.notes.trim() && !notesOpen ? "Notes" : "Add notes"}
+                                </Text>
+                                <Ionicons name={notesOpen ? "chevron-up" : "chevron-down"} size={16} color={T.placeholder} />
+                            </Pressable>
+                            <Expandable open={notesOpen}>
+                                <Separator T={T} />
+                                <TextInput
+                                    value={form.notes}
+                                    onChangeText={(v) => set("notes", v)}
+                                    placeholder="Like the account number or who to call"
+                                    placeholderTextColor={T.placeholder}
+                                    multiline
+                                    editable={!saving}
+                                    style={[styles.notesInput, { color: T.text }]}
+                                />
+                            </Expandable>
+                        </View>
+
+                        {error ? (
+                            <View style={[styles.card, styles.errorCard, { backgroundColor: T.card, borderColor: T.danger }]}>
+                                <Text style={[typography.subheadlineEmphasized, { color: T.danger }]}>Can’t save</Text>
+                                <Text style={[typography.footnote, { color: T.danger, marginTop: 4 }]}>{error}</Text>
+                            </View>
+                        ) : null}
+                    </ScrollView>
+                </View>
+            </KeyboardAvoidingView>
+        </Modal>
+    );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-  kav: { flex: 1 },
-  modal: {
-    flex: 1,
-    borderRadius: 24,
-    overflow: "hidden",
-    // borderWidth: StyleSheet.hairlineWidth,
-  },
-  header: {
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    // borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 10,
-  },
-  iconPill: {
-    height: 36,
-    width: 36,
-    borderRadius: 14,
-    // borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  closeBtn: {
-    height: 36,
-    width: 36,
-    borderRadius: 18,
-    // borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerSaveBtn: {
-    height: 36,
-    minWidth: 64,
-    paddingHorizontal: 16,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  body: { padding: 16, paddingBottom: 40, gap: 14 },
-  block: {
-    borderRadius: 16,
-    // borderWidth: StyleSheet.hairlineWidth,
-    padding: 14,
-  },
-  blockHeader: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginBottom: 8 },
-  blockTitle: { ...typography.footnoteEmphasized },
-  blockSub: { ...typography.caption1, marginTop: 2 },
-  label: { ...typography.caption1 },
-  input: {
-    marginTop: 8,
-    // borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: Platform.OS === "ios" ? 12 : 10,
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  textarea: { minHeight: 92, textAlignVertical: "top" },
-  memberChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    minHeight: 44,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    // borderWidth: StyleSheet.hairlineWidth,
-    overflow: "hidden",
-  },
-  avatar: {
-    height: 30,
-    width: 30,
-    borderRadius: 999,
-    // borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sharedChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    minHeight: 30,
-    paddingVertical: 5,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    // borderWidth: StyleSheet.hairlineWidth,
-    overflow: "hidden",
-  },
-  dot: { height: 8, width: 8, borderRadius: 999 },
-  errorBox: { borderRadius: 16, 
-    // borderWidth: StyleSheet.hairlineWidth, 
-    padding: 12 },
-  pickerWrap: {
-    marginTop: 8,
-    borderRadius: 12,
-    overflow: "hidden",
-  },
-  selectField: {
-    marginTop: 8,
-    // borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.35)",
-    justifyContent: "center",
-    padding: 18,
-  },
-  selectHeader: {
-    padding: 14,
-    // borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  selectFooter: {
-    padding: 12,
-    // borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  doneBtn: {
-    minHeight: 40,
-    borderRadius: 14,
-    paddingVertical: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  doneBtnText: {
-    ...typography.subheadlineEmphasized,
-    letterSpacing: 0.2,
-  },
-  dateSheet: {
-    borderRadius: 16,
-    overflow: "hidden",
-    // borderWidth: StyleSheet.hairlineWidth,
-    maxHeight: "70%",
-    width: "100%",
-  },
+export const billFormStyles = StyleSheet.create({
+    fullRow: { paddingHorizontal: 16 },
+    switchWrap: { paddingHorizontal: 16, paddingVertical: 10 },
+    footnote: { paddingHorizontal: 16, marginTop: -6 },
+    segment: { flexDirection: "row", borderRadius: 9, padding: 2 },
+    segmentItem: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 7, borderRadius: 7 },
+    segmentActive: {
+        shadowColor: "#000",
+        shadowOpacity: 0.12,
+        shadowRadius: 4,
+        shadowOffset: { width: 0, height: 1 },
+        elevation: 2,
+    },
 });
+const local = billFormStyles;

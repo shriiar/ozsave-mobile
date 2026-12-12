@@ -75,6 +75,10 @@ export type BillingRow = {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Sent by newer servers only; the list falls back to a plain icon and no share line without them. */
+  category?: CostCategory | string;
+  paidBy?: string;
+  sharedBy?: string[];
 };
 
 export type FullBilling = {

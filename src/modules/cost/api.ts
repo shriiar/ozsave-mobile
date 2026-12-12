@@ -65,6 +65,11 @@ export type CostRow = {
   amount: number;
   amountCents: number;
   userShare: number;
+  /** Who paid (user id) — the app looks up the name in the house members. */
+  paidBy?: string;
+  /** How many people share this cost, and whether you're one of them. */
+  sharedCount?: number;
+  includesMe?: boolean;
 };
 
 export type CostsCursorResponse = {

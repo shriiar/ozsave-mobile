@@ -1,270 +1,174 @@
+// "Compared with May": this period against the previous calendar period, iOS style.
+//   [ Spent / Income received / Left over  ·  previous amount underneath  ·  change badge ]
+// Green means better for you (spending down, income or left over up), red means worse.
 import React, { useMemo } from "react";
 import { View, Text, StyleSheet } from "react-native";
-import { BlurView } from "expo-blur";
-import { LinearGradient } from "expo-linear-gradient";
 import { useTheme } from "../../../../context/ThemeContext";
+import { typography } from "../../../../theme/typography";
 
 type Summary = {
-  cost: number;
-  income: { manual: number; estimate: number };
-  netConfirmed: number;
-  netProjected: number;
-};
-
-type Comparison = {
-  prev: {
     cost: number;
     income: { manual: number; estimate: number };
     netConfirmed: number;
-    netProjected: number;
-  };
-  delta: {
-    cost: number;
-    manual: number;
-    estimate: number;
-    netConfirmed: number;
-    netProjected: number;
-  };
-  deltaPct: {
-    cost: number | null;
-    manual: number | null;
-    estimate: number | null;
-    netConfirmed: number | null;
-    netProjected: number | null;
-  };
+    netProjected?: number;
+};
+
+type Comparison = {
+    prev: {
+        cost: number;
+        income: { manual: number; estimate: number };
+        netConfirmed: number;
+        netProjected: number;
+    };
+    delta: {
+        cost: number;
+        manual: number;
+        estimate: number;
+        netConfirmed: number;
+        netProjected: number;
+    };
+    deltaPct: {
+        cost: number | null;
+        manual: number | null;
+        estimate: number | null;
+        netConfirmed: number | null;
+        netProjected: number | null;
+    };
 };
 
 type Props = {
-  rangeLabel: string; // e.g. "Last 7 days"
-  summary: Summary;
-  comparison?: Comparison;
+    /** The previous period by name: "May", "last week", "30 Nov – 13 Dec". */
+    previousLabel: string;
+    summary: Summary;
+    comparison?: Comparison | null;
 };
 
 function money(n: number) {
-  const v = Number(n ?? 0);
-  if (!Number.isFinite(v)) return "$0.00";
-  return `$${v.toFixed(2)}`;
+    const v = Number.isFinite(n) ? n : 0;
+    const s = `$${Math.abs(v).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return v < 0 ? `−${s}` : s;
 }
 
-function TrendRow(props: {
-  label: string;
-  value: number;
-  delta: number;
-  pct: number | null;
-  goodWhenDown: boolean;
-  ui: {
-    text: string;
-    sub: string;
-    border: string;
-    tileBg: string;
-    good: string;
-    bad: string;
-    neutral: string;
-  };
-}) {
-  const up = props.delta > 0;
-  const down = props.delta < 0;
-  const changed = up || down;
+export function TrendVsPreviousCard({ previousLabel, summary, comparison }: Props) {
+    const { resolvedTheme } = useTheme();
+    const isDark = resolvedTheme === "dark";
 
-  const good = (props.goodWhenDown && down) || (!props.goodWhenDown && up);
+    const T = useMemo(
+        () => ({
+            card: isDark ? "#1C1C1E" : "#FFFFFF",
+            text: isDark ? "#FFFFFF" : "#000000",
+            muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
+            sep: isDark ? "rgba(84,84,88,0.6)" : "rgba(60,60,67,0.18)",
+            goodBg: isDark ? "rgba(48,209,88,0.18)" : "rgba(52,199,89,0.14)",
+            goodFg: isDark ? "#30D158" : "#1B7A35",
+            badBg: isDark ? "rgba(255,69,58,0.18)" : "rgba(255,59,48,0.12)",
+            badFg: isDark ? "#FF6961" : "#C4161C",
+            sameBg: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)",
+        }),
+        [isDark]
+    );
 
-  const deltaColor = !changed ? props.ui.neutral : good ? props.ui.good : props.ui.bad;
-  const arrow = !changed ? "" : up ? "▲" : "▼";
-
-  return (
-    <View style={[styles.tile, { borderColor: props.ui.border, backgroundColor: props.ui.tileBg }]}>
-      <View style={styles.rowTop}>
-        <Text style={[styles.label, { color: props.ui.sub }]}>{props.label}</Text>
-        <Text style={[styles.value, { color: props.ui.text }]}>{money(props.value)}</Text>
-      </View>
-
-      <View style={styles.rowBottom}>
-        <Text style={[styles.delta, { color: deltaColor }]}>
-          {!changed ? "No change" : `${arrow} ${money(Math.abs(props.delta))}`}
-        </Text>
-
-        <Text style={[styles.pct, { color: props.ui.sub }]}>
-          {props.pct === null ? "—" : `${up ? "+" : ""}${props.pct}%`}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-export function TrendVsPreviousCard({ rangeLabel, summary, comparison }: Props) {
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
-
-  const ui = useMemo(() => {
-    const text = isDark ? "rgba(226,232,240,0.92)" : "rgba(15,23,42,0.92)";
-    const sub = isDark ? "rgba(148,163,184,0.82)" : "rgba(100,116,139,0.92)";
-    const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
-
-    const cardGrad = isDark
-      ? ["rgba(5,5,5,0.58)", "rgba(18,18,18,0.46)", "rgba(5,5,5,0.38)"]
-      : ["rgba(255,255,255,0.78)", "rgba(255,255,255,0.62)", "rgba(255,255,255,0.52)"];
-
-    const innerGrad = isDark
-      ? ["rgba(22,22,22,0.55)", "rgba(12,12,12,0.40)"]
-      : ["rgba(237,237,237,0.90)", "rgba(255,255,255,0.65)"];
-
-    const tileBg = isDark ? "rgba(22,22,22,0.60)" : "rgba(237,237,237,0.92)";
-
-    return {
-      text,
-      sub,
-      border,
-      cardGrad,
-      innerGrad,
-      tileBg,
-      good: isDark ? "#86efac" : "#15803d",
-      bad: isDark ? "#fca5a5" : "#b91c1c",
-      neutral: isDark ? "rgba(148,163,184,0.82)" : "rgba(100,116,139,0.92)",
-    };
-  }, [isDark]);
-
-  const c = comparison;
-
-  return (
-    <View style={[styles.wrap, { borderColor: ui.border }]}>
-      <BlurView intensity={isDark ? 26 : 40} tint={isDark ? "dark" : "light"} style={styles.card}>
-        <LinearGradient colors={ui.cardGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-        <View style={[styles.inner, { borderColor: ui.border }]}>
-          <LinearGradient colors={ui.innerGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-          <View style={styles.headerRow}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={[styles.title, { color: ui.text }]} numberOfLines={1}>
-                Trend vs previous {rangeLabel}
-              </Text>
-              <Text style={[styles.subtitle, { color: ui.sub }]} numberOfLines={1}>
-                Same-length previous period.
-              </Text>
+    if (!comparison) {
+        return (
+            <View style={[styles.card, { backgroundColor: T.card }]}>
+                <Text style={[typography.subheadline, styles.empty, { color: T.muted }]}>
+                    Nothing to compare with yet.
+                </Text>
             </View>
+        );
+    }
 
-            {c?.prev ? (
-              <View style={{ alignItems: "flex-end" }}>
-                <Text style={[styles.small, { color: ui.sub }]}>Prev cost</Text>
-                <Text style={[styles.prevCost, { color: ui.text }]}>{money(c.prev.cost)}</Text>
-              </View>
-            ) : null}
-          </View>
+    const rows = [
+        {
+            key: "spent",
+            label: "Spent",
+            value: summary.cost,
+            prev: comparison.prev.cost,
+            delta: comparison.delta.cost,
+            pct: comparison.deltaPct.cost,
+            goodWhenDown: true,
+        },
+        {
+            key: "income",
+            label: "Income received",
+            value: summary.income.manual,
+            prev: comparison.prev.income.manual,
+            delta: comparison.delta.manual,
+            pct: comparison.deltaPct.manual,
+            goodWhenDown: false,
+        },
+        {
+            key: "left",
+            label: "Left over",
+            value: summary.netConfirmed,
+            prev: comparison.prev.netConfirmed,
+            delta: comparison.delta.netConfirmed,
+            pct: comparison.deltaPct.netConfirmed,
+            goodWhenDown: false,
+        },
+    ];
 
-          {c ? (
-            <View style={{ marginTop: 10, gap: 10 }}>
-              <TrendRow
-                label="Cost"
-                value={summary.cost}
-                delta={c.delta.cost}
-                pct={c.deltaPct.cost}
-                goodWhenDown={true}
-                ui={ui}
-              />
-              <TrendRow
-                label="Actual income"
-                value={summary.income.manual}
-                delta={c.delta.manual}
-                pct={c.deltaPct.manual}
-                goodWhenDown={false}
-                ui={ui}
-              />
-              <TrendRow
-                label="Net (confirmed)"
-                value={summary.netConfirmed}
-                delta={c.delta.netConfirmed}
-                pct={c.deltaPct.netConfirmed}
-                goodWhenDown={false}
-                ui={ui}
-              />
-            </View>
-          ) : (
-            <Text style={[styles.noData, { color: ui.sub }]}>No comparison data yet.</Text>
-          )}
+    return (
+        <View style={[styles.card, { backgroundColor: T.card }]}>
+            <Text style={[typography.footnote, styles.title, { color: T.muted }]}>Compared with {previousLabel}</Text>
+            {rows.map((r) => {
+                const changed = Math.abs(r.delta) >= 0.005;
+                const up = r.delta > 0;
+                const good = changed && (r.goodWhenDown ? !up : up);
+                // A percentage only means something from a positive amount to a non-negative one
+                // (from −$784 to +$2,913 is not "472%"), otherwise show the dollar change
+                const badgeText = !changed
+                    ? "Same"
+                    : r.pct !== null && Number.isFinite(r.pct) && r.prev >= 0.005 && r.value >= 0
+                      ? `${up ? "▲" : "▼"} ${Math.abs(Math.round(r.pct))}%`
+                      : `${up ? "▲" : "▼"} ${money(Math.abs(r.delta))}`;
+                return (
+                    <View key={r.key}>
+                        <View style={[styles.sep, { backgroundColor: T.sep }]} />
+                        <View style={styles.row}>
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text style={[typography.body, { color: T.text }]}>{r.label}</Text>
+                                <Text style={[typography.footnote, { color: T.muted }]} numberOfLines={1}>
+                                    {capitalise(previousLabel)} {money(r.prev)}
+                                </Text>
+                            </View>
+                            <View style={styles.right}>
+                                <Text style={[typography.body, styles.num, { color: T.text }]}>{money(r.value)}</Text>
+                                <View
+                                    style={[
+                                        styles.badge,
+                                        { backgroundColor: !changed ? T.sameBg : good ? T.goodBg : T.badBg },
+                                    ]}
+                                >
+                                    <Text
+                                        style={[
+                                            typography.caption1,
+                                            styles.badgeText,
+                                            { color: !changed ? T.muted : good ? T.goodFg : T.badFg },
+                                        ]}
+                                    >
+                                        {badgeText}
+                                    </Text>
+                                </View>
+                            </View>
+                        </View>
+                    </View>
+                );
+            })}
         </View>
-      </BlurView>
-    </View>
-  );
+    );
 }
+
+const capitalise = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 const styles = StyleSheet.create({
-  wrap: {
-    borderRadius: 18,
-    overflow: "hidden",
-    // borderWidth: StyleSheet.hairlineWidth,
-  },
-  card: {
-    borderRadius: 18,
-    overflow: "hidden",
-  },
-  inner: {
-    borderRadius: 16,
-    // borderWidth: StyleSheet.hairlineWidth,
-    padding: 12,
-    overflow: "hidden",
-  },
-  headerRow: {
-    flexDirection: "row",
-    gap: 12,
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-  },
-  title: {
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  subtitle: {
-    marginTop: 4,
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  small: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  prevCost: {
-    marginTop: 2,
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  noData: {
-    marginTop: 10,
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  tile: {
-    borderRadius: 14,
-    // borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  rowTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 10,
-    alignItems: "center",
-  },
-  rowBottom: {
-    marginTop: 6,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 10,
-    alignItems: "center",
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  value: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  delta: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  pct: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
+    card: { borderRadius: 16, paddingHorizontal: 16, overflow: "hidden" },
+    title: { paddingTop: 14, paddingBottom: 10 },
+    sep: { height: StyleSheet.hairlineWidth },
+    row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
+    right: { alignItems: "flex-end", gap: 3 },
+    num: { fontVariant: ["tabular-nums"] },
+    badge: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 1 },
+    badgeText: { fontWeight: "600", fontVariant: ["tabular-nums"] },
+    empty: { paddingVertical: 16 },
 });

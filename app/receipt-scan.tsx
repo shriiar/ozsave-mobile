@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useTheme } from "../src/context/ThemeContext";
 import { readReceiptText, isOcrSupported } from "../src/lib/ocr";
+import { accentColor } from "@/src/theme/accent";
 
 type Source = "camera" | "library";
 
@@ -85,7 +86,7 @@ export default function ReceiptScanDebugScreen() {
     <View style={[styles.root, { paddingTop: insets.top + 8, backgroundColor: isDark ? "#0a0a0a" : "#fff" }]}>
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Text style={[styles.link, { color: "#FF9500" }]}>Back</Text>
+          <Text style={[styles.link, { color: accentColor(isDark) }]}>Back</Text>
         </Pressable>
         <Text style={[styles.title, { color: fg }]}>Scan receipt (debug)</Text>
         <View style={{ width: 40 }} />
@@ -96,7 +97,7 @@ export default function ReceiptScanDebugScreen() {
       ) : null}
 
       <View style={styles.row}>
-        <Pressable style={[styles.btn, { backgroundColor: "#FF9500" }]} onPress={() => pick("camera")} disabled={busy}>
+        <Pressable style={[styles.btn, { backgroundColor: accentColor(isDark) }]} onPress={() => pick("camera")} disabled={busy}>
           <Text style={styles.btnText}>Take photo</Text>
         </Pressable>
         <Pressable style={[styles.btn, { backgroundColor: card }]} onPress={() => pick("library")} disabled={busy}>
@@ -118,7 +119,7 @@ export default function ReceiptScanDebugScreen() {
                 {lines.length} lines{ms !== null ? ` · ${ms} ms` : ""}
               </Text>
               <Pressable onPress={shareJson} hitSlop={8}>
-                <Text style={[styles.link, { color: "#FF9500" }]}>Share JSON</Text>
+                <Text style={[styles.link, { color: accentColor(isDark) }]}>Share JSON</Text>
               </Pressable>
             </View>
             <View style={[styles.lines, { backgroundColor: card }]}>

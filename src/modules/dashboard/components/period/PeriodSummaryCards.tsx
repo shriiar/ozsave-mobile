@@ -1,63 +1,30 @@
+// One clean summary card for the shown period (same grouped style as Add / Edit cost):
+//   Spent (big)  ·  Income  ·  Expected income
+// Each part opens the list it comes from, filtered to the same dates.
 import React, { useMemo } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { useRouter } from "expo-router";
-import { BlurView } from "expo-blur";
-import { LinearGradient } from "expo-linear-gradient";
-import { GlassView } from "expo-glass-effect";
+import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../../../context/ThemeContext";
-import { useGlassStyle } from "../../../../context/GlassStyleContext";
-import { money0, DASHBOARD_ACCENT } from "./formatters";
+import { typography } from "../../../../theme/typography";
 
 type Props = {
     rangeLabel: string;
     totalCost: number;
     manualIncome: number;
     estimatedIncome: number;
-    // Currently displayed dashboard period (YYYY-MM-DD), so tapping a tile
-    // lands on a pre-filtered list instead of showing every row ever.
+    // Currently displayed dashboard period (YYYY-MM-DD), so tapping lands on a pre-filtered list.
     periodFrom?: string;
     periodTo?: string;
 };
 
-function SummaryTile(props: {
-    title: string;
-    value: number;
-    valueColor: string;
-    ui: { text: string; sub: string; border: string; tileBg: string };
-    glassStyle: "clear" | "regular";
-    isDark: boolean;
-    onPress: () => void;
-}) {
-    return (
-        // Tapping jumps to the screen this number comes from — Cost tile to
-        // the Cost tab, Actual/Estimate tiles to Income pre-filtered by type.
-        <Pressable
-            style={({ pressed }) => [{ flex: 1 }, { opacity: pressed ? 0.85 : 1 }]}
-            onPress={props.onPress}
-            accessibilityRole="button"
-            accessibilityLabel={`${props.title}: ${money0(props.value)}`}
-        >
-            <GlassView
-                glassEffectStyle={props.glassStyle}
-                isInteractive
-                tintColor={props.ui.tileBg}
-                colorScheme={props.isDark ? "dark" : "light"}
-                style={styles.tile}
-            >
-                <Text style={[styles.tileTitle, { color: props.ui.sub }]} numberOfLines={1}>
-                    {props.title}
-                </Text>
-                <Text style={[styles.tileValue, { color: props.valueColor }]} numberOfLines={1}>
-                    {money0(props.value)}
-                </Text>
-            </GlassView>
-        </Pressable>
-    );
+function money(n: number) {
+    const v = Number.isFinite(n) ? n : 0;
+    return `$${v.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function PeriodSummaryCards(props: Props) {
     const { resolvedTheme } = useTheme();
-    const { glassStyle } = useGlassStyle();
     const isDark = resolvedTheme === "dark";
     const router = useRouter();
 
@@ -68,103 +35,76 @@ export function PeriodSummaryCards(props: Props) {
         return p;
     }, [props.periodFrom, props.periodTo]);
 
-    const ui = useMemo(() => {
-        const text = isDark ? "rgba(226,232,240,0.92)" : "rgba(15,23,42,0.92)";
-        const sub = isDark ? "rgba(148,163,184,0.82)" : "rgba(33, 35, 37, 0.92)";
-        const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
-
-        const cardGrad = isDark
-            ? ["rgba(5,5,5,0.58)", "rgba(18,18,18,0.46)", "rgba(5,5,5,0.38)"]
-            : ["rgba(255,255,255,0.78)", "rgba(255,255,255,0.62)", "rgba(255,255,255,0.52)"];
-
-        const innerGrad = isDark
-            ? ["rgba(22,22,22,0.55)", "rgba(12,12,12,0.40)"]
-            : ["rgba(237,237,237,0.90)", "rgba(255,255,255,0.65)"];
-
-        const tileBg = isDark ? "rgba(22,22,22,0.60)" : "rgba(237,237,237,0.95)";
-
-        return { text, sub, border, cardGrad, innerGrad, tileBg };
-    }, [isDark]);
+    const T = useMemo(
+        () => ({
+            card: isDark ? "#1C1C1E" : "#FFFFFF",
+            pressed: isDark ? "#2C2C2E" : "#F2F2F7",
+            separator: isDark ? "rgba(84,84,88,0.55)" : "rgba(60,60,67,0.14)",
+            text: isDark ? "#FFFFFF" : "#000000",
+            muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
+            chevron: isDark ? "rgba(235,235,245,0.3)" : "rgba(60,60,67,0.3)",
+            income: isDark ? "#30D158" : "#248A3D",
+        }),
+        [isDark]
+    );
 
     return (
-        <View style={[styles.wrap, { borderColor: ui.border }]}>
-            <BlurView intensity={isDark ? 26 : 40} tint={isDark ? "dark" : "light"} style={styles.card}>
-                <LinearGradient colors={ui.cardGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-                <View style={[styles.inner, { borderColor: ui.border }]}>
-                    <LinearGradient colors={ui.innerGrad as any} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-
-                    <View style={styles.grid}>
-                        <SummaryTile
-                            title="Cost"
-                            value={props.totalCost}
-                            valueColor={DASHBOARD_ACCENT.cost}
-                            ui={ui}
-                            glassStyle={glassStyle}
-                            isDark={isDark}
-                            onPress={() => router.push({ pathname: "/cost", params: dateParams })}
-                        />
-                        <SummaryTile
-                            title="Actual"
-                            value={props.manualIncome}
-                            valueColor={isDark ? "#34d399" : "#059669"}
-                            ui={ui}
-                            glassStyle={glassStyle}
-                            isDark={isDark}
-                            onPress={() => router.push({ pathname: "/income", params: { source: "manual", ...dateParams } })}
-                        />
-                        <SummaryTile
-                            title="Estimate"
-                            value={props.estimatedIncome}
-                            valueColor={isDark ? "#fbbf24" : "#d97706"}
-                            ui={ui}
-                            glassStyle={glassStyle}
-                            isDark={isDark}
-                            onPress={() => router.push({ pathname: "/income", params: { source: "estimate", ...dateParams } })}
-                        />
-                    </View>
+        <View style={[styles.card, { backgroundColor: T.card }]}>
+            {/* Spent */}
+            <Pressable
+                onPress={() => router.push({ pathname: "/cost", params: dateParams })}
+                style={({ pressed }) => [styles.spent, pressed ? { backgroundColor: T.pressed } : null]}
+                accessibilityRole="button"
+                accessibilityLabel={`Spent ${money(props.totalCost)}. Open costs`}
+            >
+                <View style={{ flex: 1 }}>
+                    <Text style={[typography.subheadline, { color: T.muted }]}>Spent</Text>
+                    <Text style={[styles.spentValue, { color: T.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                        {money(props.totalCost)}
+                    </Text>
                 </View>
-            </BlurView>
+                <Ionicons name="chevron-forward" size={16} color={T.chevron} />
+            </Pressable>
+
+            <View style={[styles.separator, { backgroundColor: T.separator }]} />
+
+            {/* Income · Expected income */}
+            <View style={styles.incomeRow}>
+                <Pressable
+                    onPress={() => router.push({ pathname: "/income", params: { source: "manual", ...dateParams } })}
+                    style={({ pressed }) => [styles.incomeCell, pressed ? { backgroundColor: T.pressed } : null]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Income ${money(props.manualIncome)}. Open income`}
+                >
+                    <Text style={[typography.footnote, { color: T.muted }]}>Income</Text>
+                    <Text style={[styles.incomeValue, { color: T.income }]} numberOfLines={1} adjustsFontSizeToFit>
+                        {money(props.manualIncome)}
+                    </Text>
+                </Pressable>
+                <View style={[styles.vSeparator, { backgroundColor: T.separator }]} />
+                <Pressable
+                    onPress={() => router.push({ pathname: "/income", params: { source: "estimate", ...dateParams } })}
+                    style={({ pressed }) => [styles.incomeCell, pressed ? { backgroundColor: T.pressed } : null]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Expected income ${money(props.estimatedIncome)}. Open expected income`}
+                >
+                    <Text style={[typography.footnote, { color: T.muted }]}>Expected income</Text>
+                    <Text style={[styles.incomeValue, { color: T.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                        {money(props.estimatedIncome)}
+                    </Text>
+                </Pressable>
+            </View>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    wrap: {
-        borderRadius: 18,
-        overflow: "hidden",
-        // borderWidth: StyleSheet.hairlineWidth,
-    },
-    card: {
-        borderRadius: 18,
-        overflow: "hidden",
-    },
-    inner: {
-        borderRadius: 16,
-        // borderWidth: StyleSheet.hairlineWidth,
-        padding: 12,
-        overflow: "hidden",
-    },
-    grid: {
-        flexDirection: "row",
-        gap: 10,
-    },
-    tile: {
-        width: "100%",
-        borderRadius: 14,
-        paddingVertical: 12,
-        paddingHorizontal: 10,
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "hidden",
-    },
-    tileTitle: {
-        fontSize: 13,
-        fontWeight: "700",
-    },
-    tileValue: {
-        marginTop: 6,
-        fontSize: 14,
-        fontWeight: "700",
-    },
+    card: { borderRadius: 16, overflow: "hidden" },
+    spent: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 14 },
+    spentValue: { fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.4, fontVariant: ["tabular-nums"], marginTop: 2 },
+    separator: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
+    incomeRow: { flexDirection: "row" },
+    incomeCell: { flex: 1, paddingHorizontal: 16, paddingVertical: 12 },
+    vSeparator: { width: StyleSheet.hairlineWidth, marginVertical: 10 },
+    incomeValue: { ...typography.bodyEmphasized, fontVariant: ["tabular-nums"], marginTop: 2 },
 });

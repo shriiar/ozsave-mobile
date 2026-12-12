@@ -1,0 +1,462 @@
+// app/(user)/profile.tsx
+//
+// Profile, in the same iOS grouped style as the forms:
+//   you (name, email) · HOUSE (name, every member, admin badge; "Users and invites" for the admin only)
+//   · APPEARANCE (theme, glass style) · Log out
+import React, { useMemo } from "react";
+import {
+  View,
+  Text,
+  Image,
+  Pressable,
+  StyleSheet,
+  ScrollView,
+  ActionSheetIOS,
+  Alert,
+  Platform,
+} from "react-native";
+import { router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useAuth } from "../../../src/context/AuthContext";
+import { useTheme } from "../../../src/context/ThemeContext";
+import { ThemeToggle } from "../../../src/components/ThemeToggle";
+import { GlassStyleToggle } from "../../../src/components/GlassStyleToggle";
+import { typography } from "../../../src/theme/typography";
+import { useScrollToTop } from "../../../src/hooks/useScrollToTop";
+import { useRemountOnThemeRefocus } from "../../../src/hooks/useRemountOnThemeRefocus";
+import {
+  SectionHeader,
+  Separator,
+  useTokens,
+  type Tokens,
+} from "../../../src/modules/cost/AddCostModal";
+
+type Member = { _id: string; name?: string; email?: string };
+
+function initials(name?: string) {
+  const s = (name ?? "").trim();
+  if (!s) return "?";
+  return s
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join("");
+}
+
+function Avatar({
+  name,
+  size,
+  T,
+  strong,
+}: {
+  name?: string;
+  size: number;
+  T: Tokens;
+  strong?: boolean;
+}) {
+  return (
+    <View
+      style={[
+        styles.avatar,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: strong ? T.accentAvatar : T.chip,
+        },
+      ]}
+    >
+      <Text
+        style={{
+          color: strong ? T.accent : T.muted,
+          fontWeight: "700",
+          fontSize: size * 0.36,
+        }}
+      >
+        {initials(name)}
+      </Text>
+    </View>
+  );
+}
+
+/** A tappable settings row: icon square, label, optional value, chevron. */
+function NavRow({
+  icon,
+  tint,
+  label,
+  value,
+  onPress,
+  T,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  tint: string;
+  label: string;
+  value?: string;
+  onPress: () => void;
+  T: Tokens;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.row,
+        { backgroundColor: pressed ? T.chip : "transparent" },
+      ]}
+      accessibilityRole="button"
+    >
+      <View style={[styles.iconSquare, { backgroundColor: tint }]}>
+        <Ionicons name={icon} size={16} color="#FFFFFF" />
+      </View>
+      <Text style={[typography.body, { color: T.text, flex: 1 }]}>{label}</Text>
+      {value ? (
+        <Text style={[typography.body, { color: T.muted }]}>{value}</Text>
+      ) : null}
+      <Ionicons name="chevron-forward" size={16} color={T.placeholder} />
+    </Pressable>
+  );
+}
+
+export default function ProfileScreen() {
+  const { user, logout } = useAuth();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+  const T = useTokens(isDark);
+  const insets = useSafeAreaInsets();
+  const scrollRef = useScrollToTop<ScrollView>("/profile");
+  const remountKey = useRemountOnThemeRefocus();
+
+  const me = (user as any)?._id as string | undefined;
+  const house = (user as any)?.house as
+    | { name?: string; admin?: string | { _id: string }; members?: Member[] }
+    | null
+    | undefined;
+  const adminId = house?.admin
+    ? String(typeof house.admin === "object" ? house.admin._id : house.admin)
+    : undefined;
+  // The house creator is its admin; the server also gives them the admin role (which the admin screens check)
+  const isAdmin = user?.role === "admin" || (!!me && adminId === String(me));
+
+  // You first, then the admin, then everyone else by name
+  const members = useMemo(() => {
+    const list = [...(house?.members ?? [])];
+    const rank = (m: Member) =>
+      String(m._id) === String(me) ? 0 : String(m._id) === adminId ? 1 : 2;
+    return list.sort(
+      (a, b) => rank(a) - rank(b) || (a.name ?? "").localeCompare(b.name ?? ""),
+    );
+  }, [house?.members, me, adminId]);
+
+  async function performLogout() {
+    try {
+      await logout();
+    } finally {
+      router.replace("/(auth)/login" as any);
+    }
+  }
+
+  function handleLogout() {
+    const title = "Log out";
+    const message = "Are you sure you want to log out?";
+    if (Platform.OS === "ios") {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title,
+          message,
+          options: ["Log out", "Cancel"],
+          destructiveButtonIndex: 0,
+          cancelButtonIndex: 1,
+        },
+        (i) => {
+          if (i === 0) performLogout();
+        },
+      );
+    } else {
+      Alert.alert(title, message, [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Log out",
+          style: "destructive",
+          onPress: () => performLogout(),
+        },
+      ]);
+    }
+  }
+
+  if (!user) return null;
+
+  return (
+    // Wrapped in a View: the native tab bar adds its own top inset to a scroll view that is the screen's
+    // first child (and ignores contentInsetAdjustmentBehavior there), doubling the status-bar space
+    <View key={remountKey} style={{ flex: 1, backgroundColor: T.page }}>
+      <ScrollView
+        ref={scrollRef}
+        // We pad for the status bar ourselves; without this iOS adds its own inset after a push/pop
+        contentInsetAdjustmentBehavior="never"
+        style={{ flex: 1, backgroundColor: T.page }}
+        contentContainerStyle={{
+          paddingHorizontal: 16,
+          paddingTop: insets.top + 12,
+          paddingBottom: insets.bottom + 110,
+          gap: 12,
+        }}
+      >
+        <Text
+          style={[
+            typography.largeTitle,
+            { color: T.text, fontWeight: "700", marginBottom: 4 },
+          ]}
+        >
+          Profile
+        </Text>
+
+        {/* You */}
+        <View style={[styles.card, styles.meCard, { backgroundColor: T.card }]}>
+          {user.imageUrl ? (
+            <Image source={{ uri: user.imageUrl }} style={styles.photo} />
+          ) : (
+            <Avatar name={user.name} size={60} T={T} strong />
+          )}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              style={[typography.title3, { color: T.text, fontWeight: "600" }]}
+              numberOfLines={1}
+            >
+              {user.name}
+            </Text>
+            <Text
+              style={[typography.subheadline, { color: T.muted, marginTop: 2 }]}
+              numberOfLines={1}
+            >
+              {user.email}
+            </Text>
+            {isAdmin && house ? (
+              <View
+                style={[styles.rolePill, { backgroundColor: T.accentSoft }]}
+              >
+                <Ionicons name="shield-checkmark" size={11} color={T.accent} />
+                <Text
+                  style={[
+                    typography.caption1,
+                    { color: T.accent, fontWeight: "600" },
+                  ]}
+                >
+                  House admin
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
+
+        {/* House and its members */}
+        <SectionHeader title="HOUSE" T={T} />
+        {house ? (
+          <View style={[styles.card, { backgroundColor: T.card }]}>
+            <View style={styles.houseRow}>
+              <View style={[styles.houseIcon, { backgroundColor: T.accent }]}>
+                <Ionicons name="home" size={18} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={[typography.headline, { color: T.text }]}
+                  numberOfLines={1}
+                >
+                  {house.name || "Your house"}
+                </Text>
+                <Text
+                  style={[
+                    typography.footnote,
+                    { color: T.muted, marginTop: 1 },
+                  ]}
+                >
+                  {members.length === 1
+                    ? "1 member"
+                    : `${members.length} members`}
+                </Text>
+              </View>
+            </View>
+
+            {members.map((m) => {
+              const isMe = String(m._id) === String(me);
+              const isHouseAdmin = String(m._id) === adminId;
+              return (
+                <View key={m._id}>
+                  <Separator T={T} inset={60} />
+                  <View style={styles.memberRow}>
+                    <Avatar name={m.name} size={34} T={T} strong={isMe} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        style={[typography.body, { color: T.text }]}
+                        numberOfLines={1}
+                      >
+                        {m.name || "Housemate"}
+                        {isMe ? (
+                          <Text style={{ color: T.muted }}> (you)</Text>
+                        ) : null}
+                      </Text>
+                      {m.email ? (
+                        <Text
+                          style={[
+                            typography.footnote,
+                            { color: T.muted, marginTop: 1 },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {m.email}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {isHouseAdmin ? (
+                      <View style={[styles.badge, { backgroundColor: T.chip }]}>
+                        <Text
+                          style={[
+                            typography.caption1,
+                            { color: T.muted, fontWeight: "600" },
+                          ]}
+                        >
+                          Admin
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })}
+
+            {/* Only the admin manages who's in the house */}
+            {isAdmin ? (
+              <>
+                <Separator T={T} inset={0} />
+                <NavRow
+                  icon="person-add"
+                  tint="#007AFF"
+                  label="Users and invites"
+                  onPress={() => router.push("/profile/users" as any)}
+                  T={T}
+                />
+              </>
+            ) : null}
+          </View>
+        ) : (
+          <View
+            style={[styles.card, styles.noHouse, { backgroundColor: T.card }]}
+          >
+            <Ionicons name="home-outline" size={26} color={T.muted} />
+            <Text
+              style={[typography.headline, { color: T.text, marginTop: 8 }]}
+            >
+              You're not in a house yet
+            </Text>
+            <Text
+              style={[
+                typography.footnote,
+                { color: T.muted, textAlign: "center", marginTop: 4 },
+              ]}
+            >
+              When a house admin invites you, you can join from your
+              invitations.
+            </Text>
+          </View>
+        )}
+
+        {/* Appearance */}
+        <SectionHeader title="APPEARANCE" T={T} />
+        <View style={[styles.card, { backgroundColor: T.card }]}>
+          <View style={styles.row}>
+            <View style={[styles.iconSquare, { backgroundColor: "#5856D6" }]}>
+              <Ionicons name="moon" size={15} color="#FFFFFF" />
+            </View>
+            <Text style={[typography.body, { color: T.text, flex: 1 }]}>
+              Theme
+            </Text>
+            <ThemeToggle />
+          </View>
+          <Separator T={T} inset={60} />
+          <View style={styles.row}>
+            <View style={[styles.iconSquare, { backgroundColor: "#30B0C7" }]}>
+              <Ionicons name="sparkles" size={15} color="#FFFFFF" />
+            </View>
+            <Text style={[typography.body, { color: T.text, flex: 1 }]}>
+              Glass style
+            </Text>
+            <GlassStyleToggle />
+          </View>
+        </View>
+
+        {/* Log out */}
+        <Pressable
+          onPress={handleLogout}
+          style={({ pressed }) => [
+            styles.card,
+            styles.logout,
+            { backgroundColor: pressed ? T.chip : T.card, marginTop: 12 },
+          ]}
+          accessibilityRole="button"
+        >
+          <Text
+            style={[typography.body, { color: T.danger, fontWeight: "500" }]}
+          >
+            Log out
+          </Text>
+        </Pressable>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { borderRadius: 14, overflow: "hidden" },
+  meCard: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16 },
+  photo: { width: 60, height: 60, borderRadius: 30 },
+  avatar: { alignItems: "center", justifyContent: "center" },
+  rolePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    alignSelf: "flex-start",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    marginTop: 6,
+  },
+  houseRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  houseIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  memberRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    minHeight: 50,
+  },
+  iconSquare: {
+    width: 30,
+    height: 30,
+    borderRadius: 7,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  noHouse: { alignItems: "center", paddingVertical: 22, paddingHorizontal: 24 },
+  logout: { alignItems: "center", justifyContent: "center", minHeight: 50 },
+});

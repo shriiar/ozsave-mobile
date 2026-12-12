@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminApi, AdminSearchUser } from "../api";
 
 export function useAdminUsers() {
@@ -31,17 +31,23 @@ export function useAdminUsers() {
     }
   }, []);
 
+  // Search runs as you type, so only the newest request may update the list (an older, slower answer is dropped)
+  const searchSeq = useRef(0);
+
   const runSearch = useCallback(async (term: string) => {
     const q = term.trim();
+    const seq = ++searchSeq.current;
 
     if (q.length < 2) {
       setSearchResults([]);
+      setSearching(false);
       return [];
     }
 
     try {
       setSearching(true);
       const users = await AdminApi.searchUsers(q);
+      if (seq !== searchSeq.current) return users;
       setSearchResults(users);
       return users;
     } catch (err: any) {
@@ -49,11 +55,12 @@ export function useAdminUsers() {
         err?.response?.data?.message ||
         err?.message ||
         "Failed to search users";
+      if (seq !== searchSeq.current) return [];
       setError(message);
       setSearchResults([]);
       return [];
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
   }, []);
 

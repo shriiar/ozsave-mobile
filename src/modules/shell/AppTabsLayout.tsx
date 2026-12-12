@@ -32,6 +32,8 @@ const TAB_PATHS = {
   profile: "/profile",
 } as const;
 
+const ADMIN_PATH = "/profile/users";
+
 export default function AppTabsLayout() {
   const { user, loading } = useAuth();
   const { resolvedTheme } = useTheme();
@@ -77,8 +79,9 @@ export default function AppTabsLayout() {
       redirect(ROUTES.home);
       return;
     }
-    if (!isAdmin && pathname.startsWith("/admin")) {
-      redirect(ROUTES.home);
+    // Users and invites is for the house admin (also covers handing admin over while on that page)
+    if (!isAdmin && pathname.startsWith(ADMIN_PATH)) {
+      redirect(TAB_PATHS.profile);
       return;
     }
     lastRedirectRef.current = null;

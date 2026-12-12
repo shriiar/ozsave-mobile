@@ -23,11 +23,8 @@ import {
   CategoryPieItem,
   CategorySectionCard,
 } from "./period/CategorySectionCard";
-import {
-  IncomeTypeInsights,
-  IncomeTypePieItem,
-  IncomeTypeSectionCard,
-} from "./period/IncomeTypeSectionCard";
+import type { IncomeTypeInsights, IncomeTypePieItem } from "./period/IncomeTypeSectionCard";
+import { IncomeBreakdownCard } from "./period/IncomeBreakdownCard";
 import { PeriodSummaryCards } from "./period/PeriodSummaryCards";
 import DashboardBalancesCard from "./period/DashboardBalancesCard";
 import { TrendVsPreviousCard } from "./period/TrendVsPreviousCard";
@@ -84,22 +81,66 @@ function shortLabel(ymd: string) {
   return mm && dd ? `${mm}/${dd}` : ymd;
 }
 
-function fmtMonthYear(ymd: string) {
-  if (!ymd || typeof ymd !== "string") return "";
-  const parts = ymd.split("-");
-  if (parts.length < 2) return ymd;
-  const mon = MONTHS[parseInt(parts[1], 10) - 1] ?? parts[1];
-  return `${mon} ${parts[0]}`;
+const MONTHS_LONG = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+
+function ymdParts(ymd: string) {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return { y, m, d };
 }
 
-function fmtDate(ymd: string) {
-  if (!ymd || typeof ymd !== "string") return "";
-  const parts = ymd.split("-");
-  if (parts.length < 3) return ymd;
-  const day = parseInt(parts[2], 10);
-  const mon = MONTHS[parseInt(parts[1], 10) - 1] ?? parts[1];
-  const yr = parts[0].slice(2);
-  return `${day} ${mon} ${yr}`;
+/** "7 – 13 Dec", "28 Dec – 3 Jan", "28 Dec 2025 – 3 Jan 2026"; a month view reads "December 2026". */
+function periodDateLabel(start: string, end: string, range: RangeKey) {
+  const s = ymdParts(start);
+  const e = ymdParts(end);
+  if (range === "30d") return `${MONTHS_LONG[s.m - 1]} ${s.y}`;
+  const thisYear = new Date().getFullYear();
+  if (s.y !== e.y) return `${s.d} ${MONTHS[s.m - 1]} ${s.y} – ${e.d} ${MONTHS[e.m - 1]} ${e.y}`;
+  const year = s.y !== thisYear ? ` ${s.y}` : "";
+  if (s.m !== e.m) return `${s.d} ${MONTHS[s.m - 1]} – ${e.d} ${MONTHS[e.m - 1]}${year}`;
+  return `${s.d} – ${e.d} ${MONTHS[s.m - 1]}${year}`;
+}
+
+/** The period before the shown one, by name, for "Compared with …": "November", "last week", "16 – 29 Nov". */
+function previousPeriodLabel(start: string | undefined, range: RangeKey, relative: string) {
+  if (!start) return "the period before";
+  const s = ymdParts(start);
+  if (range === "30d") {
+    const m = s.m === 1 ? 12 : s.m - 1;
+    const y = s.m === 1 ? s.y - 1 : s.y;
+    return `${MONTHS_LONG[m - 1]}${y !== new Date().getFullYear() ? ` ${y}` : ""}`;
+  }
+  if (range === "7d" && relative === "This week") return "last week";
+  const days = range === "7d" ? 7 : 14;
+  const ymd = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const prevEnd = new Date(s.y, s.m - 1, s.d - 1);
+  const prevStart = new Date(s.y, s.m - 1, s.d - days);
+  return periodDateLabel(ymd(prevStart), ymd(prevEnd), range);
+}
+
+/** Where the shown period sits from today: "This week", "Last week", "3 weeks ago", "Last month"… */
+function periodRelativeLabel(range: RangeKey, anchor: string, periodStart?: string) {
+  const now = new Date();
+  if (range === "30d") {
+    const s = periodStart ? ymdParts(periodStart) : ymdParts(anchor);
+    const n = (now.getFullYear() - s.y) * 12 + (now.getMonth() + 1 - s.m);
+    if (n <= 0) return "This month";
+    if (n === 1) return "Last month";
+    return `${n} months ago`;
+  }
+  const a = ymdParts(anchor);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((today.getTime() - new Date(a.y, a.m - 1, a.d).getTime()) / 86400000);
+  const step = range === "7d" ? 7 : 14;
+  const n = Math.max(0, Math.round(days / step));
+  if (range === "7d") {
+    if (n === 0) return "This week";
+    if (n === 1) return "Last week";
+    return `${n} weeks ago`;
+  }
+  if (n === 0) return "These 2 weeks";
+  if (n === 1) return "The 2 weeks before";
+  return `${n * 2} weeks ago`;
 }
 
 function AnimatedCard({
@@ -217,11 +258,20 @@ export default function DashboardWithHouse({
 
   const rangeMeta = useMemo(() => rangeMetaOf(range), [range]);
 
-  const subtitle = useMemo(() => {
+  const dateLabel = useMemo(() => {
     if (!period?.start || !period?.end) return " ";
-    if (range === "30d") return fmtMonthYear(period.start);
-    return `${fmtDate(period.start)} → ${fmtDate(period.end)}`;
+    return periodDateLabel(period.start, period.end, range);
   }, [period?.start, period?.end, range]);
+
+  const relativeLabel = useMemo(
+    () => periodRelativeLabel(range, anchor, period?.start),
+    [range, anchor, period?.start]
+  );
+
+  const previousLabel = useMemo(
+    () => previousPeriodLabel(period?.start, range, relativeLabel),
+    [period?.start, range, relativeLabel]
+  );
 
   const [pullRefreshing, setPullRefreshing] = useState(false);
 
@@ -336,8 +386,8 @@ export default function DashboardWithHouse({
       <DashboardHeader
         range={range}
         onRangeChange={onRangeChange}
-        title={rangeMeta.label}
-        subtitle={subtitle}
+        dateLabel={dateLabel}
+        relativeLabel={relativeLabel}
         canGoForward={canGoForward}
         onPrev={onPrev}
         onNext={onNext}
@@ -410,6 +460,15 @@ export default function DashboardWithHouse({
         </AnimatedCard>
 
         <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+          Balances
+        </Text>
+
+        {/* Who owes who (always all-time, not tied to the selected range) */}
+        <AnimatedCard delay={105} revision={revision}>
+          <DashboardBalancesCard house={house as any} />
+        </AnimatedCard>
+
+        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
           Breakdown
         </Text>
 
@@ -422,37 +481,29 @@ export default function DashboardWithHouse({
           />
         </AnimatedCard>
 
+        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+          Income
+        </Text>
+
         <AnimatedCard delay={150} revision={revision}>
-          <IncomeTypeSectionCard
-            title="Estimate income"
-            emptyMessage="No estimated income recorded for this period."
-            pie={incomeTypePieEstimate}
-            incomeTypeInsights={incomeTypeInsightsEstimate}
-            source="estimate"
+          <IncomeBreakdownCard
+            received={incomeTypePieManual}
+            expected={incomeTypePieEstimate}
+            receivedInsights={incomeTypeInsightsManual}
+            expectedInsights={incomeTypeInsightsEstimate}
             periodFrom={period?.start}
             periodTo={period?.end}
           />
         </AnimatedCard>
 
         <AnimatedCard delay={180} revision={revision}>
-          <IncomeTypeSectionCard
-            title="Actual income"
-            emptyMessage="No received income recorded for this period."
-            pie={incomeTypePieManual}
-            incomeTypeInsights={incomeTypeInsightsManual}
-            source="manual"
-            periodFrom={period?.start}
-            periodTo={period?.end}
-          />
-        </AnimatedCard>
-
-        <AnimatedCard delay={210} revision={revision}>
           <TrendVsPreviousCard
-            rangeLabel={rangeMeta.label}
+            previousLabel={previousLabel}
             summary={
               period?.summary ?? {
                 cost: 0,
                 income: { manual: 0, estimate: 0 },
+                netConfirmed: 0,
               }
             }
             comparison={period?.comparison ?? null}

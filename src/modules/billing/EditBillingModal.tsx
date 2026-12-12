@@ -25,6 +25,7 @@ import { useGlassStyle } from "../../context/GlassStyleContext";
 import { useAuth } from "../../context/AuthContext";
 import { useBilling, useUpdateBilling } from "./hooks/useBillingApi";
 import { typography } from "../../theme/typography";
+import { accentColor } from "../../theme/accent";
 
 type Member = {
   _id: string;
@@ -625,7 +626,7 @@ export default function EditBillingModal({
                       <GlassView
                         glassEffectStyle={glassStyle}
                         isInteractive
-                        tintColor="#FF9500"
+                        tintColor={accentColor(isDark)}
                         colorScheme={isDark ? "dark" : "light"}
                         style={styles.headerSaveBtn}
                       >

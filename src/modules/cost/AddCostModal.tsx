@@ -1,5 +1,10 @@
 // src/modules/cost/AddCostModal.tsx
-import React, { useMemo, useState } from "react";
+//
+// Add cost / Review receipt form, iOS "grouped" style:
+//   grey page  ->  white cards  ->  plain rows (no boxed inputs)
+// Whoever holds the receipt paid for it, so Date + Paid by are set once at the top.
+// Shared by lives on every item: not everyone shares everything (rice for all, eggs for two).
+import React, { useMemo, useRef, useState } from "react";
 import {
     Modal,
     View,
@@ -10,74 +15,83 @@ import {
     TextInput,
     Platform,
     KeyboardAvoidingView,
+    Keyboard,
     ActivityIndicator,
     ActionSheetIOS,
     Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { GlassView } from "expo-glass-effect";
+import { LinearGradient } from "expo-linear-gradient";
+import Animated, {
+    Easing,
+    FadeIn,
+    FadeInDown,
+    FadeOut,
+    LinearTransition,
+    LayoutAnimationConfig,
+    useAnimatedStyle,
+    useSharedValue,
+    withTiming,
+} from "react-native-reanimated";
 import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
-import { Picker } from "@react-native-picker/picker";
 import { useTheme } from "../../context/ThemeContext";
 import { useGlassStyle } from "../../context/GlassStyleContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAddCost } from "./hooks/useCostApi";
 import { typography } from "../../theme/typography";
+import { accentAlpha, accentColor } from "../../theme/accent";
 import type { ParsedReceipt } from "../receipt/api";
 import { useReceiptScan, ReceiptScanSource } from "../receipt/useReceiptScan";
 
-type Member = { _id: string; name: string; email: string };
+/** `left`: on an old cost but no longer in the house (shown as "Ben (left)"). */
+type Member = { _id: string; name: string; email: string; left?: boolean };
 
-type CostItemForm = {
+type ItemForm = {
+    key: string;
     name: string;
     amount: string;
     category: string;
-    paidBy: string;
-    sharedBy: string[];
-    date: string; // YYYY-MM-DD
     notes: string;
+    expanded: boolean;
+    sharedBy: string[];
 };
 
 type Props = { open: boolean; onClose: () => void };
 
+
 const CATEGORY_OPTIONS = [
-    { key: "groceries", label: "Groceries" },
-    { key: "rent", label: "Rent" },
-    { key: "utilities", label: "Utilities" },
-    { key: "transport", label: "Public Transport" },
-    { key: "private_transport", label: "Private Transport" },
-    { key: "eating_out", label: "Eating out" },
-    { key: "shopping", label: "Shopping" },
-    { key: "health", label: "Health" },
-    { key: "entertainment", label: "Entertainment" },
-    { key: "education", label: "Education" },
-    { key: "subscriptions", label: "Subscriptions" },
-    { key: "personal_care", label: "Personal Care" },
-    { key: "insurance", label: "Insurance" },
-    { key: "travel", label: "Travel/Holidays" },
-    { key: "other", label: "Other" },
-];
+    { key: "groceries", label: "Groceries", icon: "cart-outline" },
+    { key: "rent", label: "Rent", icon: "home-outline" },
+    { key: "utilities", label: "Utilities", icon: "flash-outline" },
+    { key: "transport", label: "Public Transport", icon: "bus-outline" },
+    { key: "private_transport", label: "Private Transport", icon: "car-outline" },
+    { key: "eating_out", label: "Eating out", icon: "restaurant-outline" },
+    { key: "shopping", label: "Shopping", icon: "bag-outline" },
+    { key: "health", label: "Health", icon: "medkit-outline" },
+    { key: "entertainment", label: "Entertainment", icon: "film-outline" },
+    { key: "education", label: "Education", icon: "school-outline" },
+    { key: "subscriptions", label: "Subscriptions", icon: "repeat-outline" },
+    { key: "personal_care", label: "Personal Care", icon: "sparkles-outline" },
+    { key: "insurance", label: "Insurance", icon: "shield-checkmark-outline" },
+    { key: "travel", label: "Travel/Holidays", icon: "airplane-outline" },
+    { key: "other", label: "Other", icon: "ellipsis-horizontal-circle-outline" },
+] as const;
 
-function ymdToday() {
-    const d = new Date();
+/* ---------------- helpers ----------------
+ * The helpers, building blocks and styles marked `export` are shared with EditCostModal,
+ * so editing a cost looks and behaves exactly like adding one.
+ */
+
+export function ymdFromDate(d: Date) {
     const yyyy = d.getFullYear();
     const mm = String(d.getMonth() + 1).padStart(2, "0");
     const dd = String(d.getDate()).padStart(2, "0");
     return `${yyyy}-${mm}-${dd}`;
 }
 
-function initials(name?: string) {
-    const s = (name ?? "").trim();
-    if (!s) return "?";
-    const parts = s.split(/\s+/).slice(0, 2);
-    return parts.map((p) => p[0]?.toUpperCase()).join("");
-}
-
-function ymdFromDate(d: Date) {
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    return `${yyyy}-${mm}-${dd}`;
+export function ymdToday() {
+    return ymdFromDate(new Date());
 }
 
 function dateFromYmd(ymd: string) {
@@ -86,67 +100,311 @@ function dateFromYmd(ymd: string) {
     return new Date(y, m - 1, d);
 }
 
-/**
- * Compact dropdown, consistent on iOS/Android.
- */
-function CategorySelect({
-    value,
-    onChange,
-    disabled,
-    isDark,
-    borderColor,
-    bgColor,
-    textColor,
-}: {
-    value: string;
-    onChange: (v: string) => void;
-    disabled: boolean;
-    isDark: boolean;
-    borderColor: string;
-    bgColor: string;
-    textColor: string;
-    mutedColor: string;
-}) {
+function prettyDate(ymd: string) {
+    return dateFromYmd(ymd).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+function initials(name?: string) {
+    const s = (name ?? "").trim();
+    if (!s) return "?";
+    return s.split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("");
+}
+
+function firstName(name?: string) {
+    return (name ?? "").trim().split(/\s+/)[0] || "Member";
+}
+
+let keySeq = 0;
+const nextKey = () => `item-${Date.now()}-${keySeq++}`;
+
+function money(n: number) {
+    return `$${n.toFixed(2)}`;
+}
+
+/* ---------------- theme ---------------- */
+
+export function useTokens(isDark: boolean) {
+    return useMemo(
+        () => ({
+            page: isDark ? "#000000" : "#F2F2F7",
+            card: isDark ? "#1C1C1E" : "#FFFFFF",
+            separator: isDark ? "rgba(84,84,88,0.55)" : "rgba(60,60,67,0.14)",
+            text: isDark ? "rgba(255,255,255,0.92)" : "#0F172A",
+            muted: isDark ? "rgba(235,235,245,0.55)" : "#6B7280",
+            placeholder: isDark ? "rgba(235,235,245,0.30)" : "rgba(60,60,67,0.30)",
+            chip: isDark ? "rgba(255,255,255,0.08)" : "#F2F2F7",
+            accent: accentColor(isDark),
+            accentSoft: isDark ? accentAlpha(true, 0.2) : accentAlpha(false, 0.14),
+            accentAvatar: isDark ? accentAlpha(true, 0.3) : accentAlpha(false, 0.22),
+            danger: isDark ? "#FF6961" : "#D70015",
+            dangerSoft: isDark ? "rgba(255,105,97,0.45)" : "rgba(215,0,21,0.35)",
+            warnBg: isDark ? "rgba(255,159,10,0.14)" : "rgba(255,149,0,0.10)",
+            warnText: isDark ? "#FFD60A" : "#B45309",
+        }),
+        [isDark]
+    );
+}
+export type Tokens = ReturnType<typeof useTokens>;
+
+/* ---------------- small building blocks ---------------- */
+
+export function SectionHeader({ title, right, T }: { title: string; right?: React.ReactNode; T: Tokens }) {
     return (
-        <View style={[styles.pickerWrap, { borderColor, backgroundColor: bgColor }]}>
-            <Picker
-                enabled={!disabled}
-                selectedValue={value || CATEGORY_OPTIONS[0]?.key}
-                onValueChange={(v) => onChange(String(v))}
-                dropdownIconColor={isDark ? "rgba(255,255,255,0.8)" : "rgba(15,23,42,0.7)"}
-                style={{ color: textColor }}
-                itemStyle={{ color: textColor, fontSize: 16 }}
-            >
-                {CATEGORY_OPTIONS.map((c) => (
-                    <Picker.Item key={c.key} label={c.label} value={c.key} />
-                ))}
-            </Picker>
+        <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: T.muted }]}>{title}</Text>
+            {right}
         </View>
     );
 }
 
-function DateField({
+export function Separator({ T, inset = 16 }: { T: Tokens; inset?: number }) {
+    return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: T.separator, marginLeft: inset }} />;
+}
+
+/** Initials + first name; orange when selected. */
+export function MemberChip({
+    member,
+    selected,
+    onPress,
+    disabled,
+    T,
+}: {
+    member: Member;
+    selected: boolean;
+    onPress: () => void;
+    disabled: boolean;
+    T: Tokens;
+}) {
+    return (
+        <Pressable
+            disabled={disabled}
+            onPress={onPress}
+            style={({ pressed }) => [
+                styles.memberChip,
+                // Soft orange like the category pill: tinted background, no outline
+                { backgroundColor: selected ? T.accentSoft : T.chip, opacity: pressed ? 0.75 : 1 },
+            ]}
+        >
+            <View style={[styles.memberAvatar, { backgroundColor: selected ? T.accentAvatar : T.separator }]}>
+                <Text style={{ color: selected ? T.accent : T.text, fontSize: 10, fontWeight: "700" }}>
+                    {initials(member.name)}
+                </Text>
+            </View>
+            <Text style={[typography.footnoteEmphasized, { color: selected ? T.accent : T.text }]}>
+                {firstName(member.name)}
+                {member.left ? <Text style={{ fontWeight: "400" }}> (left)</Text> : null}
+            </Text>
+        </Pressable>
+    );
+}
+
+/** Red message shown right under the field it belongs to. */
+export function FieldError({ message, T, style }: { message?: string; T: Tokens; style?: any }) {
+    if (!message) return null;
+    return (
+        <View style={[styles.fieldError, style]}>
+            <Ionicons name="alert-circle" size={13} color={T.danger} />
+            <Text style={[typography.caption1, { color: T.danger, flex: 1 }]}>{message}</Text>
+        </View>
+    );
+}
+
+type ItemErrors = { name?: string; amount?: string; category?: string; sharedBy?: string };
+type FormErrors = { paidBy?: string; items: Record<string, ItemErrors>; count: number };
+
+/** Gap between each part of the form appearing after a scan. Slow on purpose for now, to judge the effect. */
+const REVEAL_STEP_MS = 450;
+/** How each part eases in when it appears (receipt card, each scanned item, a new item). */
+const EASE = Easing.inOut(Easing.ease);
+const ENTER_MS = 380;
+
+/** Items that appear one at a time after a scan; any beyond this appear together (they're below the screen). */
+const ITEMS_ONE_BY_ONE = 10;
+
+/**
+ * Slides its content open/closed (height + fade) with an ease-in-out curve, so things below glide instead of jumping.
+ * The content stays mounted and is measured off-screen, so it opens to exactly its own height.
+ */
+export function Expandable({ open, children }: { open: boolean; children: React.ReactNode }) {
+    const height = useSharedValue(0);
+    const progress = useSharedValue(open ? 1 : 0);
+
+    React.useEffect(() => {
+        progress.value = withTiming(open ? 1 : 0, { duration: 280, easing: Easing.inOut(Easing.ease) });
+    }, [open, progress]);
+
+    const style = useAnimatedStyle(() => ({
+        height: height.value * progress.value,
+        opacity: progress.value,
+    }));
+
+    return (
+        <Animated.View style={[styles.expandable, style]} pointerEvents={open ? "auto" : "none"}>
+            <View style={styles.expandableInner} onLayout={(e) => (height.value = e.nativeEvent.layout.height)}>
+                {children}
+            </View>
+        </Animated.View>
+    );
+}
+
+/**
+ * One line of people chips that you swipe sideways (Paid by, Shared by).
+ * When names are hidden off an edge, that edge fades out, and the right edge shows a small arrow.
+ */
+export function ChipSlider({ children, T, style }: { children: React.ReactNode; T: Tokens; style?: object }) {
+    const [viewW, setViewW] = useState(0);
+    const [contentW, setContentW] = useState(0);
+    const [x, setX] = useState(0);
+    const overflow = contentW - viewW > 1;
+    const moreLeft = overflow && x > 4;
+    const moreRight = overflow && x < contentW - viewW - 4;
+    const clear = T.card + "00"; // same colour as the card, fully see-through
+
+    return (
+        <View style={[styles.chipSlider, style]}>
+            <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                scrollEventThrottle={32}
+                onLayout={(e) => setViewW(e.nativeEvent.layout.width)}
+                onContentSizeChange={(w) => setContentW(w)}
+                onScroll={(e) => setX(e.nativeEvent.contentOffset.x)}
+                contentContainerStyle={styles.chipSliderContent}
+            >
+                {children}
+            </ScrollView>
+            {moreLeft ? (
+                <LinearGradient
+                    pointerEvents="none"
+                    colors={[T.card, clear]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={[styles.sliderFade, { left: 0 }]}
+                />
+            ) : null}
+            {moreRight ? (
+                <LinearGradient
+                    pointerEvents="none"
+                    colors={[clear, T.card, T.card]}
+                    locations={[0, 0.55, 1]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={[styles.sliderFade, styles.sliderFadeRight]}
+                >
+                    <Ionicons name="chevron-forward" size={16} color={T.muted} />
+                </LinearGradient>
+            ) : null}
+        </View>
+    );
+}
+
+export function PaidByRow({
+    members,
+    paidBy,
+    onPaidBy,
+    error,
+    disabled,
+    T,
+}: {
+    members: Member[];
+    paidBy: string;
+    onPaidBy: (id: string) => void;
+    error?: string;
+    disabled: boolean;
+    T: Tokens;
+}) {
+    return (
+        <View style={styles.rowBlock}>
+            <Text style={[styles.rowLabel, { color: T.text }]}>Paid by</Text>
+            <ChipSlider T={T} style={{ marginTop: 10 }}>
+                {members.map((m) => (
+                    <MemberChip
+                        key={`paid-${m._id}`}
+                        member={m}
+                        selected={paidBy === m._id}
+                        onPress={() => onPaidBy(m._id)}
+                        disabled={disabled}
+                        T={T}
+                    />
+                ))}
+            </ChipSlider>
+            <FieldError message={error} T={T} style={{ paddingHorizontal: 0, paddingBottom: 0 }} />
+        </View>
+    );
+}
+
+/** Per-item "Shared by": tap people in/out; "Everyone" is a shortcut. */
+export function SharedByRow({
+    members,
+    sharedBy,
+    onToggle,
+    onEveryone,
+    error,
+    disabled,
+    T,
+}: {
+    members: Member[];
+    sharedBy: string[];
+    onToggle: (id: string) => void;
+    onEveryone: () => void;
+    error?: string;
+    disabled: boolean;
+    T: Tokens;
+}) {
+    const everyone = members.length > 0 && members.every((m) => sharedBy.includes(m._id));
+    return (
+        <View style={styles.sharedRow}>
+            <View style={styles.rowBetween}>
+                <Text style={[typography.footnote, { color: sharedBy.length ? T.muted : T.danger }]}>
+                    {sharedBy.length === 0
+                        ? "Shared by nobody yet"
+                        : everyone
+                          ? "Shared by everyone"
+                          : `Shared by ${sharedBy.length} of ${members.length}`}
+                </Text>
+                {!everyone ? (
+                    <Pressable disabled={disabled} onPress={onEveryone} hitSlop={8}>
+                        <Text style={[typography.footnoteEmphasized, { color: T.accent }]}>Everyone</Text>
+                    </Pressable>
+                ) : null}
+            </View>
+            {/* One line you swipe sideways, so a big house doesn't stack chips over 2-3 lines per item */}
+            <ChipSlider T={T} style={{ marginTop: 8 }}>
+                {members.map((m) => (
+                    <MemberChip
+                        key={`shared-${m._id}`}
+                        member={m}
+                        selected={sharedBy.includes(m._id)}
+                        onPress={() => onToggle(m._id)}
+                        disabled={disabled}
+                        T={T}
+                    />
+                ))}
+            </ChipSlider>
+            <FieldError message={error} T={T} style={{ paddingHorizontal: 0, paddingBottom: 0 }} />
+        </View>
+    );
+}
+
+/** Date row: label left, value right; iOS shows a calendar sheet, Android the system dialog. */
+export function DateRow({
     valueYmd,
     onChangeYmd,
     disabled,
     isDark,
-    borderColor,
-    bgColor,
-    textColor,
-    mutedColor,
+    T,
+    label = "Date",
 }: {
+    label?: string;
     valueYmd: string;
     onChangeYmd: (v: string) => void;
     disabled: boolean;
     isDark: boolean;
-    borderColor: string;
-    bgColor: string;
-    textColor: string;
-    mutedColor: string;
+    T: Tokens;
 }) {
-    const [show, setShow] = React.useState(false);
-    const { glassStyle } = useGlassStyle();
-    const valueDate = React.useMemo(() => dateFromYmd(valueYmd), [valueYmd]);
+    const [show, setShow] = useState(false);
+    const valueDate = useMemo(() => dateFromYmd(valueYmd), [valueYmd]);
 
     function onChange(_: DateTimePickerEvent, selected?: Date) {
         if (!selected) {
@@ -162,75 +420,36 @@ function DateField({
             <Pressable
                 disabled={disabled}
                 onPress={() => setShow(true)}
-                style={({ pressed }) => [
-                    styles.selectField,
-                    {
-                        opacity: pressed ? 0.9 : 1,
-                        borderColor,
-                        backgroundColor: bgColor,
-                    },
-                ]}
+                style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}
             >
-                <Text style={[typography.footnote, { color: textColor }]}>
-                    {valueYmd || "Select date"}
-                </Text>
-                <Ionicons name="calendar-outline" size={16} color={mutedColor} />
+                <Text style={[styles.rowLabel, { color: T.text }]}>{label}</Text>
+                <View style={styles.rowValue}>
+                    <Text style={[typography.body, { color: T.muted }]}>{prettyDate(valueYmd)}</Text>
+                    <Ionicons name="chevron-forward" size={16} color={T.placeholder} />
+                </View>
             </Pressable>
 
             {show ? (
                 Platform.OS === "ios" ? (
                     <Modal transparent animationType="fade" onRequestClose={() => setShow(false)}>
-                        <View style={StyleSheet.absoluteFill}>
-                            <Pressable style={StyleSheet.absoluteFill} onPress={() => setShow(false)}>
-                                <View
-                                    style={{
-                                        flex: 1,
-                                        backgroundColor: isDark ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.18)",
-                                    }}
+                        <Pressable style={styles.sheetBackdrop} onPress={() => setShow(false)}>
+                            <Pressable style={[styles.sheet, { backgroundColor: T.card }]} onPress={() => {}}>
+                                <DateTimePicker
+                                    value={valueDate}
+                                    mode="date"
+                                    display="inline"
+                                    accentColor={T.accent}
+                                    onChange={onChange}
+                                    themeVariant={isDark ? "dark" : "light"}
                                 />
-                            </Pressable>
-
-                            <View style={[styles.modalOverlay, { backgroundColor: "transparent" }]}>
-                                <GlassView
-                                    glassEffectStyle={glassStyle}
-                                    colorScheme={isDark ? "dark" : "light"}
-                                    style={[styles.dateSheet, { borderColor }]}
+                                <Pressable
+                                    onPress={() => setShow(false)}
+                                    style={({ pressed }) => [styles.sheetDone, { backgroundColor: T.accent, opacity: pressed ? 0.85 : 1 }]}
                                 >
-                                    <View style={[styles.selectHeader, { borderBottomColor: borderColor }]}>
-                                        <Text style={[typography.subheadlineEmphasized, { color: textColor }]}>Select date</Text>
-                                        <Text style={[typography.caption1, { color: mutedColor, marginTop: 2 }]}>
-                                            Pick a day
-                                        </Text>
-                                    </View>
-
-                                    <View style={{ padding: 12 }}>
-                                        <DateTimePicker
-                                            value={valueDate}
-                                            mode="date"
-                                            display="spinner"
-                                            onChange={onChange}
-                                            themeVariant={isDark ? "dark" : "light"}
-                                        />
-                                    </View>
-
-                                    <View style={[styles.selectFooter, { borderTopColor: borderColor }]}>
-                                        <Pressable
-                                            onPress={() => setShow(false)}
-                                            style={({ pressed }) => [{ opacity: pressed ? 0.88 : 1 }]}
-                                        >
-                                            <GlassView
-                                                glassEffectStyle={glassStyle}
-                                                isInteractive
-                                                colorScheme={isDark ? "dark" : "light"}
-                                                style={styles.doneBtn}
-                                            >
-                                                <Text style={[styles.doneBtnText, { color: isDark ? "rgba(255,255,255,0.88)" : "#1a1a1a" }]}>Done</Text>
-                                            </GlassView>
-                                        </Pressable>
-                                    </View>
-                                </GlassView>
-                            </View>
-                        </View>
+                                    <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Done</Text>
+                                </Pressable>
+                            </Pressable>
+                        </Pressable>
                     </Modal>
                 ) : (
                     <DateTimePicker value={valueDate} mode="date" display="default" onChange={onChange} />
@@ -240,55 +459,258 @@ function DateField({
     );
 }
 
+/** Category as a compact pill that opens a list (no wheel that hijacks scrolling). */
+export function CategoryPill({
+    value,
+    onChange,
+    disabled,
+    T,
+}: {
+    value: string;
+    onChange: (v: string) => void;
+    disabled: boolean;
+    T: Tokens;
+}) {
+    const [open, setOpen] = useState(false);
+    const current = CATEGORY_OPTIONS.find((c) => c.key === value);
+
+    return (
+        <>
+            <Pressable
+                disabled={disabled}
+                onPress={() => setOpen(true)}
+                style={({ pressed }) => [
+                    styles.categoryPill,
+                    { backgroundColor: current ? T.chip : T.accentSoft, opacity: pressed ? 0.7 : 1 },
+                ]}
+            >
+                <Ionicons name={(current?.icon ?? "pricetag-outline") as any} size={14} color={current ? T.text : T.accent} />
+                <Text style={[typography.footnoteEmphasized, { color: current ? T.text : T.accent }]}>
+                    {current?.label ?? "Category"}
+                </Text>
+                <Ionicons name="chevron-down" size={12} color={current ? T.muted : T.accent} />
+            </Pressable>
+
+            <Modal transparent visible={open} animationType="fade" onRequestClose={() => setOpen(false)}>
+                <Pressable style={styles.sheetBackdrop} onPress={() => setOpen(false)}>
+                    <Pressable style={[styles.sheet, { backgroundColor: T.card, paddingVertical: 6 }]} onPress={() => {}}>
+                        <Text style={[typography.footnoteEmphasized, { color: T.muted, paddingHorizontal: 16, paddingVertical: 10 }]}>
+                            CATEGORY
+                        </Text>
+                        <ScrollView style={{ maxHeight: 440 }}>
+                            {CATEGORY_OPTIONS.map((c, i) => {
+                                const active = c.key === value;
+                                return (
+                                    <View key={c.key}>
+                                        {i > 0 ? <Separator T={T} inset={48} /> : null}
+                                        <Pressable
+                                            onPress={() => {
+                                                onChange(c.key);
+                                                setOpen(false);
+                                            }}
+                                            style={({ pressed }) => [styles.listRow, { opacity: pressed ? 0.6 : 1 }]}
+                                        >
+                                            <Ionicons name={c.icon as any} size={18} color={active ? T.accent : T.muted} />
+                                            <Text style={[typography.body, { color: T.text, flex: 1 }]}>{c.label}</Text>
+                                            {active ? <Ionicons name="checkmark" size={18} color={T.accent} /> : null}
+                                        </Pressable>
+                                    </View>
+                                );
+                            })}
+                        </ScrollView>
+                    </Pressable>
+                </Pressable>
+            </Modal>
+        </>
+    );
+}
+
+/* ---------------- main ---------------- */
+
 export default function AddCostModal({ open, onClose }: Props) {
     const { resolvedTheme } = useTheme();
     const { glassStyle } = useGlassStyle();
     const isDark = resolvedTheme === "dark";
+    const T = useTokens(isDark);
     const { user } = useAuth();
 
-    const members: Member[] = useMemo(() => {
-        return ((user as any)?.house?.members ?? []) as Member[];
-    }, [user]);
-
+    const members: Member[] = useMemo(() => ((user as any)?.house?.members ?? []) as Member[], [user]);
     const currentUserId = (user as any)?._id as string | undefined;
+    /** New items are shared by just you; tap housemates in per item (or use "Everyone"). */
+    const defaultSharedBy = (): string[] => (currentUserId ? [currentUserId] : members.map((m) => m._id));
 
-    const makeEmptyItem = (): CostItemForm => ({
+    const makeItem = (patch: Partial<ItemForm> = {}): ItemForm => ({
+        key: nextKey(),
         name: "",
         amount: "",
         category: "",
-        paidBy: currentUserId ?? "",
-        sharedBy: currentUserId ? [currentUserId] : [],
-        date: ymdToday(),
         notes: "",
+        expanded: false,
+        sharedBy: defaultSharedBy(),
+        ...patch,
     });
 
-    const [categorized, setCategorized] = useState(false);
-    const [items, setItems] = useState<CostItemForm[]>([makeEmptyItem()]);
-    const [error, setError] = useState<string | null>(null);
+    // Whole-receipt details: one date, one payer
+    const [date, setDate] = useState(ymdToday());
+    const [paidBy, setPaidBy] = useState(currentUserId ?? "");
+
+    const [items, setItems] = useState<ItemForm[]>([makeItem()]);
+    const [receipt, setReceipt] = useState<ParsedReceipt | null>(null);
+    const [error, setError] = useState<{ title: string; message: string } | null>(null);
+    /** Field errors stay hidden until the first Save press, then update live as fields are fixed. */
+    const [showErrors, setShowErrors] = useState(false);
+    const scrollRef = useRef<ScrollView>(null);
+    const fieldY = useRef<Record<string, number>>({}); // y of each card inside the scroll content
 
     const add = useAddCost();
     const saving = add.isPending;
-
-    // ---- Receipt scanning ----
     const receiptScan = useReceiptScan();
     const scanning = receiptScan.busy;
-    const [receipt, setReceipt] = useState<ParsedReceipt | null>(null);
+    /** Scanned cards are added one at a time, like the cost list loading. Save waits until they're all in. */
+    const revealTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+    /**
+     * After a scan the items come in one step at a time; null = everything shown.
+     * Step 0: receipt card (date and paid by just update); step 1, 2, ...: one more item each.
+     */
+    const [revealStep, setRevealStep] = useState<number | null>(null);
+    const revealing = revealStep !== null;
+    const showsStep = (step: number) => revealStep === null || revealStep >= step;
+    const busy = saving || scanning || revealing;
+
+    React.useEffect(() => {
+        if (!open) return;
+        setDate(ymdToday());
+        setPaidBy(currentUserId ?? "");
+        setItems([makeItem()]);
+        stopReveal();
+        setReceipt(null);
+        setError(null);
+        setShowErrors(false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open]);
+
+    const total = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+
+    /** Anything typed, picked or scanned? Then closing needs a confirm (a rescan costs AI tokens). */
+    const defaultIds = defaultSharedBy();
+    const dirty =
+        !!receipt ||
+        items.length > 1 ||
+        date !== ymdToday() ||
+        paidBy !== (currentUserId ?? "") ||
+        items.some(
+            (it) =>
+                !!it.name.trim() ||
+                !!it.amount ||
+                !!it.category ||
+                !!it.notes.trim() ||
+                it.sharedBy.length !== defaultIds.length ||
+                !defaultIds.every((id) => it.sharedBy.includes(id))
+        );
+
+    /** X button, swipe down (when dirty) and Android back all come through here. */
+    function requestClose() {
+        if (busy) return;
+        if (!dirty) {
+            onClose();
+            return;
+        }
+        Alert.alert(
+            "Close without saving?",
+            receipt
+                ? "The scanned items will be lost and you’ll need to scan the receipt again."
+                : "What you’ve entered will be lost.",
+            [
+                { text: "Cancel", style: "cancel" },
+                { text: "Close", style: "destructive", onPress: onClose },
+            ]
+        );
+    }
+
+    /* ---- items ---- */
+    function updateItem(key: string, patch: Partial<ItemForm>) {
+        setItems((prev) => prev.map((it) => (it.key === key ? { ...it, ...patch } : it)));
+    }
+    function addItem() {
+        setItems((prev) => [...prev, makeItem()]);
+    }
+    function removeItem(key: string) {
+        setItems((prev) => (prev.length <= 1 ? prev : prev.filter((it) => it.key !== key)));
+    }
+    /**
+     * Deleting: the card fades out and everything below glides up. The glide is only switched on for the
+     * moment of a delete, so it never fights the notes field's own open/close animation.
+     */
+    const [glide, setGlide] = useState(false);
+    const glideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    React.useEffect(() => () => {
+        if (glideTimer.current) clearTimeout(glideTimer.current);
+    }, []);
+    function deleteItemSmoothly(key: string) {
+        setGlide(true);
+        // Remove on the next frame, once the glide is switched on for the cards that stay.
+        requestAnimationFrame(() => removeItem(key));
+        if (glideTimer.current) clearTimeout(glideTimer.current);
+        glideTimer.current = setTimeout(() => setGlide(false), ENTER_MS + 300);
+    }
+    const glideLayout = glide ? LinearTransition.duration(ENTER_MS).easing(EASE) : undefined;
+
+    /** Trash button: ask first, naming the item, so a stray tap in a long receipt doesn't lose one. */
+    function confirmRemoveItem(it: ItemForm, index: number) {
+        const name = it.name.trim();
+        const isEmpty = !name && !it.amount && !it.category && !it.notes.trim();
+        if (isEmpty) {
+            deleteItemSmoothly(it.key); // nothing typed in it, nothing to lose
+            return;
+        }
+        const label = name ? `item ${index + 1} (${name})` : `item ${index + 1}`;
+        Alert.alert(`Delete ${label}?`, "You can’t undo this.", [
+            { text: "Cancel", style: "cancel" },
+            { text: "Delete", style: "destructive", onPress: () => deleteItemSmoothly(it.key) },
+        ]);
+    }
+    function toggleItemShared(key: string, memberId: string) {
+        setItems((prev) =>
+            prev.map((it) => {
+                if (it.key !== key) return it;
+                const has = it.sharedBy.includes(memberId);
+                return { ...it, sharedBy: has ? it.sharedBy.filter((id) => id !== memberId) : [...it.sharedBy, memberId] };
+            })
+        );
+    }
+    /** Set "Shared by" on every item at once (e.g. a big shop that's all for the house). */
+    function shareAllItemsWith(ids: string[]) {
+        setItems((prev) => prev.map((it) => ({ ...it, sharedBy: ids })));
+    }
+
+    /* ---- receipt scanning ---- */
+    function stopReveal() {
+        if (revealTimer.current) clearInterval(revealTimer.current);
+        revealTimer.current = null;
+        setRevealStep(null);
+    }
+    React.useEffect(() => stopReveal, []); // clear the timer if the form unmounts
 
     function fillFromReceipt(parsed: ParsedReceipt) {
-        const date = parsed.date || ymdToday();
+        stopReveal();
         const notes = parsed.store ? `${parsed.store} receipt` : "";
-        setReceipt(parsed);
-        setCategorized(parsed.items.length > 1);
-        setItems(
-            parsed.items.map((it) => ({
-                ...makeEmptyItem(),
-                name: it.name,
-                amount: it.amount.toFixed(2),
-                category: it.category,
-                date,
-                notes,
-            }))
+        const all = parsed.items.map((it) =>
+            makeItem({ name: it.name, amount: it.amount.toFixed(2), category: it.category, notes })
         );
+        setReceipt(parsed);
+        if (parsed.date) setDate(parsed.date);
+        setItems(all);
+
+        // Receipt card now, then one item every REVEAL_STEP_MS. The first ITEMS_ONE_BY_ONE items get a step
+        // each; the rest (off-screen anyway) come in with the last one.
+        const lastStep = Math.min(all.length, ITEMS_ONE_BY_ONE);
+        let step = 0;
+        setRevealStep(step);
+        revealTimer.current = setInterval(() => {
+            step++;
+            if (step > lastStep) stopReveal();
+            else setRevealStep(step);
+        }, REVEAL_STEP_MS);
     }
 
     async function runReceiptScan(source: ReceiptScanSource) {
@@ -297,12 +719,19 @@ export default function AddCostModal({ open, onClose }: Props) {
             const parsed = await receiptScan.scan(source);
             if (!parsed) return; // cancelled
             if (!parsed.items.length) {
-                setError(parsed.warnings[0] || "No items found on that receipt. Try a clearer photo.");
+                setError({
+                    title: "Couldn’t scan receipt",
+                    message: parsed.warnings[0] || "No items found on that receipt. Try a clearer photo.",
+                });
                 return;
             }
+            scrollRef.current?.scrollTo({ y: 0, animated: false });
             fillFromReceipt(parsed);
         } catch (e: any) {
-            setError(e?.response?.data?.message || e?.message || "Couldn't scan the receipt. Please try again.");
+            setError({
+                title: "Couldn’t scan receipt",
+                message: e?.response?.data?.message || e?.message || "Please try again or add the cost manually.",
+            });
         }
     }
 
@@ -324,619 +753,353 @@ export default function AddCostModal({ open, onClose }: Props) {
         ]);
     }
 
-    React.useEffect(() => {
-        if (!open) return;
-        setError(null);
-        setReceipt(null);
-        setCategorized(false);
-        setItems([makeEmptyItem()]);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open]);
-
-    // ✅ Copy the CreateHouse "glass" system
-    const T = useMemo(() => {
-        const modalBgGrad = isDark
-            ? ["rgba(2,6,23,0.58)", "rgba(15,23,42,0.46)", "rgba(2,6,23,0.38)"]
-            : ["rgba(255,255,255,0.78)", "rgba(255,255,255,0.62)", "rgba(255,255,255,0.52)"];
-
-        const glowA = isDark
-            ? ["rgba(79,70,229,0.20)", "rgba(168,85,247,0.10)", "rgba(0,0,0,0)"]
-            : ["rgba(79,70,229,0.22)", "rgba(168,85,247,0.10)", "rgba(0,0,0,0)"];
-
-        const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
-        const headerBorder = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.06)";
-
-        const text = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-        const muted = isDark ? "rgba(148,163,184,0.82)" : "#64748B";
-
-        const inputBg = isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.045)";
-        const inputBorder = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
-
-        const primary = "#4F46E5";
-        const danger = isDark ? "#FCA5A5" : "#B91C1C";
-
-        const shadow = isDark
-            ? {
-                shadowColor: "#000",
-                shadowOpacity: 0.6,
-                shadowRadius: 36,
-                shadowOffset: { width: 0, height: 18 },
-                elevation: 16,
-            }
-            : {
-                shadowColor: "#000",
-                shadowOpacity: 0.14,
-                shadowRadius: 28,
-                shadowOffset: { width: 0, height: 14 },
-                elevation: 12,
-            };
-
-        return {
-            modalBgGrad,
-            glowA,
-            border,
-            headerBorder,
-            text,
-            muted,
-            inputBg,
-            inputBorder,
-            primary,
-            danger,
-            shadow,
-        };
-    }, [isDark]);
-
-    function updateItem(index: number, patch: Partial<CostItemForm>) {
-        setItems((prev) => prev.map((it, i) => (i === index ? { ...it, ...patch } : it)));
-    }
-
-    function addItem() {
-        setItems((prev) => [...prev, makeEmptyItem()]);
-    }
-
-    function removeItem(index: number) {
-        setItems((prev) => {
-            if (prev.length <= 1) return prev;
-            return prev.filter((_, i) => i !== index);
-        });
-    }
-
-    function toggleSharedMember(index: number, memberId: string) {
-        setItems((prev) =>
-            prev.map((item, i) => {
-                if (i !== index) return item;
-                const exists = item.sharedBy.includes(memberId);
-                const next = exists ? item.sharedBy.filter((id) => id !== memberId) : [...item.sharedBy, memberId];
-                return { ...item, sharedBy: next };
-            })
-        );
-    }
-
-    function selectAllShared(index: number) {
-        setItems((prev) =>
-            prev.map((item, i) => (i === index ? { ...item, sharedBy: members.map((m) => m._id) } : item))
-        );
-    }
-
-    function selectJustMeShared(index: number) {
-        if (!currentUserId) return;
-        setItems((prev) => prev.map((item, i) => (i === index ? { ...item, sharedBy: [currentUserId] } : item)));
-    }
-
-    // ---- Apply to all items (receipt review) ----
-    function applyPaidByToAll(memberId: string) {
-        setItems((prev) => prev.map((it) => ({ ...it, paidBy: memberId })));
-    }
-
-    function applySharedToAll(ids: string[]) {
-        setItems((prev) => prev.map((it) => ({ ...it, sharedBy: ids })));
-    }
-
-    function toggleSharedForAll(memberId: string) {
-        setItems((prev) => {
-            const everyoneHasIt = prev.every((it) => it.sharedBy.includes(memberId));
-            return prev.map((it) => ({
-                ...it,
-                sharedBy: everyoneHasIt
-                    ? it.sharedBy.filter((id) => id !== memberId)
-                    : Array.from(new Set([...it.sharedBy, memberId])),
-            }));
-        });
-    }
-
-    const allPaidBy = items.length > 0 && items.every((it) => it.paidBy === items[0].paidBy) ? items[0].paidBy : null;
-    const itemsTotal = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
-
-    function buildPayload() {
-        if (!members.length) throw new Error("No members in this house. You cannot add a cost yet.");
-
-        for (const item of items) {
-            if (!item.name.trim()) throw new Error("Each item must have a name.");
-            if (!item.amount || Number(item.amount) <= 0) throw new Error("Each item must have an amount greater than 0.");
-            if (!item.category.trim()) throw new Error("Each item must have a category.");
-            if (!item.paidBy) throw new Error("Each item must have a 'Paid by' user.");
-            if (!item.sharedBy.length) throw new Error("Each item must have at least 1 shared member.");
+    /* ---- validation ---- */
+    function validate(): FormErrors {
+        const result: FormErrors = { items: {}, count: 0 };
+        if (!paidBy) {
+            result.paidBy = "Choose who paid.";
+            result.count++;
         }
+        for (const it of items) {
+            const e: ItemErrors = {};
+            const name = it.name.trim();
+            if (!name) e.name = "Name is required.";
+            else if (name.length < 3) e.name = "Name needs at least 3 characters.";
+            else if (name.length > 20) e.name = "Name must be 20 characters or less.";
+            if (!it.amount) e.amount = "Amount is required.";
+            else if (!(Number(it.amount) > 0)) e.amount = "Amount must be more than $0.";
+            if (!it.category) e.category = "Choose a category.";
+            if (!it.sharedBy.length) e.sharedBy = "Choose at least 1 person.";
+            const n = Object.keys(e).length;
+            if (n) {
+                result.items[it.key] = e;
+                result.count += n;
+            }
+        }
+        return result;
+    }
 
-        return {
-            categorized,
-            costs: items.map((i) => ({
-                name: i.name.trim(),
-                amount: Number(i.amount),
-                category: i.category.trim(),
-                paidBy: i.paidBy,
-                sharedBy: i.sharedBy,
-                date: i.date ? new Date(i.date).toISOString() : undefined,
-                notes: i.notes?.trim() || undefined,
-            })),
-        };
+    const errors = validate();
+    const shown: FormErrors = showErrors ? errors : { items: {}, count: 0 };
+
+    /** Bring the first problem into view (matters on long receipts). */
+    function scrollToFirstError(e: FormErrors) {
+        const key = e.paidBy ? "details" : items.find((it) => e.items[it.key])?.key;
+        const y = key ? fieldY.current[key] : undefined;
+        if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 40), animated: true });
+    }
+
+    /* ---- save ---- */
+    function buildPayload() {
+        const costs = items.map((it) => ({
+            name: it.name.trim(),
+            amount: Number(it.amount),
+            category: it.category,
+            paidBy,
+            sharedBy: it.sharedBy,
+            date: new Date(date).toISOString(),
+            notes: it.notes.trim() || undefined,
+        }));
+        // Backend rule: categorized=false means exactly one item.
+        return { categorized: costs.length > 1, costs };
     }
 
     function handleSave() {
         setError(null);
-        try {
-            const payload = buildPayload();
-            add.mutate(payload as any, {
-                onSuccess: () => onClose(),
-                onError: (err: any) => {
-                    setError(err?.response?.data?.message || err?.message || "Failed to save cost");
-                },
-            });
-        } catch (e: any) {
-            setError(e?.message || "Invalid form data");
+        if (!members.length) {
+            setError({ title: "Can’t save", message: "No members in this house. You cannot add a cost yet." });
+            return;
         }
+        const e = validate();
+        if (e.count) {
+            setShowErrors(true);
+            scrollToFirstError(e);
+            return;
+        }
+        add.mutate(buildPayload() as any, {
+            onSuccess: () => onClose(),
+            onError: (err: any) =>
+                setError({ title: "Can’t save", message: err?.response?.data?.message || err?.message || "Failed to save cost" }),
+        });
     }
 
+    /* ---- render ---- */
     return (
-        <Modal
-            visible={open}
-            animationType="slide"
-            presentationStyle="pageSheet"
-            onRequestClose={() => !saving && !scanning && onClose()}
+        <Modal visible={open} animationType="slide" presentationStyle="pageSheet"
+            // Empty form: normal swipe-to-close. Filled form: iOS holds the sheet and we ask first.
+            allowSwipeDismissal={!dirty && !busy}
+            onRequestClose={requestClose}
         >
-            <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.kav}>
-                <View style={[styles.modal, { backgroundColor: isDark ? "#0a0a0a" : "#ffffff" }]}>
-                                {/* Header */}
-                                <View style={[styles.header, { borderBottomColor: T.headerBorder }]}>
-                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
-                                        <View style={[styles.iconPill, { borderColor: T.border, backgroundColor: T.inputBg }]}>
-                                            <Ionicons name={receipt ? "receipt-outline" : "add"} size={18} color={T.text} />
-                                        </View>
+            <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+                <View style={[styles.modal, { backgroundColor: T.page }]}>
+                    {/* Header */}
+                    <View style={styles.header}>
+                        <Pressable onPress={requestClose} disabled={busy} hitSlop={10}>
+                            <GlassView glassEffectStyle={glassStyle} isInteractive={!busy} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
+                                <Ionicons name="close" size={18} color={T.text} />
+                            </GlassView>
+                        </Pressable>
 
-                                        <View style={{ flex: 1 }}>
-                                            <Text style={[styles.h1, { color: T.text }]}>{receipt ? "Review receipt" : "Add cost"}</Text>
-                                        </View>
-                                    </View>
+                        <Text style={[typography.headline, { color: T.text }]}>{receipt ? "Review receipt" : "Add cost"}</Text>
 
-                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                                        <Pressable
-                                            onPress={handleSave}
-                                            disabled={saving}
-                                            style={({ pressed }) => [{ opacity: pressed ? 0.92 : 1 }]}
-                                        >
-                                            <GlassView
-                                                glassEffectStyle={glassStyle}
-                                                isInteractive={!saving}
-                                                tintColor="#FF9500"
-                                                colorScheme={isDark ? "dark" : "light"}
-                                                style={styles.headerSaveBtn}
-                                            >
-                                                {saving ? (
-                                                    <ActivityIndicator color="#fff" size="small" />
-                                                ) : (
-                                                    <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Save</Text>
-                                                )}
-                                            </GlassView>
-                                        </Pressable>
+                        <Pressable onPress={handleSave} disabled={busy} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
+                            <GlassView
+                                glassEffectStyle={glassStyle}
+                                isInteractive={!busy}
+                                tintColor={T.accent}
+                                colorScheme={isDark ? "dark" : "light"}
+                                style={styles.saveBtn}
+                            >
+                                {saving ? (
+                                    <ActivityIndicator color="#fff" size="small" />
+                                ) : (
+                                    <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Save</Text>
+                                )}
+                            </GlassView>
+                        </Pressable>
+                    </View>
 
-                                        <Pressable
-                                            onPress={() => !saving && onClose()}
-                                            disabled={saving}
-                                            hitSlop={10}
-                                            style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-                                        >
-                                            <GlassView
-                                                glassEffectStyle={glassStyle}
-                                                isInteractive={!saving}
-                                                colorScheme={isDark ? "dark" : "light"}
-                                                style={styles.closeBtn}
-                                            >
-                                                <Ionicons name="close" size={18} color={T.text} />
-                                            </GlassView>
-                                        </Pressable>
-                                    </View>
-                                </View>
-
-                                {/* Scan receipt + Categorized toggle */}
-                                <View style={[styles.toggleRow, { flexDirection: "row", gap: 10 }]}>
-                                    <Pressable
-                                        disabled={saving || scanning}
-                                        onPress={openScanMenu}
-                                        accessibilityLabel="Scan receipt"
-                                        style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
-                                    >
-                                        <GlassView
-                                            glassEffectStyle={glassStyle}
-                                            isInteractive={!saving && !scanning}
-                                            tintColor="rgba(255,149,0,0.25)"
-                                            colorScheme={isDark ? "dark" : "light"}
-                                            style={[styles.toggleBtn, { borderColor: T.border }]}
-                                        >
-                                            <Ionicons name="scan-outline" size={16} color={T.text} />
-                                            <Text style={[styles.toggleText, { color: T.text }]}>
-                                                {receipt ? "Rescan" : "Scan receipt"}
-                                            </Text>
-                                        </GlassView>
-                                    </Pressable>
+                    <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+                    {/* Opening the form shows everything at once; only parts added later (scan, Add item) ease in */}
+                    <LayoutAnimationConfig skipEntering>
+                        {/* Scan / receipt summary (step 1 after a scan) */}
+                        {receipt ? (
+                            <Animated.View entering={FadeIn.duration(ENTER_MS).easing(EASE)} style={[styles.card, { backgroundColor: T.card }]}>
+                                <View style={styles.row}>
                                     <View style={{ flex: 1 }}>
-                                    <Pressable
-                                        disabled={saving}
-                                        onPress={() => {
-                                            setCategorized((prev) => {
-                                                const next = !prev;
-                                                setItems((prevItems) => {
-                                                    if (!next) return [prevItems[0] ?? makeEmptyItem()];
-                                                    return prevItems.length ? prevItems : [makeEmptyItem()];
-                                                });
-                                                return next;
-                                            });
-                                        }}
-                                        style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
-                                    >
-                                        <GlassView
-                                            glassEffectStyle={glassStyle}
-                                            isInteractive={!saving}
-                                            colorScheme={isDark ? "dark" : "light"}
-                                            style={[styles.toggleBtn, { borderColor: T.border }]}
-                                        >
-                                            <View
-                                                style={[
-                                                    styles.checkbox,
-                                                    { borderColor: T.border, backgroundColor: categorized ? T.primary : "transparent" },
-                                                ]}
-                                            />
-                                            <Text style={[styles.toggleText, { color: T.text }]}>Categorized</Text>
-                                            <Text style={[styles.toggleHint, { color: T.muted }]}>
-                                                {categorized ? "Multiple items" : "Single item"}
-                                            </Text>
-                                        </GlassView>
+                                        <Text style={[typography.bodyEmphasized, { color: T.text }]} numberOfLines={1}>
+                                            {receipt.store || "Scanned receipt"}
+                                        </Text>
+                                        <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]}>
+                                            {items.length} item{items.length === 1 ? "" : "s"}
+                                            {receipt.total !== null ? ` · receipt total ${money(receipt.total)}` : ""}
+                                        </Text>
+                                    </View>
+                                    <Pressable disabled={busy} onPress={openScanMenu} hitSlop={8}>
+                                        <Text style={[typography.subheadlineEmphasized, { color: T.accent }]}>Rescan</Text>
                                     </Pressable>
+                                </View>
+                                {receipt.adjustments.map((adj, i) => (
+                                    <View key={`adj-${i}`}>
+                                        <Separator T={T} />
+                                        <View style={styles.row}>
+                                            <Text style={[typography.subheadline, { color: T.text, flex: 1 }]}>{adj.label}</Text>
+                                            <Text style={[typography.subheadline, { color: T.muted }]}>
+                                                {adj.amount < 0 ? "−" : "+"}
+                                                {money(Math.abs(adj.amount))}
+                                            </Text>
+                                        </View>
+                                    </View>
+                                ))}
+                                {receipt.adjustments.length ? (
+                                    <Text style={[typography.caption1, { color: T.muted, paddingHorizontal: 16, paddingBottom: 12 }]}>
+                                        Discounts and surcharges aren’t saved as items. Adjust an item if you want them split.
+                                    </Text>
+                                ) : null}
+                                {receipt.warnings.map((w, i) => (
+                                    <View key={`warn-${i}`} style={[styles.warning, { backgroundColor: T.warnBg }]}>
+                                        <Ionicons name="warning" size={14} color={T.accent} />
+                                        <Text style={[typography.footnote, { color: T.warnText, flex: 1 }]}>{w}</Text>
+                                    </View>
+                                ))}
+                            </Animated.View>
+                        ) : (
+                            <Pressable
+                                disabled={busy}
+                                onPress={openScanMenu}
+                                style={({ pressed }) => [styles.card, styles.scanCard, { backgroundColor: T.card, opacity: pressed ? 0.8 : 1 }]}
+                            >
+                                <View style={[styles.scanIcon, { backgroundColor: T.accentSoft }]}>
+                                    <Ionicons name="scan" size={20} color={T.accent} />
+                                </View>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={[typography.bodyEmphasized, { color: T.text }]}>Scan receipt</Text>
+                                    <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]}>
+                                        Fill in items from a photo
+                                    </Text>
+                                </View>
+                                <Ionicons name="chevron-forward" size={18} color={T.placeholder} />
+                            </Pressable>
+                        )}
+
+                        {/* Whole receipt: date + who paid (always shown; a scan just fills it in) */}
+                        <SectionHeader title={receipt ? "RECEIPT" : "DETAILS"} T={T} />
+                        <View
+                            style={[styles.card, { backgroundColor: T.card }]}
+                            onLayout={(ev) => (fieldY.current.details = ev.nativeEvent.layout.y)}
+                        >
+                            <DateRow valueYmd={date} onChangeYmd={setDate} disabled={busy} isDark={isDark} T={T} />
+                            <Separator T={T} />
+                            <PaidByRow
+                                members={members}
+                                paidBy={paidBy}
+                                onPaidBy={setPaidBy}
+                                error={shown.paidBy}
+                                disabled={busy}
+                                T={T}
+                            />
+                        </View>
+
+                        {/* Items heading (always shown), then after a scan each item eases in one by one */}
+                        <SectionHeader
+                            title={items.length > 1 ? `ITEMS · ${items.length}` : "ITEM"}
+                            right={<Text style={[typography.footnoteEmphasized, { color: T.text }]}>{money(total)}</Text>}
+                            T={T}
+                        />
+                        {items.length > 1 ? (
+                            <View style={styles.bulkRow}>
+                                <Text style={[typography.footnote, { color: T.muted }]}>Share all items with</Text>
+                                <Pressable disabled={busy} onPress={() => shareAllItemsWith(members.map((m) => m._id))} hitSlop={8}>
+                                    <Text style={[typography.footnoteEmphasized, { color: T.accent }]}>Everyone</Text>
+                                </Pressable>
+                                {currentUserId ? (
+                                    <Pressable disabled={busy} onPress={() => shareAllItemsWith([currentUserId])} hitSlop={8}>
+                                        <Text style={[typography.footnoteEmphasized, { color: T.accent }]}>Just me</Text>
+                                    </Pressable>
+                                ) : null}
+                            </View>
+                        ) : null}
+                        {items.map((it, index) => {
+                            if (!showsStep(1 + Math.min(index, ITEMS_ONE_BY_ONE - 1))) return null;
+                            const itErr = shown.items[it.key] ?? {};
+                            return (
+                            <Animated.View
+                                key={it.key}
+                                entering={FadeInDown.duration(ENTER_MS).easing(EASE)}
+                                exiting={FadeOut.duration(260).easing(EASE)}
+                                layout={glideLayout}
+                                style={[
+                                    styles.card,
+                                    { backgroundColor: T.card },
+                                    Object.keys(itErr).length ? { borderWidth: 1, borderColor: T.dangerSoft } : null,
+                                ]}
+                                onLayout={(ev) => (fieldY.current[it.key] = ev.nativeEvent.layout.y)}
+                            >
+                                {/* Name + amount */}
+                                <View style={styles.itemTop}>
+                                    {items.length > 1 ? (
+                                        <View style={[styles.badge, { backgroundColor: T.accentSoft }]}>
+                                            <Text style={{ color: T.accent, fontWeight: "700", fontSize: 12 }}>{index + 1}</Text>
+                                        </View>
+                                    ) : null}
+                                    <TextInput
+                                        value={it.name}
+                                        onChangeText={(v) => updateItem(it.key, { name: v })}
+                                        placeholder="What was it?"
+                                        placeholderTextColor={itErr.name ? T.danger : T.placeholder}
+                                        maxLength={20}
+                                        editable={!busy}
+                                        style={[styles.nameInput, { color: T.text }]}
+                                    />
+                                    <View style={styles.amountWrap}>
+                                        <Text style={[typography.body, { color: itErr.amount ? T.danger : it.amount ? T.text : T.placeholder }]}>$</Text>
+                                        <TextInput
+                                            value={it.amount}
+                                            onChangeText={(v) => updateItem(it.key, { amount: v.replace(/[^0-9.]/g, "") })}
+                                            placeholder="0.00"
+                                            placeholderTextColor={itErr.amount ? T.danger : T.placeholder}
+                                            keyboardType="decimal-pad"
+                                            editable={!busy}
+                                            style={[styles.amountInput, { color: T.text }]}
+                                        />
                                     </View>
                                 </View>
-
-                                {/* Body */}
-                                <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-                                    {receipt ? (
-                                        <View style={[styles.receiptBox, { borderColor: T.inputBorder, backgroundColor: T.inputBg }]}>
-                                            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                                                <Text style={[styles.blockTitle, { color: T.text }]} numberOfLines={1}>
-                                                    {receipt.store || "Scanned receipt"}
-                                                </Text>
-                                                <Text style={[styles.blockTitle, { color: T.text }]}>
-                                                    {receipt.total !== null ? `$${receipt.total.toFixed(2)}` : ""}
-                                                </Text>
-                                            </View>
-                                            <Text style={[styles.blockSub, { color: T.muted }]}>
-                                                {items.length} item{items.length === 1 ? "" : "s"} · ${itemsTotal.toFixed(2)}
-                                                {receipt.date ? ` · ${receipt.date}` : ""}
-                                            </Text>
-
-                                            {receipt.adjustments.map((adj, i) => (
-                                                <Text key={`adj-${i}`} style={[styles.blockSub, { color: T.muted, marginTop: 6 }]}>
-                                                    {adj.label}: {adj.amount < 0 ? "-" : "+"}${Math.abs(adj.amount).toFixed(2)} (not saved as an item; adjust an item if you want it split)
-                                                </Text>
-                                            ))}
-
-                                            {receipt.warnings.map((w, i) => (
-                                                <View key={`warn-${i}`} style={[styles.warningBox, { borderColor: "rgba(245,158,11,0.35)" }]}>
-                                                    <Ionicons name="warning-outline" size={14} color="#F59E0B" />
-                                                    <Text style={[styles.blockSub, { color: isDark ? "#FCD34D" : "#B45309", flex: 1, marginTop: 0 }]}>{w}</Text>
-                                                </View>
-                                            ))}
-
-                                            {/* Apply to all items */}
-                                            <Text style={[styles.label, { color: T.muted, marginTop: 14 }]}>Paid by (all items)</Text>
-                                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
-                                                {members.map((m) => {
-                                                    const active = allPaidBy === m._id;
-                                                    return (
-                                                        <Pressable
-                                                            key={`all-paid-${m._id}`}
-                                                            disabled={saving}
-                                                            onPress={() => applyPaidByToAll(m._id)}
-                                                            style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
-                                                        >
-                                                            <GlassView
-                                                                glassEffectStyle={glassStyle}
-                                                                isInteractive={!saving}
-                                                                tintColor={active ? "rgba(79,70,229,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
-                                                                colorScheme={isDark ? "dark" : "light"}
-                                                                style={[styles.sharedChip, { borderColor: active ? "rgba(79,70,229,0.45)" : T.border }]}
-                                                            >
-                                                                <Text style={{ color: T.text, fontWeight: "600", fontSize: 13 }}>{m.name}</Text>
-                                                            </GlassView>
-                                                        </Pressable>
-                                                    );
-                                                })}
-                                            </View>
-
-                                            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 14 }}>
-                                                <Text style={[styles.label, { color: T.muted }]}>Shared by (all items)</Text>
-                                                <View style={{ flexDirection: "row", gap: 14 }}>
-                                                    <Pressable disabled={saving} onPress={() => applySharedToAll(members.map((m) => m._id))} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
-                                                        <Text style={{ color: T.text, fontWeight: "600" }}>All</Text>
-                                                    </Pressable>
-                                                    {currentUserId ? (
-                                                        <Pressable disabled={saving} onPress={() => applySharedToAll([currentUserId])} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
-                                                            <Text style={{ color: T.text, fontWeight: "600" }}>Just me</Text>
-                                                        </Pressable>
-                                                    ) : null}
-                                                </View>
-                                            </View>
-                                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
-                                                {members.map((m) => {
-                                                    const checked = items.every((it) => it.sharedBy.includes(m._id));
-                                                    return (
-                                                        <Pressable
-                                                            key={`all-shared-${m._id}`}
-                                                            disabled={saving}
-                                                            onPress={() => toggleSharedForAll(m._id)}
-                                                            style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
-                                                        >
-                                                            <GlassView
-                                                                glassEffectStyle={glassStyle}
-                                                                isInteractive={!saving}
-                                                                tintColor={checked ? "rgba(16,185,129,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
-                                                                colorScheme={isDark ? "dark" : "light"}
-                                                                style={[styles.sharedChip, { borderColor: checked ? "rgba(16,185,129,0.45)" : T.border }]}
-                                                            >
-                                                                <View style={[styles.dot, { backgroundColor: checked ? "rgba(16,185,129,1)" : isDark ? "rgba(148,163,184,0.35)" : "rgba(100,116,139,0.35)" }]} />
-                                                                <Text style={{ color: T.text, fontWeight: "600", fontSize: 13 }}>{m.name}</Text>
-                                                            </GlassView>
-                                                        </Pressable>
-                                                    );
-                                                })}
-                                            </View>
-                                            <Text style={[styles.blockSub, { color: T.muted, marginTop: 10 }]}>
-                                                You can still change any single item below.
-                                            </Text>
-                                        </View>
-                                    ) : null}
-
-                                    {items.map((item, index) => (
-                                        <View key={index}>
-                                            <View style={styles.blockHeader}>
-                                                <View style={{ flex: 1 }}>
-                                                    <Text style={[styles.blockTitle, { color: T.text }]}>
-                                                        {categorized ? `Item ${index + 1}` : "Cost details"}
-                                                    </Text>
-                                                    <Text style={[styles.blockSub, { color: T.muted }]}>
-                                                        {categorized ? "This item will be tracked separately." : "One combined cost entry."}
-                                                    </Text>
-                                                </View>
-
-                                                {categorized && items.length > 1 ? (
-                                                    <Pressable
-                                                        disabled={saving}
-                                                        onPress={() => removeItem(index)}
-                                                        style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}
-                                                    >
-                                                        <Text style={{ color: T.danger, fontWeight: "600" }}>Remove</Text>
-                                                    </Pressable>
-                                                ) : null}
-                                            </View>
-
-                                            <Text style={[styles.label, { color: T.muted }]}>Name</Text>
-                                            <TextInput
-                                                value={item.name}
-                                                onChangeText={(v) => updateItem(index, { name: v })}
-                                                placeholder="Eg. Groceries"
-                                                placeholderTextColor={isDark ? "rgba(148,163,184,0.55)" : "rgba(100,116,139,0.65)"}
-                                                style={[
-                                                    styles.input,
-                                                    { color: T.text, backgroundColor: T.inputBg, borderColor: T.inputBorder },
-                                                ]}
-                                            />
-
-                                            <Text style={[styles.label, { color: T.muted, marginTop: 12 }]}>Amount (AUD)</Text>
-                                            <TextInput
-                                                value={item.amount}
-                                                onChangeText={(v) => updateItem(index, { amount: v })}
-                                                placeholder="0.00"
-                                                keyboardType="decimal-pad"
-                                                placeholderTextColor={isDark ? "rgba(148,163,184,0.55)" : "rgba(100,116,139,0.65)"}
-                                                style={[
-                                                    styles.input,
-                                                    { color: T.text, backgroundColor: T.inputBg, borderColor: T.inputBorder },
-                                                ]}
-                                            />
-
-                                            <Text style={[styles.label, { color: T.muted, marginTop: 12 }]}>Paid by</Text>
-                                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 10 }}>
-                                                {members.map((m) => {
-                                                    const active = item.paidBy === m._id;
-                                                    return (
-                                                        <Pressable
-                                                            key={m._id}
-                                                            disabled={saving}
-                                                            onPress={() => updateItem(index, { paidBy: m._id })}
-                                                            style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
-                                                        >
-                                                            <GlassView
-                                                                glassEffectStyle={glassStyle}
-                                                                isInteractive={!saving}
-                                                                tintColor={active ? "rgba(79,70,229,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
-                                                                colorScheme={isDark ? "dark" : "light"}
-                                                                style={[
-                                                                    styles.memberChip,
-                                                                    { borderColor: active ? "rgba(79,70,229,0.45)" : T.border },
-                                                                ]}
-                                                            >
-                                                                <View style={[styles.avatar, { borderColor: T.border }]}>
-                                                                    <Text style={{ color: T.text, fontWeight: "600", fontSize: 11 }}>
-                                                                        {initials(m.name)}
-                                                                    </Text>
-                                                                </View>
-
-                                                                <View style={{ minWidth: 140 }}>
-                                                                    <Text numberOfLines={1} style={{ color: T.text, fontWeight: "600", fontSize: 13 }}>
-                                                                        {m.name}
-                                                                    </Text>
-                                                                    <Text numberOfLines={1} style={{ color: T.muted, fontWeight: "400", fontSize: 12 }}>
-                                                                        {m.email}
-                                                                    </Text>
-                                                                </View>
-                                                            </GlassView>
-                                                        </Pressable>
-                                                    );
-                                                })}
-                                            </View>
-
-                                            <Text style={[styles.label, { color: T.muted, marginTop: 12 }]}>Date</Text>
-                                            <DateField
-                                                valueYmd={item.date}
-                                                onChangeYmd={(v) => updateItem(index, { date: v })}
-                                                disabled={saving}
-                                                isDark={isDark}
-                                                borderColor={T.inputBorder}
-                                                bgColor={T.inputBg}
-                                                textColor={T.text}
-                                                mutedColor={T.muted}
-                                            />
-
-                                            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 14 }}>
-                                                <Text style={[styles.label, { color: T.muted }]}>Shared by</Text>
-
-                                                <View style={{ flexDirection: "row", gap: 14 }}>
-                                                    <Pressable disabled={saving} onPress={() => selectAllShared(index)} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
-                                                        <Text style={{ color: T.text, fontWeight: "600" }}>All</Text>
-                                                    </Pressable>
-
-                                                    {currentUserId ? (
-                                                        <Pressable disabled={saving} onPress={() => selectJustMeShared(index)} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
-                                                            <Text style={{ color: T.text, fontWeight: "600" }}>Just me</Text>
-                                                        </Pressable>
-                                                    ) : null}
-                                                </View>
-                                            </View>
-
-                                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 10 }}>
-                                                {members.map((m) => {
-                                                    const checked = item.sharedBy.includes(m._id);
-                                                    return (
-                                                        <Pressable
-                                                            key={m._id}
-                                                            disabled={saving}
-                                                            onPress={() => toggleSharedMember(index, m._id)}
-                                                            style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
-                                                        >
-                                                            <GlassView
-                                                                glassEffectStyle={glassStyle}
-                                                                isInteractive={!saving}
-                                                                tintColor={checked ? "rgba(16,185,129,0.55)" : isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
-                                                                colorScheme={isDark ? "dark" : "light"}
-                                                                style={[
-                                                                    styles.sharedChip,
-                                                                    { borderColor: checked ? "rgba(16,185,129,0.45)" : T.border },
-                                                                ]}
-                                                            >
-                                                                <View
-                                                                    style={[
-                                                                        styles.dot,
-                                                                        {
-                                                                            backgroundColor: checked
-                                                                                ? "rgba(16,185,129,1)"
-                                                                                : isDark
-                                                                                    ? "rgba(148,163,184,0.35)"
-                                                                                    : "rgba(100,116,139,0.35)",
-                                                                        },
-                                                                    ]}
-                                                                />
-                                                                <Text style={{ color: T.text, fontWeight: "600", fontSize: 13 }}>{m.name}</Text>
-                                                            </GlassView>
-                                                        </Pressable>
-                                                    );
-                                                })}
-                                            </View>
-
-                                            {item.sharedBy.length === 0 ? (
-                                                <Text style={{ marginTop: 10, color: T.danger, fontWeight: "600", fontSize: 12 }}>
-                                                    Select at least 1 member.
-                                                </Text>
-                                            ) : null}
-
-                                            <Text style={[styles.label, { color: T.muted, marginTop: 14 }]}>Category</Text>
-                                            <CategorySelect
-                                                value={item.category}
-                                                onChange={(v) => updateItem(index, { category: v })}
-                                                disabled={saving}
-                                                isDark={isDark}
-                                                borderColor={T.inputBorder}
-                                                bgColor={T.inputBg}
-                                                textColor={T.text}
-                                                mutedColor={T.muted}
-                                            />
-
-                                            <Text style={[styles.label, { color: T.muted, marginTop: 14 }]}>Notes (optional)</Text>
-                                            <TextInput
-                                                value={item.notes}
-                                                onChangeText={(v) => updateItem(index, { notes: v })}
-                                                placeholder="Eg. Coles run, split equally."
-                                                placeholderTextColor={isDark ? "rgba(148,163,184,0.55)" : "rgba(100,116,139,0.65)"}
-                                                multiline
-                                                style={[
-                                                    styles.input,
-                                                    styles.textarea,
-                                                    { color: T.text, backgroundColor: T.inputBg, borderColor: T.inputBorder },
-                                                ]}
-                                            />
-
-                                            {categorized && index < items.length - 1 ? (
-                                                <View
-                                                    style={[
-                                                        styles.itemDivider,
-                                                        { backgroundColor: T.headerBorder },
-                                                    ]}
-                                                />
-                                            ) : null}
-                                        </View>
-                                    ))}
-
-                                    {categorized ? (
-                                        <Pressable disabled={saving} onPress={addItem} style={({ pressed }) => [{ opacity: pressed ? 0.92 : 1 }]}>
-                                            <GlassView
-                                                glassEffectStyle={glassStyle}
-                                                isInteractive={!saving}
-                                                colorScheme={isDark ? "dark" : "light"}
-                                                style={[styles.addItemBtn, { borderColor: T.inputBorder }]}
-                                            >
-                                                <Ionicons name="add-circle-outline" size={18} color={T.text} />
-                                                <Text style={{ color: T.text, fontWeight: "600" }}>Add another item</Text>
-                                            </GlassView>
-                                        </Pressable>
-                                    ) : null}
-
-                                    {error ? (
-                                        <View style={[styles.errorBox, { borderColor: "rgba(239,68,68,0.30)", backgroundColor: "rgba(239,68,68,0.10)" }]}>
-                                            <Text style={{ color: T.danger, fontWeight: "600" }}>Can’t save</Text>
-                                            <Text style={{ color: T.danger, marginTop: 4, fontWeight: "400" }}>{error}</Text>
-                                        </View>
-                                    ) : null}
-                                </ScrollView>
-
-                                {scanning ? (
-                                    <View style={styles.scanOverlay}>
-                                        <View style={[styles.scanCard, { backgroundColor: isDark ? "#111827" : "#ffffff" }]}>
-                                            <ActivityIndicator color={isDark ? "#fff" : "#0F172A"} />
-                                            <Text style={[typography.subheadlineEmphasized, { color: T.text, marginTop: 12 }]}>
-                                                {receiptScan.step === "reading" ? "Reading receipt…" : "Finding items…"}
-                                            </Text>
-                                            <Text style={[typography.caption1, { color: T.muted, marginTop: 4 }]}>
-                                                {receiptScan.step === "reading" ? "On your phone" : "This takes a few seconds"}
-                                            </Text>
-                                        </View>
+                                {itErr.name || itErr.amount ? (
+                                    <View style={{ paddingBottom: 10 }}>
+                                        <FieldError message={itErr.name} T={T} style={{ paddingTop: 0, paddingBottom: 0 }} />
+                                        <FieldError message={itErr.amount} T={T} style={{ paddingTop: 4, paddingBottom: 0 }} />
                                     </View>
                                 ) : null}
+                                <Separator T={T} />
+
+                                {/* Who shares this item */}
+                                <SharedByRow
+                                    members={members}
+                                    sharedBy={it.sharedBy}
+                                    onToggle={(id) => toggleItemShared(it.key, id)}
+                                    onEveryone={() => updateItem(it.key, { sharedBy: members.map((m) => m._id) })}
+                                    error={itErr.sharedBy}
+                                    disabled={busy}
+                                    T={T}
+                                />
+                                <Separator T={T} />
+
+                                {/* Category + actions */}
+                                <View style={styles.itemBottom}>
+                                    <CategoryPill value={it.category} onChange={(v) => updateItem(it.key, { category: v })} disabled={busy} T={T} />
+                                    <View style={{ flex: 1 }} />
+                                    {items.length > 1 ? (
+                                        <Pressable disabled={busy} onPress={() => confirmRemoveItem(it, index)} hitSlop={8} style={styles.iconBtn}>
+                                            <Ionicons name="trash-outline" size={18} color={T.danger} />
+                                        </Pressable>
+                                    ) : null}
+                                    <Pressable
+                                        disabled={busy}
+                                        onPress={() => {
+                                            if (it.expanded) Keyboard.dismiss(); // don't leave the keyboard up for a hidden notes field
+                                            updateItem(it.key, { expanded: !it.expanded });
+                                        }}
+                                        hitSlop={8}
+                                        style={styles.iconBtn}
+                                    >
+                                        <Ionicons name={it.expanded ? "chevron-up" : "ellipsis-horizontal"} size={18} color={T.muted} />
+                                    </Pressable>
+                                </View>
+                                <FieldError message={itErr.category} T={T} style={{ paddingTop: 0 }} />
+
+                                {/* Expanded: notes */}
+                                <Expandable open={it.expanded}>
+                                        <Separator T={T} />
+                                        <TextInput
+                                            value={it.notes}
+                                            onChangeText={(v) => updateItem(it.key, { notes: v })}
+                                            placeholder="Notes (optional)"
+                                            placeholderTextColor={T.placeholder}
+                                            multiline
+                                            editable={!busy}
+                                            style={[styles.notesInput, { color: T.text }]}
+                                        />
+                                </Expandable>
+                            </Animated.View>
+                            );
+                        })}
+
+                        {revealing ? null : (
+                        <Animated.View layout={glideLayout}>
+                        <Pressable
+                            disabled={busy}
+                            onPress={addItem}
+                            style={({ pressed }) => [styles.addItem, { opacity: pressed ? 0.6 : 1 }]}
+                        >
+                            <Ionicons name="add-circle" size={20} color={T.accent} />
+                            <Text style={[typography.bodyEmphasized, { color: T.accent }]}>Add item</Text>
+                        </Pressable>
+                        </Animated.View>
+                        )}
+
+                        {error ? (
+                            <View style={[styles.card, styles.errorCard, { backgroundColor: T.card, borderColor: T.danger }]}>
+                                <Text style={[typography.subheadlineEmphasized, { color: T.danger }]}>{error.title}</Text>
+                                <Text style={[typography.footnote, { color: T.danger, marginTop: 4 }]}>{error.message}</Text>
+                            </View>
+                        ) : null}
+                    </LayoutAnimationConfig>
+                    </ScrollView>
+
+                    {/* Scanning spinner */}
+                    {scanning ? (
+                        <View style={styles.scanOverlay}>
+                            <View style={[styles.scanBox, { backgroundColor: T.card }]}>
+                                <ActivityIndicator color={T.accent} size="large" />
+                                <Text style={[typography.subheadlineEmphasized, { color: T.text, marginTop: 14 }]}>
+                                    {receiptScan.step === "reading" ? "Reading receipt…" : "Finding items…"}
+                                </Text>
+                                <Text style={[typography.caption1, { color: T.muted, marginTop: 4 }]}>
+                                    {receiptScan.step === "reading" ? "On your phone" : "This takes a few seconds"}
+                                </Text>
+                            </View>
+                        </View>
+                    ) : null}
                 </View>
             </KeyboardAvoidingView>
         </Modal>
@@ -944,44 +1107,20 @@ export default function AddCostModal({ open, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
-    root: { flex: 1 },
-    kav: { flex: 1 },
-    modal: {
-        flex: 1,
-        borderRadius: 24,
-        overflow: "hidden",
-    },
+    modal: { flex: 1 },
 
     header: {
-        padding: 16,
+        paddingHorizontal: 16,
+        paddingTop: 16,
+        paddingBottom: 8,
         flexDirection: "row",
-        alignItems: "flex-start",
+        alignItems: "center",
         justifyContent: "space-between",
-        // borderBottomWidth: StyleSheet.hairlineWidth,
-        gap: 10,
     },
-    iconPill: {
+    closeBtn: { height: 36, width: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+    saveBtn: {
         height: 36,
-        width: 36,
-        borderRadius: 14,
-        // borderWidth: StyleSheet.hairlineWidth,
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    closeBtn: {
-        height: 36,
-        width: 36,
-        borderRadius: 18,
-        // borderWidth: StyleSheet.hairlineWidth,
-        alignItems: "center",
-        justifyContent: "center",
-    },
-
-    h1: { ...typography.headline },
-
-    headerSaveBtn: {
-        height: 36,
-        minWidth: 64,
+        minWidth: 68,
         paddingHorizontal: 16,
         borderRadius: 18,
         alignItems: "center",
@@ -989,182 +1128,89 @@ const styles = StyleSheet.create({
         overflow: "hidden",
     },
 
-    toggleRow: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 },
-    toggleBtn: {
-        minHeight: 34,
-        paddingVertical: 6,
-        paddingHorizontal: 12,
-        borderRadius: 16,
-        // borderWidth: StyleSheet.hairlineWidth,
+    body: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 48, gap: 12 },
+
+    sectionHeader: {
         flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        overflow: "hidden",
+        alignItems: "flex-end",
+        justifyContent: "space-between",
+        paddingHorizontal: 16,
+        marginTop: 10,
+        marginBottom: -4,
     },
-    checkbox: { height: 14, width: 14, borderRadius: 5, 
-        // borderWidth: StyleSheet.hairlineWidth 
-    },
-    toggleText: { ...typography.footnoteEmphasized },
-    toggleHint: { ...typography.caption1, marginLeft: "auto" },
+    sectionTitle: { ...typography.caption1, fontWeight: "600", letterSpacing: 0.4 },
 
-    body: { padding: 16, paddingBottom: 40, gap: 14 },
+    card: { borderRadius: 16, overflow: "hidden" },
 
-    block: {
-        borderRadius: 16,
-        // borderWidth: StyleSheet.hairlineWidth,
-        padding: 14,
-    },
-    blockHeader: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginBottom: 8 },
-    blockTitle: { ...typography.footnoteEmphasized },
-    blockSub: { ...typography.caption1, marginTop: 2 },
-
-    label: { ...typography.caption1 },
-
-    input: {
-        marginTop: 8,
-        // borderWidth: StyleSheet.hairlineWidth,
-        borderRadius: 12,
-        paddingHorizontal: 12,
-        paddingVertical: Platform.OS === "ios" ? 12 : 10,
-        fontSize: 14,
-        fontWeight: "500",
-    },
-    textarea: { minHeight: 92, textAlignVertical: "top" },
-
-    memberChip: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        minHeight: 44,
-        paddingVertical: 7,
-        paddingHorizontal: 12,
-        borderRadius: 14,
-        // borderWidth: StyleSheet.hairlineWidth,
-        overflow: "hidden",
-    },
-    avatar: {
-        height: 30,
-        width: 30,
-        borderRadius: 999,
-        // borderWidth: StyleSheet.hairlineWidth,
-        alignItems: "center",
-        justifyContent: "center",
-    },
-
-    sharedChip: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        minHeight: 30,
-        paddingVertical: 5,
-        paddingHorizontal: 12,
-        borderRadius: 999,
-        // borderWidth: StyleSheet.hairlineWidth,
-        overflow: "hidden",
-    },
-    dot: { height: 8, width: 8, borderRadius: 999 },
-
-    addItemBtn: {
-        marginTop: 4,
-        minHeight: 38,
-        borderRadius: 16,
-        // borderWidth: StyleSheet.hairlineWidth,
-        paddingVertical: 8,
-        paddingHorizontal: 12,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 8,
-        overflow: "hidden",
-    },
-    itemDivider: {
-        height: StyleSheet.hairlineWidth,
-        marginTop: 18,
-        marginBottom: 4,
-        opacity: 0.9,
-    },
-
-    scanOverlay: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: "rgba(0,0,0,0.35)",
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    scanCard: {
-        minWidth: 200,
-        borderRadius: 20,
-        paddingVertical: 22,
-        paddingHorizontal: 24,
-        alignItems: "center",
-    },
-    receiptBox: {
-        borderRadius: 16,
-        padding: 14,
-    },
-    warningBox: {
-        marginTop: 8,
-        flexDirection: "row",
-        alignItems: "flex-start",
-        gap: 6,
-        borderRadius: 10,
-        padding: 8,
-        backgroundColor: "rgba(245,158,11,0.10)",
-    },
-
-    errorBox: { borderRadius: 16,
-        // borderWidth: StyleSheet.hairlineWidth,
-        padding: 12 },
-
-    // ---- Category/date select modal styles ----
-    pickerWrap: {
-        marginTop: 8,
-        borderRadius: 12,
-        overflow: "hidden",
-    },
-
-    selectField: {
-        marginTop: 8,
-        // borderWidth: StyleSheet.hairlineWidth,
-        borderRadius: 12,
-        paddingHorizontal: 12,
+    row: {
+        minHeight: 48,
+        paddingHorizontal: 16,
         paddingVertical: 12,
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
+        gap: 12,
     },
+    rowBlock: { paddingHorizontal: 16, paddingVertical: 12 },
+    rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    rowLabel: { ...typography.body },
+    rowValue: { flexDirection: "row", alignItems: "center", gap: 6 },
 
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: "rgba(0,0,0,0.35)",
-        justifyContent: "center",
-        padding: 18,
+    memberChip: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingVertical: 5,
+        paddingLeft: 5,
+        paddingRight: 12,
+        borderRadius: 999,
     },
+    memberAvatar: { height: 24, width: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
 
-    dateSheet: {
-        borderRadius: 16,
-        overflow: "hidden",
-        maxHeight: "70%",
-        width: "100%",
-    },
+    scanCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
+    scanIcon: { height: 40, width: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
 
-    selectHeader: {
-        padding: 14,
-        // borderBottomWidth: StyleSheet.hairlineWidth,
-    },
-    selectFooter: {
-        padding: 12,
-        // borderTopWidth: StyleSheet.hairlineWidth,
-    },
-    doneBtn: {
-        minHeight: 40,
-        borderRadius: 14,
-        paddingVertical: 10,
+    itemTop: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, minHeight: 52, gap: 10 },
+    badge: { height: 22, minWidth: 22, paddingHorizontal: 6, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+    nameInput: { flex: 1, ...typography.body, paddingVertical: 14 },
+    amountWrap: { flexDirection: "row", alignItems: "center", gap: 2 },
+    amountInput: { ...typography.bodyEmphasized, minWidth: 64, textAlign: "right", paddingVertical: 14 },
+
+    itemBottom: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
+    categoryPill: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 999 },
+    sharedRow: { paddingHorizontal: 16, paddingVertical: 10 },
+    // Runs to the card's edges (cancels sharedRow's padding) so a cut-off chip hints there's more to swipe.
+    chipSlider: { marginHorizontal: -16 },
+    expandable: { overflow: "hidden" },
+    expandableInner: { position: "absolute", left: 0, right: 0, top: 0 },
+    sliderFade: { position: "absolute", top: 0, bottom: 0, width: 28 },
+    sliderFadeRight: { right: 0, width: 52, alignItems: "flex-end", justifyContent: "center", paddingRight: 10 },
+    chipSliderContent: { flexDirection: "row", gap: 8, paddingHorizontal: 16 },
+    bulkRow: { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 16, marginTop: -4 },
+    iconBtn: { height: 32, width: 32, alignItems: "center", justifyContent: "center" },
+
+    notesInput: { ...typography.body, minHeight: 64, paddingHorizontal: 16, paddingVertical: 12, textAlignVertical: "top" },
+
+    addItem: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 12 },
+
+    warning: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginHorizontal: 12, marginBottom: 12, padding: 10, borderRadius: 10 },
+
+    errorCard: { padding: 14, borderWidth: StyleSheet.hairlineWidth },
+    fieldError: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10 },
+
+    sheetBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "center", padding: 20 },
+    sheet: { borderRadius: 20, overflow: "hidden", padding: 8 },
+    sheetDone: { margin: 8, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+    listRow: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16, paddingVertical: 13 },
+
+    scanOverlay: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: "rgba(0,0,0,0.30)",
         alignItems: "center",
         justifyContent: "center",
-        overflow: "hidden",
     },
-    doneBtnText: {
-        ...typography.subheadlineEmphasized,
-        letterSpacing: 0.2,
-    },
+    scanBox: { minWidth: 210, borderRadius: 22, paddingVertical: 26, paddingHorizontal: 26, alignItems: "center" },
 });
+
+/** Shared with EditCostModal. */
+export { styles as costFormStyles };

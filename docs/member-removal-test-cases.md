@@ -158,7 +158,8 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
   decided what should happen to it.
 - **Not part of this work:** pull-to-refresh on Costs didn't fire from the simulator's swipe. Worth a
   check on a real phone.
-- **Before deploying the income change:** run the one-off script on the real database, once, so old
-  incomes and their dashboard totals move to the person:
+- **Right after deploying the income change:** run the one-off script on the real database once, so
+  old incomes and their dashboard totals move to the person. Run it after the new backend is live, not
+  before: the old backend refuses to save an income that has no house, so edits would fail in between.
   `NODE_ENV=stg DATABASE_NAME=<real db> npx ts-node -r tsconfig-paths/register src/scripts/move-income-to-person.ts`
   (tested on the test database; safe to run twice).

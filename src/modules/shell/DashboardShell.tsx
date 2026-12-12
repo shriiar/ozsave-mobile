@@ -122,7 +122,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
 
   const adminItems: NavItem[] = useMemo(() => {
     if (!hasHouse || !isAdmin) return [];
-    return [{ name: "Users & Invites", href: ROUTES.adminUsers, icon: "people-outline" }];
+    return [{ name: "Manage members", href: ROUTES.adminUsers, icon: "people-outline" }];
   }, [hasHouse, isAdmin]);
 
   function isActive(href: string) {

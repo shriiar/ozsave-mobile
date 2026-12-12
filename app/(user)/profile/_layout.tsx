@@ -1,6 +1,6 @@
 // app/(user)/profile/_layout.tsx
 //
-// The Profile tab is its own small stack, so pages opened from Profile (Users and invites) slide in
+// The Profile tab is its own small stack, so pages opened from Profile (Manage members) slide in
 // on top of it while the tab bar stays visible underneath, like any iOS app.
 import React from "react";
 import { Stack } from "expo-router";

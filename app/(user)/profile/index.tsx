@@ -1,8 +1,8 @@
 // app/(user)/profile.tsx
 //
 // Profile, in the same iOS grouped style as the forms:
-//   you (name, email) · HOUSE (name, every member, admin badge; "Users and invites" for the admin only)
-//   · Leave house · APPEARANCE (theme, glass style) · Log out
+//   you (name, email) · HOUSE (name, house code with Copy/Share, every member, admin badge;
+//   "Manage members" for the admin only) · Leave house · REQUESTS (admin only) · APPEARANCE · Log out
 import React, { useMemo, useState } from "react";
 import Toast from "react-native-toast-message";
 import {
@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../../../src/context/AuthContext";
 import { UserApi } from "../../../src/modules/user/api";
 import { AdminApi } from "../../../src/modules/admin/api";
+import { HouseCodeRow, JoinRequestsSection } from "../../../src/modules/house/HouseCodeSection";
 import { useTheme } from "../../../src/context/ThemeContext";
 import { ThemeToggle } from "../../../src/components/ThemeToggle";
 import { GlassStyleToggle } from "../../../src/components/GlassStyleToggle";
@@ -132,7 +133,7 @@ export default function ProfileScreen() {
 
   const me = (user as any)?._id as string | undefined;
   const house = (user as any)?.house as
-    | { name?: string; admin?: string | { _id: string }; members?: Member[] }
+    | { _id?: string; name?: string; admin?: string | { _id: string }; members?: Member[] }
     | null
     | undefined;
   const adminId = house?.admin
@@ -200,10 +201,10 @@ export default function ProfileScreen() {
       if (members.length > 1) {
         Alert.alert(
           "Make someone else the admin first",
-          `You're the admin of ${houseName}. Hand it over to another member in Users and invites, then you can leave.`,
+          `You're the admin of ${houseName}. Hand it over to another member in Manage members, then you can leave.`,
           [
             { text: "Not now", style: "cancel" },
-            { text: "Users and invites", onPress: () => router.push("/profile/users" as any) },
+            { text: "Manage members", onPress: () => router.push("/profile/users" as any) },
           ],
         );
         return;
@@ -358,6 +359,9 @@ export default function ProfileScreen() {
               </View>
             </View>
 
+            <Separator T={T} inset={16} />
+            <HouseCodeRow T={T} isAdmin={isAdmin} houseId={house._id ? String(house._id) : undefined} />
+
             {members.map((m) => {
               const isMe = String(m._id) === String(me);
               const isHouseAdmin = String(m._id) === adminId;
@@ -410,9 +414,9 @@ export default function ProfileScreen() {
               <>
                 <Separator T={T} inset={0} />
                 <NavRow
-                  icon="person-add"
+                  icon="people"
                   tint="#007AFF"
-                  label="Users and invites"
+                  label="Manage members"
                   onPress={() => router.push("/profile/users" as any)}
                   T={T}
                 />
@@ -447,11 +451,14 @@ export default function ProfileScreen() {
                 { color: T.muted, textAlign: "center", marginTop: 4 },
               ]}
             >
-              When a house admin invites you, you can join from your
-              invitations.
+              Ask someone in a house for its code, then paste it on the Home
+              tab to ask to join.
             </Text>
           </View>
         )}
+
+        {/* People asking to join with the code (admin only) */}
+        {house && isAdmin ? <JoinRequestsSection T={T} /> : null}
 
         {/* Appearance */}
         <SectionHeader title="APPEARANCE" T={T} />

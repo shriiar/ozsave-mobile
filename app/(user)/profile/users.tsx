@@ -1,6 +1,6 @@
 // app/(user)/profile/users.tsx
 //
-// Users and invites, opened from Profile (house admin only; AppTabsLayout sends anyone else back).
+// Manage members, opened from Profile (house admin only; AppTabsLayout sends anyone else back).
 // It lives in the Profile tab's stack, so the tab bar stays visible, and it gets the native iOS header:
 // a "‹ Profile" back button, swipe-back, and a slide in from the right.
 import React from "react";
@@ -17,7 +17,7 @@ export default function AdminUsersPage() {
             <Stack.Screen
                 options={{
                     headerShown: true,
-                    title: "Users and invites",
+                    title: "Manage members",
                     headerBackTitle: "Profile",
                     headerTintColor: isDark ? "#E0861C" : "#FF9500",
                     headerTitleStyle: { color: isDark ? "#FFFFFF" : "#000000" },

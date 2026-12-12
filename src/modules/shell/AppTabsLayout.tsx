@@ -82,7 +82,7 @@ export default function AppTabsLayout() {
       redirect(ROUTES.home);
       return;
     }
-    // Users and invites is for the house admin (also covers handing admin over while on that page)
+    // Manage members is for the house admin (also covers handing admin over while on that page)
     if (!isAdmin && pathname.startsWith(ADMIN_PATH)) {
       redirect(TAB_PATHS.profile);
       return;

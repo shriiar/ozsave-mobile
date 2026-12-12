@@ -365,8 +365,8 @@ export default function AddBillingModal({ open, onClose }: Props) {
                                 <Ionicons name="person-outline" size={14} color={T.muted} />
                                 <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
                                     {hasHouse
-                                        ? "This bill is just yours. To split bills, invite people to your house from Profile."
-                                        : "This bill is just yours. To split bills with others, ask a house admin to invite you."}
+                                        ? "This bill is just yours. To split bills, share your house code from Profile."
+                                        : "This bill is just yours. To split bills with others, join a house with its code on the Home tab."}
                                 </Text>
                             </View>
                         ) : (

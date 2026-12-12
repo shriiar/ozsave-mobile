@@ -311,8 +311,8 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                                     <Ionicons name="person-outline" size={14} color={T.muted} />
                                     <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
                                         {hasHouse
-                                            ? "This cost is just yours. To split costs, invite people to your house from Profile."
-                                            : "This cost is just yours. To split costs with others, ask a house admin to invite you."}
+                                            ? "This cost is just yours. To split costs, share your house code from Profile."
+                                            : "This cost is just yours. To split costs with others, join a house with its code on the Home tab."}
                                     </Text>
                                 </View>
                             ) : null}

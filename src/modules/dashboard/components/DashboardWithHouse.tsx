@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import Toast from "react-native-toast-message";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Animated,
   View,
@@ -275,11 +276,13 @@ export default function DashboardWithHouse({
   );
 
   const [pullRefreshing, setPullRefreshing] = useState(false);
+  const queryClient = useQueryClient();
 
   async function handlePullRefresh() {
     setPullRefreshing(true);
     try {
-      await onRefresh();
+      // Not in a house: also re-check a join request, so an approval shows up straight away
+      await Promise.all([onRefresh(), !house ? queryClient.refetchQueries({ queryKey: ["myJoinRequest"] }) : null]);
     } finally {
       setPullRefreshing(false);
     }
@@ -425,7 +428,7 @@ export default function DashboardWithHouse({
           <DashboardAiSummaryButton onPress={() => setSummaryOpen(true)} />
         </AnimatedCard> */}
 
-        {/* Not in a house: how to split costs with others (invites to accept, or start a house) */}
+        {/* Not in a house: how to split costs with others (join with a house code, or start a house) */}
         {!house ? (
           <AnimatedCard delay={0} revision={revision}>
             <JoinHouseCard />

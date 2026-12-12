@@ -21,9 +21,10 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 
 1. **Settle up first.** Removed by the admin or leaving on your own, money owing either way blocks it,
    and so does a running bill someone else pays that's split with only that person.
-2. **Bills they pay are deleted, after a question.** If any of their bills are shared with others, the
-   app asks first, naming only those shared bills ("Ben pays for a bill shared with others: Netflix…").
-   On yes, every repeating bill they pay is deleted, including ones just for themselves. Past costs stay.
+2. **Bills they pay move to someone else, after a question.** A bill they pay that others share passes to
+   the first other person in its split, who pays it from now on. The app asks first, naming each bill and
+   who gets it ("…who pays from now on: Netflix → Ava"). Bills just for themselves aren't mentioned and
+   are deleted. Past costs stay. (Like costs, the payer doesn't have to be in the split.)
 3. **Running bills others pay drop the person** from their split. Paused bills others pay are left alone.
 4. **Past costs keep the person, by name.** Their balance is zero, so nothing is owed. On those costs (and on
    payments with them) the amount, payer, split and delete are locked, because changing them would give
@@ -83,10 +84,12 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 |---|------|--------|-----|--------|
 | D1 | Bill shared by you, M and C; M removed | M kept in the split | M taken off (2 left) | ✅ |
 | D1b | Same, M leaves on their own | M kept | M taken off | ✅ |
-| D2 | Bill M pays, shared with you; remove M | Allowed, bill kept charging | Asks first (409, names the bill); on yes M is out and the bill is deleted | ✅ |
-| D2b | Same, M leaves on their own | Allowed | Same question for M; on yes the bill is deleted | ✅ |
-| D2c | M also has a bill just for themselves | n/a | Not named in the question, deleted too | ✅ |
-| D2d | M only has bills just for themselves | n/a | No question; removed, bills deleted | ✅ |
+| D2 | Bill M pays, shared with you; remove M | Allowed, bill kept charging | Asks first (409, names the bill and who gets it); on yes it passes to you and M is off it | ✅ |
+| D2b | Same, M leaves on their own | Allowed | Same question for M; on yes the bill passes on | ✅ |
+| D2c | M also has a bill just for themselves | n/a | Not named in the question, and deleted; the shared one moves | ✅ |
+| D2f | Split is M, Cara, you (in that order) | n/a | Cara, the first other person, takes it over | ✅ |
+| D2g | M pays a bill only you and Cara share | n/a | Passes to you, first in its split; split unchanged | ✅ |
+| D2d | M only has bills just for themselves | n/a | No question; removed, those bills deleted | ✅ |
 | D2e | M owes money and says yes to bills | n/a | Still blocked by the money first | ✅ |
 | D3 | Bill split with M only | Allowed | "The bill D3 gym is only split with Ben Member. Change who it's split with first." | ✅ |
 | D4 | Paused bill with M | Untouched | Untouched, removal allowed | ✅ |
@@ -99,7 +102,7 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 | # | Case | Before | Now | Status |
 |---|------|--------|-----|--------|
 | P1 | Planner totals | Every bill in the house, full price, even ones you're not part of | Only bills you share in, at your share ($30 Netflix split 2 → $15) | ✅ |
-| P2 | Payer of a shared bill leaves | Bill stayed | Gone from your planner; the app reloads right after removal | ✅ |
+| P2 | Payer of a shared bill leaves | Bill stayed | You take it over: your planner shows it, now all yours ($30); the app reloads right after removal | ✅ |
 
 ## E. What M sees
 

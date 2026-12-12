@@ -161,11 +161,11 @@ export default function ProfileScreen() {
       await refreshUser();
       Toast.show({ type: "success", text1: `You left ${houseName}`, position: "top" });
     } catch (err: any) {
-      // 409: you pay for bills shared with others. Ask, and on yes leave and delete those bills
+      // 409: you pay for bills shared with others. Ask, and on yes leave; each bill moves to its next sharer
       if (err?.response?.status === 409) {
-        Alert.alert("Your bills will be deleted", err?.response?.data?.message || "", [
+        Alert.alert("Your bills will move to someone else", err?.response?.data?.message || "", [
           { text: "Cancel", style: "cancel" },
-          { text: "Delete bills and leave", style: "destructive", onPress: () => performLeave(true) },
+          { text: "Move bills and leave", style: "destructive", onPress: () => performLeave(true) },
         ]);
         return;
       }

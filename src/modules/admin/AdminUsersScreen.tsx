@@ -235,11 +235,11 @@ export default function AdminUsersScreen() {
             queryClient.invalidateQueries();
             Toast.show({ type: "success", text1: `${m.name || "They"} was removed from the house`, position: "top" });
         } catch (err: any) {
-            // 409: they pay for bills shared with others. Ask, and on yes remove them and delete those bills
+            // 409: they pay for bills shared with others. Ask, and on yes remove them; each bill moves to its next sharer
             if (err?.response?.status === 409) {
-                Alert.alert("Their bills will be deleted", err?.response?.data?.message || "", [
+                Alert.alert("Their bills will move to someone else", err?.response?.data?.message || "", [
                     { text: "Cancel", style: "cancel" },
-                    { text: "Delete bills and remove", style: "destructive", onPress: () => removeMember(m, true) },
+                    { text: "Move bills and remove", style: "destructive", onPress: () => removeMember(m, true) },
                 ]);
                 return;
             }

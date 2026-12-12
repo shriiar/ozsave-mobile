@@ -109,7 +109,8 @@ export default function AppTabsLayout() {
           <NativeTabs.Trigger.Label hidden>Home</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
-        <NativeTabs.Trigger name="cost" listeners={scrollToTopIfActive(TAB_PATHS.cost)}>
+        {/* Costs and Bills belong to a house: without one these tabs are hidden (Income is the person's own) */}
+        <NativeTabs.Trigger name="cost" hidden={!hasHouse} listeners={scrollToTopIfActive(TAB_PATHS.cost)}>
           <NativeTabs.Trigger.Icon sf={{ default: "receipt", selected: "receipt.fill" }} md="receipt_long" />
           <NativeTabs.Trigger.Label hidden>Costs</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
@@ -119,7 +120,7 @@ export default function AppTabsLayout() {
           <NativeTabs.Trigger.Label hidden>Income</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
-        <NativeTabs.Trigger name="billing" listeners={scrollToTopIfActive(TAB_PATHS.billing)}>
+        <NativeTabs.Trigger name="billing" hidden={!hasHouse} listeners={scrollToTopIfActive(TAB_PATHS.billing)}>
           <NativeTabs.Trigger.Icon sf={{ default: "creditcard", selected: "creditcard.fill" }} md="credit_card" />
           <NativeTabs.Trigger.Label hidden>Billing</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>

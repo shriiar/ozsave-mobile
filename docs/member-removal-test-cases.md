@@ -128,6 +128,7 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 | I1 | A new income | Filed under the house | No house on it | ✅ |
 | I2 | M joins another house | n/a | Income list and dashboard total come with them | ✅ |
 | I3 | Someone with no house | Couldn't add income | Can add and see it; the Income tab opens without a house | ✅ |
+| I6 | Tabs with no house | Costs and Bills still opened | Hidden: only Home, Income and Profile show; they come back on joining a house, and go (landing on Home) when removed while on Costs (seen in the app) | ✅ |
 | I4 | A housemate | Couldn't see it | Still can't see, open or delete it | ✅ |
 | I5 | Edit and delete | Dashboard right | Still right (totals now kept per person) | ✅ |
 | E5 | M rejoins the same house | Old costs back | Old costs back, balances still $0 | ✅ |
@@ -161,5 +162,3 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
   incomes and their dashboard totals move to the person:
   `NODE_ENV=stg DATABASE_NAME=<real db> npx ts-node -r tsconfig-paths/register src/scripts/move-income-to-person.ts`
   (tested on the test database; safe to run twice).
-- **No house, other tabs:** Costs and Bills still open for someone with no house (the redirect doesn't
-  fire on a tab switch). Only Income and Profile are meant to.

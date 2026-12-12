@@ -20,7 +20,7 @@ const persister = createAsyncStoragePersister({
   key: "OZSAVE_RQ_CACHE",
 });
 
-/** Which user the saved cache belongs to, so one account never sees another's data. */
+/** Which user, in which house, the saved cache belongs to, so nobody sees data from another account or house. */
 const CACHE_OWNER_KEY = "OZSAVE_RQ_CACHE_OWNER";
 
 /**
@@ -34,15 +34,19 @@ export async function clearQueryCache() {
 }
 
 /**
- * Safety net for when a logout didn't finish (app killed, token expired while closed): once we know
- * who's signed in, a cache saved by someone else is thrown away before it can show.
+ * Called every time we learn who's signed in and which house they're in (app start, sign-in,
+ * refresh, app coming back to the front). If the saved cache belongs to another account, or to this
+ * account's previous house (they left, were removed or joined another house), it's thrown away, so
+ * old house data never shows. Returns true when it did that.
  */
-export async function claimQueryCache(userId: string) {
-  const owner = await AsyncStorage.getItem(CACHE_OWNER_KEY).catch(() => null);
-  if (owner === userId) return;
-  // Someone else's, or saved before owners were recorded: either way, not trusted
+export async function claimQueryCache(userId: string, houseId: string | null): Promise<boolean> {
+  const owner = `${userId}:${houseId ?? "none"}`;
+  const saved = await AsyncStorage.getItem(CACHE_OWNER_KEY).catch(() => null);
+  if (saved === owner) return false;
+  // Someone else's, another house's, or saved before owners were recorded: not trusted
   await clearQueryCache();
-  await AsyncStorage.setItem(CACHE_OWNER_KEY, userId).catch(() => {});
+  await AsyncStorage.setItem(CACHE_OWNER_KEY, owner).catch(() => {});
+  return true;
 }
 
 export async function initQueryPersistence() {

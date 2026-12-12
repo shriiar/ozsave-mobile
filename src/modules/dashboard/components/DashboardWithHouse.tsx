@@ -238,7 +238,7 @@ export default function DashboardWithHouse({
       text1: "Something went wrong",
       text2: error,
       position: "top",
-      autoHide: false,
+      visibilityTime: 5000, // goes away by itself; tap or swipe up to close sooner
       onPress: () => Toast.hide(),
     });
   }, [error]);

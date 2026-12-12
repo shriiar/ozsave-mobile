@@ -18,6 +18,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { typography } from "@/src/theme/typography";
 import { SectionHeader, Separator, useTokens, type Tokens } from "@/src/modules/cost/AddCostModal";
 import { useAdminUsers } from "./hooks/useAdminUsers";
+import { queryClient } from "../../lib/queryClient";
 import { AdminApi, type AdminSearchUser } from "./api";
 
 type Member = { _id: string; name?: string; email?: string };
@@ -223,15 +224,26 @@ export default function AdminUsersScreen() {
         );
     }
 
-    async function removeMember(m: Member) {
+    async function removeMember(m: Member, confirmBills = false) {
         setBusyId(m._id);
         try {
-            await AdminApi.removeMember(m._id);
+            await AdminApi.removeMember(m._id, confirmBills);
             // Members come from your profile, so reload it to drop them from the list
             await refreshUser().catch(() => {});
+            // Their bills may have been deleted and splits changed: every screen (dashboard, bills, costs)
+            // reloads next time it shows, instead of showing what it saved before
+            queryClient.invalidateQueries();
             Toast.show({ type: "success", text1: `${m.name || "They"} was removed from the house`, position: "top" });
         } catch (err: any) {
-            // The server says why (money to settle, bills they pay for), so show it in full
+            // 409: they pay for bills shared with others. Ask, and on yes remove them and delete those bills
+            if (err?.response?.status === 409) {
+                Alert.alert("Their bills will be deleted", err?.response?.data?.message || "", [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Delete bills and remove", style: "destructive", onPress: () => removeMember(m, true) },
+                ]);
+                return;
+            }
+            // Otherwise the server says why (money still to settle), so show it in full
             Alert.alert(
                 `Can't remove ${m.name || "them"} yet`,
                 err?.response?.data?.message || err?.message || "Please try again."

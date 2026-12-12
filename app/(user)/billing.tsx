@@ -460,7 +460,7 @@ export default function BillingScreen() {
         }
         if (shownErrorRef.current === message) return;
         shownErrorRef.current = message;
-        Toast.show({ type: "error", text1: "Something went wrong", text2: message, position: "top", autoHide: false, onPress: () => Toast.hide() });
+        Toast.show({ type: "error", text1: "Something went wrong", text2: message, position: "top", visibilityTime: 5000 /* goes away by itself; tap or swipe up to close sooner */, onPress: () => Toast.hide() });
     }, [q.error]);
 
     const all: BillingRow[] = useMemo(() => {

@@ -1,8 +1,17 @@
 // src/context/AuthContext.tsx
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
+import Toast from "react-native-toast-message";
 import * as SecureStore from "expo-secure-store";
 import { AuthApi } from "../modules/auth/api";
 import { userId, type User } from "../modules/auth/types";
+
+/** The house id whether the server sent the house populated or as a bare id. */
+function houseIdOf(u: User): string | null {
+  const h = (u as any)?.house;
+  if (!h) return null;
+  return String(h._id ?? h.id ?? h);
+}
 import { claimQueryCache, clearQueryCache } from "../lib/queryClient";
 
 type AuthContextType = {
@@ -100,6 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function hardLogout() {
     // single place to fully clear auth
+    Toast.hide(); // an error from the old account's screens shouldn't follow you to the sign-in page
     await removeToken();
     if (mountedRef.current) {
       setTokenState(null);
@@ -118,8 +128,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const me = await AuthApi.me();
       if (!mountedRef.current) return;
       // Before any screen shows: a cache saved by a different account is thrown away
+      // ...and so is one saved while they were in a different house (left, removed, or joined another)
       const id = userId(me);
-      if (id) await claimQueryCache(id);
+      if (id) await claimQueryCache(id, houseIdOf(me));
       if (!mountedRef.current) return;
       setUser(me);
     } catch (err: any) {
@@ -158,6 +169,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     })();
   }, []);
+
+  // Coming back to the app: re-check the account, so the house's members are current (someone may have
+  // left or been removed on another phone) and a house change clears old data (see claimQueryCache).
+  // At most once every 30 seconds.
+  const lastForegroundCheckRef = useRef(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active" || !token) return;
+      if (Date.now() - lastForegroundCheckRef.current < 30_000) return;
+      lastForegroundCheckRef.current = Date.now();
+      fetchUser({ onAuthFail: "logout" });
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   async function signup(name: string, email: string, password: string) {
     await AuthApi.signup({ name, email: email.trim().toLowerCase(), password });

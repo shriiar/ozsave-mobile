@@ -37,8 +37,9 @@ export const AdminApi = {
   },
 
   /** Takes this member out of the house (their past costs and balances stay as they are). */
-  async removeMember(userId: string): Promise<any> {
-    return apiRequest("PUT", `/admin/remove-user/${userId}`);
+  async removeMember(userId: string, confirmBills = false): Promise<any> {
+    // confirmBills: the admin agreed that bills this member pays (shared with others) get deleted
+    return apiRequest("PUT", `/admin/remove-user/${userId}${confirmBills ? "?confirmBills=true" : ""}`);
   },
 
   /** Makes this member the house admin; the current admin becomes a regular member. */

@@ -13,23 +13,22 @@ Ava (admin, Test House), Ben and Cara (members), Dan (admin, Other House), Eve (
 
 Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 
-**Result: 40 of 41 automatic cases pass, plus the app screens checked by hand. The one that fails (E4) needs a product decision.**
+**Result (second round): 45 of 46 automatic cases pass, plus the app screens checked by hand. The one that fails (E4, income) is left for a brainstorm.**
 
 ---
 
 ## The rules now
 
-1. **Leaving needs a clean slate.** Removed by the admin or leaving on your own, the same checks run:
-   - no money owing either way;
-   - you don't pay for a running bill;
-   - no running bill is split with you alone.
-   The message says exactly what's in the way.
-2. **Running bills drop the person** from their split, so later costs aren't shared with someone who left.
-   Paused and ended bills are left alone.
-3. **Past costs keep the person, by name.** Their balance is zero, so nothing is owed. On those costs (and on
+1. **Settle up first.** Removed by the admin or leaving on your own, money owing either way blocks it,
+   and so does a running bill someone else pays that's split with only that person.
+2. **Bills they pay are deleted, after a question.** If any of their bills are shared with others, the
+   app asks first, naming only those shared bills ("Ben pays for a bill shared with others: Netflix…").
+   On yes, every repeating bill they pay is deleted, including ones just for themselves. Past costs stay.
+3. **Running bills others pay drop the person** from their split. Paused bills others pay are left alone.
+4. **Past costs keep the person, by name.** Their balance is zero, so nothing is owed. On those costs (and on
    payments with them) the amount, payer, split and delete are locked, because changing them would give
    the person a debt nobody can settle. Name, category, date and notes can still change.
-4. **The admin must hand admin over before leaving.** They can't remove themselves.
+5. **The admin must hand admin over before leaving.** They can't remove themselves.
 
 ---
 
@@ -84,22 +83,32 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 |---|------|--------|-----|--------|
 | D1 | Bill shared by you, M and C; M removed | M kept in the split | M taken off (2 left) | ✅ |
 | D1b | Same, M leaves on their own | M kept | M taken off | ✅ |
-| D2 | Bill **paid by** M; remove M | Allowed | "Ben Member pays for the bill D2 internet. Change who pays first." | ✅ |
-| D2b | Same, M tries to leave | Allowed | "You pay for the bill … Change who pays first." | ✅ |
+| D2 | Bill M pays, shared with you; remove M | Allowed, bill kept charging | Asks first (409, names the bill); on yes M is out and the bill is deleted | ✅ |
+| D2b | Same, M leaves on their own | Allowed | Same question for M; on yes the bill is deleted | ✅ |
+| D2c | M also has a bill just for themselves | n/a | Not named in the question, deleted too | ✅ |
+| D2d | M only has bills just for themselves | n/a | No question; removed, bills deleted | ✅ |
+| D2e | M owes money and says yes to bills | n/a | Still blocked by the money first | ✅ |
 | D3 | Bill split with M only | Allowed | "The bill D3 gym is only split with Ben Member. Change who it's split with first." | ✅ |
 | D4 | Paused bill with M | Untouched | Untouched, removal allowed | ✅ |
 | D5 | Edit a paused bill that still has M | Failed | Saves | ✅ |
-| D6 | Bills page "your share" after D1 | Not checked on screen | Uses the bill's split, which now has one less person | ⬜ |
+| D6 | Bills page "your share" after D1 | Not checked | $10 → $15 when the 3-way bill became 2-way (seen in the app) | ✅ |
 | D7 | The real hourly bill job, after removal | Cost split with M | Cost split between the 2 left | ✅ |
+
+## P. Dashboard bills planner
+
+| # | Case | Before | Now | Status |
+|---|------|--------|-----|--------|
+| P1 | Planner totals | Every bill in the house, full price, even ones you're not part of | Only bills you share in, at your share ($30 Netflix split 2 → $15) | ✅ |
+| P2 | Payer of a shared bill leaves | Bill stayed | Gone from your planner; the app reloads right after removal | ✅ |
 
 ## E. What M sees
 
 | # | Case | Before | Now | Status |
 |---|------|--------|-----|--------|
 | E1 | M's app calls profile, costs, bills, balances, incomes | Not tested | All 200, nothing from the old house | ✅ |
-| E2 | M reopens the app | Setup screen | Not re-checked on screen | ⬜ |
-| E3 | M's saved (cached) screens | Cache is per account, so old house data can show until refresh | Not changed | ⬜ |
-| E4 | M's own income after leaving | List goes **empty**: incomes are filed under the house | Same | 🟡 decide |
+| E2 | M reopens the app | Setup screen | Setup screen, no old data (seen in the app) | ✅ |
+| E3 | M's saved (cached) screens | Old house data could show | Saved data is tied to account and house; a house change clears it (Costs and Bills empty after leaving) | ✅ |
+| E4 | M's own income after leaving | List goes **empty**: incomes are filed under the house | Same | 🟡 brainstorm |
 | E5 | M rejoins the same house | Old costs back | Old costs back, balances still $0 | ✅ |
 | E6 | M joins a different house | Old house hidden | Hidden | ✅ |
 | E7 | M's other pending invites | Not tested | Skipped: someone in a house can't be invited | ⬜ |
@@ -110,23 +119,24 @@ Status: ✅ passes · ❌ fails · 🟡 needs a decision · ⬜ not tested
 |---|------|--------|-----|--------|
 | F1 | Add cost with M selected after M was removed | "Invalid request" | "Someone on this isn't in the house any more. Refresh and try again." | ✅ |
 | F1b | Pay M after they were removed | "Invalid request" | "That person isn't in the house any more. Refresh and try again." | ✅ |
-| F2 | Member list cached on another phone | Shows M until refresh | Not changed | ⬜ |
+| F2 | Member list on another phone | Showed M until refresh | Updates when the app comes back to the front (at most every 30s); push notifications later | ✅ |
 | F3 | Admin's view after removing | List updates | Same | ✅ |
+| F5 | Error message after logging out | Stayed on the sign-in screen | Closes after 5 seconds, and on logout | ✅ |
+| F6 | Member taps "Leave house" | No button | Asks, then leaves; blocked with the reason while owing (seen in the app) | ✅ |
+| F7 | Admin taps "Leave house" | n/a | "Make someone else the admin first" (or "you're the only member") | ✅ |
 | F4 | Removal blocked, seen in the app | n/a | Alert: "Can't remove Cara Member yet: Cara Member still has $28.00 to settle up in this house." | ✅ |
 
 ---
 
 ## Still open
 
-- **E4, income (decision):** incomes are filed under the house. Someone who leaves loses sight of their
-  own income history, and gets it back only if they rejoin. Options:
-  - (a) make income personal: list by owner only, so it follows the person;
-  - (b) keep it as it is.
-  (a) is a small change, but the dashboard's income numbers would then include income added in an earlier
-  house.
-- **No "Leave house" button in the app.** The server endpoint now has the safeguards, but members have no
-  way to leave from the app.
-- **E3 / F2:** saved screens can show the old house until a refresh. Clearing the cache when the house
-  changes would fix both.
-- **Not part of this work:** pull-to-refresh on Costs didn't fire from the simulator's swipe, so the list
-  stayed on its saved copy. Worth a check on a real phone.
+- **E4, income:** incomes are filed under the house, so someone who leaves can't see their own income
+  history. They'll need it in their next house. To brainstorm.
+- **Notifications:** "Ben left the house" pushed to the others, so their app reloads without them
+  having to come back to it.
+- **An admin alone in a house can't leave**: there's nobody to hand admin over to. Decide whether they
+  can delete the house, or just leave it.
+- **D3:** a bill someone else pays, split with only the leaver, still blocks leaving. We haven't
+  decided what should happen to it.
+- **Not part of this work:** pull-to-refresh on Costs didn't fire from the simulator's swipe. Worth a
+  check on a real phone.

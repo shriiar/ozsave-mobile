@@ -2,8 +2,9 @@
 //
 // Profile, in the same iOS grouped style as the forms:
 //   you (name, email) · HOUSE (name, every member, admin badge; "Users and invites" for the admin only)
-//   · APPEARANCE (theme, glass style) · Log out
-import React, { useMemo } from "react";
+//   · Leave house · APPEARANCE (theme, glass style) · Log out
+import React, { useMemo, useState } from "react";
+import Toast from "react-native-toast-message";
 import {
   View,
   Text,
@@ -20,6 +21,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "../../../src/context/AuthContext";
+import { UserApi } from "../../../src/modules/user/api";
 import { useTheme } from "../../../src/context/ThemeContext";
 import { ThemeToggle } from "../../../src/components/ThemeToggle";
 import { GlassStyleToggle } from "../../../src/components/GlassStyleToggle";
@@ -119,7 +121,7 @@ function NavRow({
 }
 
 export default function ProfileScreen() {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const T = useTokens(isDark);
@@ -147,6 +149,63 @@ export default function ProfileScreen() {
       (a, b) => rank(a) - rank(b) || (a.name ?? "").localeCompare(b.name ?? ""),
     );
   }, [house?.members, me, adminId]);
+
+  const [leaving, setLeaving] = useState(false);
+  const houseName = house?.name || "this house";
+
+  async function performLeave(confirmBills = false) {
+    setLeaving(true);
+    try {
+      await UserApi.leaveHouse(confirmBills);
+      // Re-reading the account drops the house; the old house's saved data is cleared with it
+      await refreshUser();
+      Toast.show({ type: "success", text1: `You left ${houseName}`, position: "top" });
+    } catch (err: any) {
+      // 409: you pay for bills shared with others. Ask, and on yes leave and delete those bills
+      if (err?.response?.status === 409) {
+        Alert.alert("Your bills will be deleted", err?.response?.data?.message || "", [
+          { text: "Cancel", style: "cancel" },
+          { text: "Delete bills and leave", style: "destructive", onPress: () => performLeave(true) },
+        ]);
+        return;
+      }
+      Alert.alert(
+        "You can't leave yet",
+        err?.response?.data?.message || err?.message || "Please try again.",
+      );
+    } finally {
+      setLeaving(false);
+    }
+  }
+
+  function handleLeave() {
+    if (leaving) return;
+    // A house always has an admin: they hand it over first (and can't leave a house they're alone in)
+    if (isAdmin) {
+      const others = members.length > 1;
+      Alert.alert(
+        "Make someone else the admin first",
+        others
+          ? `You're the admin of ${houseName}. Hand it over to another member in Users and invites, then you can leave.`
+          : `You're the only member of ${houseName}, so there's no one to hand it over to.`,
+        others
+          ? [
+              { text: "Not now", style: "cancel" },
+              { text: "Users and invites", onPress: () => router.push("/profile/users" as any) },
+            ]
+          : [{ text: "OK" }],
+      );
+      return;
+    }
+    Alert.alert(
+      `Leave ${houseName}?`,
+      "You'll lose access to this house's costs, bills and balances. Your past costs stay with the house. You need to be settled up first.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Leave", style: "destructive", onPress: () => performLeave() },
+      ],
+    );
+  }
 
   async function performLogout() {
     try {
@@ -337,6 +396,18 @@ export default function ProfileScreen() {
                 />
               </>
             ) : null}
+
+            <Separator T={T} inset={0} />
+            <Pressable
+              onPress={handleLeave}
+              disabled={leaving}
+              style={({ pressed }) => [styles.leaveRow, pressed ? { backgroundColor: T.chip } : null]}
+              accessibilityRole="button"
+            >
+              <Text style={[typography.body, { color: T.danger, opacity: leaving ? 0.5 : 1 }]}>
+                {leaving ? "Leaving…" : "Leave house"}
+              </Text>
+            </Pressable>
           </View>
         ) : (
           <View
@@ -407,6 +478,7 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   card: { borderRadius: 14, overflow: "hidden" },
+  leaveRow: { paddingVertical: 13, alignItems: "center" },
   meCard: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16 },
   photo: { width: 60, height: 60, borderRadius: 30 },
   avatar: { alignItems: "center", justifyContent: "center" },

@@ -27,7 +27,7 @@ function rangeDays(range: RangeKey) {
   return range === "7d" ? 7 : range === "14d" ? 14 : 30;
 }
 
-export default function DashboardProvider({ house }: { house: House }) {
+export default function DashboardProvider({ house }: { house: House | null }) {
   const [range, setRange] = useState<RangeKey>("7d");
   const [anchor, setAnchor] = useState(todayKey());
 
@@ -35,7 +35,7 @@ export default function DashboardProvider({ house }: { house: House }) {
   const canGoForward = anchor < today;
 
   const period = usePeriodDashboard(range, anchor);
-  const balances = useDashboardBalances();
+  const balances = useDashboardBalances(!!house);
 
   const isError = period.isError || balances.isError;
   const isFetching = period.isFetching || balances.isFetching;

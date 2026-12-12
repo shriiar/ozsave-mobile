@@ -65,9 +65,10 @@ function firstName(name?: string) {
     return (name ?? "").trim().split(/\s+/)[0] || "Someone";
 }
 
-function validate(form: FormState): Errors {
+/** solo: nobody to split with, so who paid and who shares aren't asked (they're you). */
+function validate(form: FormState, solo = false): Errors {
     const e: Errors = {};
-    if (!form.paidBy) e.paidBy = "Choose who paid.";
+    if (!solo && !form.paidBy) e.paidBy = "Choose who paid.";
     const name = form.name.trim();
     if (!name) e.name = "Name is required.";
     else if (name.length < 3) e.name = "Name needs at least 3 characters.";
@@ -75,7 +76,7 @@ function validate(form: FormState): Errors {
     if (!form.amount) e.amount = "Amount is required.";
     else if (!(Number(form.amount) > 0)) e.amount = "Amount must be more than $0.";
     if (!form.category) e.category = "Choose a category.";
-    if (!form.sharedBy.length) e.sharedBy = "Choose at least 1 person.";
+    if (!solo && !form.sharedBy.length) e.sharedBy = "Choose at least 1 person.";
     return e;
 }
 
@@ -88,6 +89,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
 
     const members: Member[] = useMemo(() => ((user as any)?.house?.members ?? []) as Member[], [user]);
     const currentUserId = (user as any)?._id as string | undefined;
+    const hasHouse = !!(user as any)?.house;
 
     const update = useUpdateCost();
     const saving = update.isPending;
@@ -165,11 +167,14 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
         const people = [cost.paidBy, ...(cost.sharedBy ?? [])].filter(Boolean) as any[];
         const seen = new Set<string>();
         return people
-            .filter((p) => !inHouse.has(String(p._id)) && !seen.has(String(p._id)) && seen.add(String(p._id)))
+            // (never you: with no house you aren't "in" one, but it's still your cost)
+            .filter((p) => String(p._id) !== currentUserId && !inHouse.has(String(p._id)) && !seen.has(String(p._id)) && seen.add(String(p._id)))
             .map((p) => ({ _id: String(p._id), name: p.name ?? "Former member", email: p.email ?? "", left: true }));
-    }, [cost, members]);
+    }, [cost, members, currentUserId]);
     const chipMembers = useMemo(() => [...members, ...former], [members, former]);
     const moneyLocked = former.length > 0;
+    // Nobody but you to pick (no house, or alone in one): it's just your cost, so the pickers are hidden
+    const solo = new Set([...chipMembers.map((m) => String(m._id)), currentUserId ?? ""]).size <= 1;
     const formerNames = former.map((m) => (m.name || "").split(" ")[0]).join(" and ");
 
     function set<K extends keyof FormState>(field: K, value: FormState[K]) {
@@ -183,7 +188,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
         });
     }
 
-    const errors = validate(form);
+    const errors = validate(form, solo);
     const shown: Errors = showErrors ? errors : {};
 
     /** X button, swipe down (when changed) and Android back all come through here. */
@@ -206,7 +211,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
             onClose(); // nothing changed, nothing to send
             return;
         }
-        const e = validate(form);
+        const e = validate(form, solo);
         if (Object.keys(e).length) {
             setShowErrors(true);
             if (e.paidBy) scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -219,8 +224,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                     name: form.name.trim(),
                     amount: Number(form.amount),
                     category: form.category,
-                    paidBy: form.paidBy,
-                    sharedBy: form.sharedBy,
+                    ...(solo ? {} : { paidBy: form.paidBy, sharedBy: form.sharedBy }),
                     date: new Date(form.date).toISOString(),
                     notes: form.notes.trim() || undefined,
                 },
@@ -288,16 +292,30 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                             <SectionHeader title="DETAILS" T={T} />
                             <View style={[styles.card, { backgroundColor: T.card }, shown.paidBy ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
                                 <DateRow valueYmd={form.date} onChangeYmd={(v) => set("date", v)} disabled={saving} isDark={isDark} T={T} />
-                                <Separator T={T} />
-                                <PaidByRow
-                                    members={chipMembers}
-                                    paidBy={form.paidBy}
-                                    onPaidBy={(id) => set("paidBy", id)}
-                                    error={shown.paidBy}
-                                    disabled={saving || moneyLocked}
-                                    T={T}
-                                />
+                                {solo ? null : (
+                                    <>
+                                        <Separator T={T} />
+                                        <PaidByRow
+                                            members={chipMembers}
+                                            paidBy={form.paidBy}
+                                            onPaidBy={(id) => set("paidBy", id)}
+                                            error={shown.paidBy}
+                                            disabled={saving || moneyLocked}
+                                            T={T}
+                                        />
+                                    </>
+                                )}
                             </View>
+                            {solo ? (
+                                <View style={styles.soloHint}>
+                                    <Ionicons name="person-outline" size={14} color={T.muted} />
+                                    <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
+                                        {hasHouse
+                                            ? "This cost is just yours. To split costs, invite people to your house from Profile."
+                                            : "This cost is just yours. To split costs with others, ask a house admin to invite you."}
+                                    </Text>
+                                </View>
+                            ) : null}
 
                             {/* The item */}
                             <SectionHeader title="ITEM" T={T} />
@@ -334,17 +352,21 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                                 ) : null}
                                 <Separator T={T} />
 
-                                {/* Who shares it */}
-                                <SharedByRow
-                                    members={chipMembers}
-                                    sharedBy={form.sharedBy}
-                                    onToggle={toggleShared}
-                                    onEveryone={() => set("sharedBy", members.map((m) => m._id))}
-                                    error={shown.sharedBy}
-                                    disabled={saving || moneyLocked}
-                                    T={T}
-                                />
-                                <Separator T={T} />
+                                {/* Who shares it (nobody to pick when it's just you) */}
+                                {solo ? null : (
+                                    <>
+                                        <SharedByRow
+                                            members={chipMembers}
+                                            sharedBy={form.sharedBy}
+                                            onToggle={toggleShared}
+                                            onEveryone={() => set("sharedBy", members.map((m) => m._id))}
+                                            error={shown.sharedBy}
+                                            disabled={saving || moneyLocked}
+                                            T={T}
+                                        />
+                                        <Separator T={T} />
+                                    </>
+                                )}
 
                                 {/* Category + notes toggle */}
                                 <View style={styles.itemBottom}>

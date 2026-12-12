@@ -141,48 +141,52 @@ export default function CostFilterModal({ open, members, draft, setDraft, onAppl
                 </View>
 
                 <ScrollView style={{ flex: 1 }} contentContainerStyle={costFormStyles.body}>
-                    {/* Paid by */}
-                    <SectionHeader title="PAID BY" T={T} />
-                    <View style={[costFormStyles.card, { backgroundColor: T.card }]}>
-                        <View style={costFormStyles.sharedRow}>
-                            <ChipSlider T={T}>
-                                <Pressable
-                                    onPress={() => set({ paidBy: "all", onlyMine: false })}
-                                    style={({ pressed }) => [
-                                        costFormStyles.memberChip,
-                                        styles.anyoneChip,
-                                        {
-                                            backgroundColor: draft.paidBy === "all" && !draft.onlyMine ? T.accentSoft : T.chip,
-                                            opacity: pressed ? 0.75 : 1,
-                                        },
-                                    ]}
-                                >
-                                    <Text
-                                        style={[
-                                            typography.footnoteEmphasized,
-                                            { color: draft.paidBy === "all" && !draft.onlyMine ? T.accent : T.text },
-                                        ]}
-                                    >
-                                        Anyone
-                                    </Text>
-                                </Pressable>
-                                {people.map((m) => {
-                                    // An old "Only mine" filter means the same as "You"
-                                    const selected = draft.paidBy === m._id || (draft.onlyMine && m._id === currentUserId);
-                                    return (
-                                        <MemberChip
-                                            key={m._id}
-                                            member={m}
-                                            selected={selected}
-                                            onPress={() => set({ paidBy: m._id, onlyMine: false })}
-                                            disabled={false}
-                                            T={T}
-                                        />
-                                    );
-                                })}
-                            </ChipSlider>
-                        </View>
-                    </View>
+                    {/* Paid by (only when there's someone besides you to pick) */}
+                    {people.length > 1 ? (
+                        <>
+                            <SectionHeader title="PAID BY" T={T} />
+                            <View style={[costFormStyles.card, { backgroundColor: T.card }]}>
+                                <View style={costFormStyles.sharedRow}>
+                                    <ChipSlider T={T}>
+                                        <Pressable
+                                            onPress={() => set({ paidBy: "all", onlyMine: false })}
+                                            style={({ pressed }) => [
+                                                costFormStyles.memberChip,
+                                                styles.anyoneChip,
+                                                {
+                                                    backgroundColor: draft.paidBy === "all" && !draft.onlyMine ? T.accentSoft : T.chip,
+                                                    opacity: pressed ? 0.75 : 1,
+                                                },
+                                            ]}
+                                        >
+                                            <Text
+                                                style={[
+                                                    typography.footnoteEmphasized,
+                                                    { color: draft.paidBy === "all" && !draft.onlyMine ? T.accent : T.text },
+                                                ]}
+                                            >
+                                                Anyone
+                                            </Text>
+                                        </Pressable>
+                                        {people.map((m) => {
+                                            // An old "Only mine" filter means the same as "You"
+                                            const selected = draft.paidBy === m._id || (draft.onlyMine && m._id === currentUserId);
+                                            return (
+                                                <MemberChip
+                                                    key={m._id}
+                                                    member={m}
+                                                    selected={selected}
+                                                    onPress={() => set({ paidBy: m._id, onlyMine: false })}
+                                                    disabled={false}
+                                                    T={T}
+                                                />
+                                            );
+                                        })}
+                                    </ChipSlider>
+                                </View>
+                            </View>
+                        </>
+                    ) : null}
 
                     {/* Category + date */}
                     <SectionHeader title="SHOW" T={T} />

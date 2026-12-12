@@ -536,6 +536,12 @@ export default function AddCostModal({ open, onClose }: Props) {
 
     const members: Member[] = useMemo(() => ((user as any)?.house?.members ?? []) as Member[], [user]);
     const currentUserId = (user as any)?._id as string | undefined;
+    const hasHouse = !!(user as any)?.house;
+    /**
+     * Nobody to split with (no house, or alone in one): every cost is just yours, so "Paid by" and
+     * "Shared by" are hidden and left out of the request (the backend fills in you).
+     */
+    const solo = members.length <= 1;
     /** New items are shared by just you; tap housemates in per item (or use "Everyone"). */
     const defaultSharedBy = (): string[] => (currentUserId ? [currentUserId] : members.map((m) => m._id));
 
@@ -756,7 +762,7 @@ export default function AddCostModal({ open, onClose }: Props) {
     /* ---- validation ---- */
     function validate(): FormErrors {
         const result: FormErrors = { items: {}, count: 0 };
-        if (!paidBy) {
+        if (!solo && !paidBy) {
             result.paidBy = "Choose who paid.";
             result.count++;
         }
@@ -769,7 +775,7 @@ export default function AddCostModal({ open, onClose }: Props) {
             if (!it.amount) e.amount = "Amount is required.";
             else if (!(Number(it.amount) > 0)) e.amount = "Amount must be more than $0.";
             if (!it.category) e.category = "Choose a category.";
-            if (!it.sharedBy.length) e.sharedBy = "Choose at least 1 person.";
+            if (!solo && !it.sharedBy.length) e.sharedBy = "Choose at least 1 person.";
             const n = Object.keys(e).length;
             if (n) {
                 result.items[it.key] = e;
@@ -795,8 +801,7 @@ export default function AddCostModal({ open, onClose }: Props) {
             name: it.name.trim(),
             amount: Number(it.amount),
             category: it.category,
-            paidBy,
-            sharedBy: it.sharedBy,
+            ...(solo ? {} : { paidBy, sharedBy: it.sharedBy }),
             date: new Date(date).toISOString(),
             notes: it.notes.trim() || undefined,
         }));
@@ -806,10 +811,6 @@ export default function AddCostModal({ open, onClose }: Props) {
 
     function handleSave() {
         setError(null);
-        if (!members.length) {
-            setError({ title: "Can’t save", message: "No members in this house. You cannot add a cost yet." });
-            return;
-        }
         const e = validate();
         if (e.count) {
             setShowErrors(true);
@@ -929,16 +930,30 @@ export default function AddCostModal({ open, onClose }: Props) {
                             onLayout={(ev) => (fieldY.current.details = ev.nativeEvent.layout.y)}
                         >
                             <DateRow valueYmd={date} onChangeYmd={setDate} disabled={busy} isDark={isDark} T={T} />
-                            <Separator T={T} />
-                            <PaidByRow
-                                members={members}
-                                paidBy={paidBy}
-                                onPaidBy={setPaidBy}
-                                error={shown.paidBy}
-                                disabled={busy}
-                                T={T}
-                            />
+                            {solo ? null : (
+                                <>
+                                    <Separator T={T} />
+                                    <PaidByRow
+                                        members={members}
+                                        paidBy={paidBy}
+                                        onPaidBy={setPaidBy}
+                                        error={shown.paidBy}
+                                        disabled={busy}
+                                        T={T}
+                                    />
+                                </>
+                            )}
                         </View>
+                        {solo ? (
+                            <View style={styles.soloHint}>
+                                <Ionicons name="person-outline" size={14} color={T.muted} />
+                                <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
+                                    {hasHouse
+                                        ? "This cost is just yours. To split costs, invite people to your house from Profile."
+                                        : "This cost is just yours. To split costs with others, ask a house admin to invite you."}
+                                </Text>
+                            </View>
+                        ) : null}
 
                         {/* Items heading (always shown), then after a scan each item eases in one by one */}
                         <SectionHeader
@@ -946,7 +961,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                             right={<Text style={[typography.footnoteEmphasized, { color: T.text }]}>{money(total)}</Text>}
                             T={T}
                         />
-                        {items.length > 1 ? (
+                        {items.length > 1 && !solo ? (
                             <View style={styles.bulkRow}>
                                 <Text style={[typography.footnote, { color: T.muted }]}>Share all items with</Text>
                                 <Pressable disabled={busy} onPress={() => shareAllItemsWith(members.map((m) => m._id))} hitSlop={8}>
@@ -1012,17 +1027,21 @@ export default function AddCostModal({ open, onClose }: Props) {
                                 ) : null}
                                 <Separator T={T} />
 
-                                {/* Who shares this item */}
-                                <SharedByRow
-                                    members={members}
-                                    sharedBy={it.sharedBy}
-                                    onToggle={(id) => toggleItemShared(it.key, id)}
-                                    onEveryone={() => updateItem(it.key, { sharedBy: members.map((m) => m._id) })}
-                                    error={itErr.sharedBy}
-                                    disabled={busy}
-                                    T={T}
-                                />
-                                <Separator T={T} />
+                                {/* Who shares this item (nobody to pick when it's just you) */}
+                                {solo ? null : (
+                                    <>
+                                        <SharedByRow
+                                            members={members}
+                                            sharedBy={it.sharedBy}
+                                            onToggle={(id) => toggleItemShared(it.key, id)}
+                                            onEveryone={() => updateItem(it.key, { sharedBy: members.map((m) => m._id) })}
+                                            error={itErr.sharedBy}
+                                            disabled={busy}
+                                            T={T}
+                                        />
+                                        <Separator T={T} />
+                                    </>
+                                )}
 
                                 {/* Category + actions */}
                                 <View style={styles.itemBottom}>
@@ -1187,6 +1206,7 @@ const styles = StyleSheet.create({
     sliderFadeRight: { right: 0, width: 52, alignItems: "flex-end", justifyContent: "center", paddingRight: 10 },
     chipSliderContent: { flexDirection: "row", gap: 8, paddingHorizontal: 16 },
     bulkRow: { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 16, marginTop: -4 },
+    soloHint: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingHorizontal: 16, marginTop: 8 },
     iconBtn: { height: 32, width: 32, alignItems: "center", justifyContent: "center" },
 
     notesInput: { ...typography.body, minHeight: 64, paddingHorizontal: 16, paddingVertical: 12, textAlignVertical: "top" },

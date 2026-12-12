@@ -27,6 +27,7 @@ import type { IncomeTypeInsights, IncomeTypePieItem } from "./period/IncomeTypeS
 import { IncomeBreakdownCard } from "./period/IncomeBreakdownCard";
 import { PeriodSummaryCards } from "./period/PeriodSummaryCards";
 import DashboardBalancesCard from "./period/DashboardBalancesCard";
+import { JoinHouseCard } from "./period/JoinHouseCard";
 import { TrendVsPreviousCard } from "./period/TrendVsPreviousCard";
 import { WidgetStack } from "./period/WidgetStack";
 import { SmartAlertsCard } from "./period/SmartAlertsCard";
@@ -373,14 +374,6 @@ export default function DashboardWithHouse({
     };
   }, [period]);
 
-  if (!house) {
-    return (
-      <View style={[styles.screen, { backgroundColor: T.bg }]}>
-        <Text style={{ color: T.muted, padding: 16 }}>No house data available.</Text>
-      </View>
-    );
-  }
-
   return (
     <View key={remountKey} style={[styles.screen, { backgroundColor: T.bg }]} onLayout={onLayout}>
       <DashboardHeader
@@ -432,6 +425,13 @@ export default function DashboardWithHouse({
           <DashboardAiSummaryButton onPress={() => setSummaryOpen(true)} />
         </AnimatedCard> */}
 
+        {/* Not in a house: how to split costs with others (invites to accept, or start a house) */}
+        {!house ? (
+          <AnimatedCard delay={0} revision={revision}>
+            <JoinHouseCard />
+          </AnimatedCard>
+        ) : null}
+
         <AnimatedCard delay={30} revision={revision}>
           <PeriodSummaryCards
             rangeLabel={rangeMeta.label}
@@ -451,22 +451,27 @@ export default function DashboardWithHouse({
           <DashboardBarChart data={barData} />
         </AnimatedCard>
 
-        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-          Bills
-        </Text>
+        {/* Bills and balances belong to a house */}
+        {house ? (
+          <>
+            <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+              Bills
+            </Text>
 
-        <AnimatedCard delay={90} revision={revision}>
-          <BillingSavingsPlannerCard data={period?.billingSavingsPlanner} />
-        </AnimatedCard>
+            <AnimatedCard delay={90} revision={revision}>
+              <BillingSavingsPlannerCard data={period?.billingSavingsPlanner} />
+            </AnimatedCard>
 
-        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-          Balances
-        </Text>
+            <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+              Balances
+            </Text>
 
-        {/* Who owes who (always all-time, not tied to the selected range) */}
-        <AnimatedCard delay={105} revision={revision}>
-          <DashboardBalancesCard house={house as any} />
-        </AnimatedCard>
+            {/* Who owes who (always all-time, not tied to the selected range) */}
+            <AnimatedCard delay={105} revision={revision}>
+              <DashboardBalancesCard house={house as any} />
+            </AnimatedCard>
+          </>
+        ) : null}
 
         <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
           Breakdown

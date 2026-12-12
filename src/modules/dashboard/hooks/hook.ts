@@ -31,8 +31,10 @@ export function usePeriodDashboard(range: RangeKey, anchor?: string) {
   });
 }
 
-export function useDashboardBalances() {
+/** enabled: false when not in a house (nobody to owe). */
+export function useDashboardBalances(enabled = true) {
   return useQuery<DashboardBalancesResponse>({
+    enabled,
     queryKey: dashboardKeys.balances,
     queryFn: () => DashboardApi.getBalances(),
     placeholderData: (prev) => prev,

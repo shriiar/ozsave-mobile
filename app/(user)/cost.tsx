@@ -206,7 +206,7 @@ function shortDate(iso: string) {
  * The list only contains costs you paid or share. Paybacks are settled elsewhere (dashboard balances),
  * so the row just says what part of the cost is yours.
  */
-function costPosition(item: CostRow, currentUserId: string | undefined, payerName: string) {
+function costPosition(item: CostRow, currentUserId: string | undefined, payerName: string, alone = false) {
     const share = item.includesMe === false ? 0 : item.userShare;
     const line = share > 0 ? `your share ${money(share)}` : "not your share";
 
@@ -215,6 +215,8 @@ function costPosition(item: CostRow, currentUserId: string | undefined, payerNam
 
     const paidByMe = !!currentUserId && String(item.paidBy) === String(currentUserId);
     const n = item.sharedCount ?? 0;
+    // Nobody to split with: every cost is just yours, so saying so on each row is noise
+    if (alone && paidByMe && n <= 1) return { who: "", line, mine: share > 0 };
     let who: string;
     if (paidByMe) {
         if (item.includesMe) who = n <= 1 ? "You paid · just you" : `You paid · split ${n} ways`;
@@ -230,6 +232,7 @@ function CostCard({
     isDark,
     currentUserId,
     payerName,
+    alone,
     heading,
     isFirst,
     isLast,
@@ -244,6 +247,8 @@ function CostCard({
     isDark: boolean;
     currentUserId?: string;
     payerName: string;
+    /** No housemates (no house, or alone in one) */
+    alone?: boolean;
     /** Day heading to show above this row (first row of a day), or null. */
     heading: string | null;
     /** First / last row of its day group: gets the rounded top / bottom corners. */
@@ -278,7 +283,7 @@ function CostCard({
         [isDark]
     );
 
-    const pos = costPosition(item, currentUserId, payerName);
+    const pos = costPosition(item, currentUserId, payerName, alone);
     const second = [pos.who, showDate ? shortDate(item.date) : ""].filter(Boolean).join(" · ");
     // Your share reads a touch stronger than "not your share", but both stay grey.
     const lineColor = pos.mine ? T.secondary : T.muted;
@@ -785,6 +790,7 @@ export default function CostScreen() {
                                 isDark={isDark}
                                 currentUserId={currentUserId}
                                 payerName={String(payer?.name || (item as any).paidByName || "Someone").split(" ")[0]}
+                                alone={members.length <= 1}
                                 heading={byDate && isFirst ? dayLabel(item.date) : null}
                                 isFirst={isFirst}
                                 isLast={isLast}

@@ -76,7 +76,8 @@ export default function AppTabsLayout() {
       return;
     }
     // Without a house, Home (set-up), Income (it's the person's own) and Profile still work
-    const openWithoutHouse = pathname === ROUTES.home || pathname.startsWith(TAB_PATHS.income) || pathname === TAB_PATHS.profile;
+    const openWithoutHouse =
+      pathname === ROUTES.home || pathname.startsWith(TAB_PATHS.income) || pathname.startsWith(TAB_PATHS.cost) || pathname === TAB_PATHS.profile;
     if (!hasHouse && !openWithoutHouse) {
       redirect(ROUTES.home);
       return;
@@ -109,8 +110,8 @@ export default function AppTabsLayout() {
           <NativeTabs.Trigger.Label hidden>Home</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
-        {/* Costs and Bills belong to a house: without one these tabs are hidden (Income is the person's own) */}
-        <NativeTabs.Trigger name="cost" hidden={!hasHouse} listeners={scrollToTopIfActive(TAB_PATHS.cost)}>
+        {/* Costs work without a house (they're just yours then). Bills still need a house: hidden without one */}
+        <NativeTabs.Trigger name="cost" listeners={scrollToTopIfActive(TAB_PATHS.cost)}>
           <NativeTabs.Trigger.Icon sf={{ default: "receipt", selected: "receipt.fill" }} md="receipt_long" />
           <NativeTabs.Trigger.Label hidden>Costs</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>

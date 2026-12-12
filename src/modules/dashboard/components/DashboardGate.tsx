@@ -2,7 +2,6 @@
 import React from "react";
 import { useAuth } from "../../../context/AuthContext";
 import DashboardSkeleton from "./DashboardSkeleton"; 
-import GetStarted from "./GetStarted";
 import DashboardProvider from "./DashboardProvider";
 
 export default function DashboardGate() {
@@ -10,7 +9,6 @@ export default function DashboardGate() {
 
   if (loading) return <DashboardSkeleton />;
 
-  if (!user?.house) return <GetStarted />;
-
-  return <DashboardProvider house={user.house} />;
+  // No house: still your own dashboard (costs and income are yours); it adds a card about joining a house
+  return <DashboardProvider house={user?.house ?? null} />;
 }

@@ -1,14 +1,19 @@
-// src/modules/dashboard/CreateHouseModal.tsx
-import React, { useEffect, useMemo, useState } from "react";
+// src/modules/dashboard/components/CreateHouseModal.tsx
+// "Create a house" sheet, in the same grouped style as Add cost / Add income:
+// close on the left, title in the middle, orange Create on the right, one card for the name.
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
-  StyleSheet,
+  ScrollView,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { GlassView } from "expo-glass-effect";
 import { useMutation } from "@tanstack/react-query";
 
@@ -16,77 +21,33 @@ import { HouseApi } from "../../house/api";
 import { useAuth } from "../../../context/AuthContext";
 import { useTheme } from "../../../context/ThemeContext";
 import { typography } from "../../../theme/typography";
+import { FieldError, SectionHeader, costFormStyles as styles, useTokens } from "../../cost/AddCostModal";
 
 type Props = {
   open: boolean;
   onClose: () => void;
 };
 
+// same limits as the server
+const NAME_MIN = 3;
+const NAME_MAX = 20;
+
+function nameProblem(name: string) {
+  const n = name.trim();
+  if (!n) return "Enter a name for your house.";
+  if (n.length < NAME_MIN) return `Use at least ${NAME_MIN} letters.`;
+  return undefined;
+}
+
 export default function CreateHouseModal({ open, onClose }: Props) {
   const [name, setName] = useState("");
+  const [showErrors, setShowErrors] = useState(false);
   const [error, setError] = useState("");
 
   const { refreshUser } = useAuth();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
-
-  const T = useMemo(() => {
-    const modalBgGrad = isDark
-      ? ["rgba(5,5,5,0.58)", "rgba(18,18,18,0.46)", "rgba(5,5,5,0.38)"]
-      : ["rgba(255,255,255,0.78)", "rgba(255,255,255,0.62)", "rgba(255,255,255,0.52)"];
-
-    const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
-    const headerBorder = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.06)";
-
-    const text = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-    const muted = isDark ? "rgba(148,163,184,0.95)" : "#475569";
-
-    const inputBg = isDark ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.70)";
-    const inputBorder = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
-    const placeholder = isDark ? "rgba(148,163,184,0.75)" : "rgba(100,116,139,0.85)";
-
-    const ghostBg = isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)";
-    const ghostBgHover = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.08)";
-
-    const footerBg = isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)";
-
-    const shadow = isDark
-      ? {
-          shadowColor: "#000",
-          shadowOpacity: 0.6,
-          shadowRadius: 36,
-          shadowOffset: { width: 0, height: 18 },
-          elevation: 16,
-        }
-      : {
-          shadowColor: "#000",
-          shadowOpacity: 0.14,
-          shadowRadius: 28,
-          shadowOffset: { width: 0, height: 14 },
-          elevation: 12,
-        };
-
-    const glowA = isDark
-      ? ["rgba(79,70,229,0.20)", "rgba(168,85,247,0.10)", "rgba(0,0,0,0)"]
-      : ["rgba(79,70,229,0.22)", "rgba(168,85,247,0.10)", "rgba(0,0,0,0)"];
-
-    return {
-      isDark,
-      modalBgGrad,
-      border,
-      headerBorder,
-      text,
-      muted,
-      inputBg,
-      inputBorder,
-      placeholder,
-      ghostBg,
-      ghostBgHover,
-      footerBg,
-      shadow,
-      glowA,
-    };
-  }, [isDark]);
+  const T = useTokens(isDark);
 
   const createHouse = useMutation({
     mutationFn: async (payload: { name: string }) => HouseApi.create(payload.name),
@@ -95,15 +56,18 @@ export default function CreateHouseModal({ open, onClose }: Props) {
       onClose();
     },
     onError: (err: any) => {
-      setError(err?.response?.data?.message || err?.message || "Something went wrong.");
+      const msg = err?.response?.data?.message || err?.message;
+      setError(Array.isArray(msg) ? msg.join("\n") : msg || "Something went wrong. Try again.");
     },
   });
 
   const busy = createHouse.isPending;
+  const problem = showErrors ? nameProblem(name) : undefined;
 
   useEffect(() => {
     if (!open) return;
     setName("");
+    setShowErrors(false);
     setError("");
   }, [open]);
 
@@ -113,7 +77,9 @@ export default function CreateHouseModal({ open, onClose }: Props) {
   };
 
   const handleCreate = () => {
-    if (!name.trim() || busy) return;
+    if (busy) return;
+    setError("");
+    if (nameProblem(name)) return setShowErrors(true);
     createHouse.mutate({ name: name.trim() });
   };
 
@@ -122,224 +88,66 @@ export default function CreateHouseModal({ open, onClose }: Props) {
       visible={open}
       animationType="slide"
       presentationStyle="pageSheet"
+      allowSwipeDismissal={!busy}
       onRequestClose={handleClose}
     >
-            <View style={[styles.modal, { backgroundColor: isDark ? "#0a0a0a" : "#ffffff" }]}>
-              {/* Header */}
-              <View style={[styles.header, { borderBottomColor: T.headerBorder }]}>
-                <View style={{ flex: 1, paddingRight: 10 }}>
-                  <Text style={[styles.title, { color: T.text }]}>Create a house</Text>
-                  <Text style={[styles.subtitle, { color: T.muted }]}>
-                    Give your house a name. You’ll become the admin.
-                  </Text>
-                </View>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+        <View style={[styles.modal, { backgroundColor: T.page }]}>
+          {/* Header */}
+          <View style={styles.header}>
+            <Pressable onPress={handleClose} disabled={busy} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+              <GlassView isInteractive={!busy} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
+                <Ionicons name="close" size={18} color={T.text} />
+              </GlassView>
+            </Pressable>
 
-                <Pressable
-                  onPress={handleClose}
-                  disabled={busy}
-                  style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }, busy && { opacity: 0.5 }]}
-                  hitSlop={10}
-                >
-                  <GlassView
-                    isInteractive={!busy}
-                    colorScheme={isDark ? "dark" : "light"}
-                    style={styles.iconBtn}
-                  >
-                    <Text style={[styles.iconBtnText, { color: T.text }]}>✕</Text>
-                  </GlassView>
-                </Pressable>
-              </View>
+            <Text style={[typography.headline, { color: T.text }]}>New house</Text>
 
-              {/* Body */}
-              <View style={styles.body}>
-                <Text style={[styles.label, { color: T.text }]}>House name</Text>
+            <Pressable onPress={handleCreate} disabled={busy} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]} accessibilityRole="button">
+              <GlassView isInteractive={!busy} tintColor={T.accent} colorScheme={isDark ? "dark" : "light"} style={styles.saveBtn}>
+                {busy ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Create</Text>
+                )}
+              </GlassView>
+            </Pressable>
+          </View>
 
-                <TextInput
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="Eg. Tarneit House"
-                  placeholderTextColor={T.placeholder}
-                  editable={!busy}
-                  autoFocus
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: T.inputBg,
-                      borderColor: T.inputBorder,
-                      color: T.text,
-                    },
-                  ]}
-                />
-
-                <Text style={[styles.help, { color: T.muted }]}>
-                  Keep it short. You can rename later.
-                </Text>
-
-                {error ? (
-                  <View style={styles.errorBox}>
-                    <Text style={styles.errorTitle}>Can’t create house</Text>
-                    <Text style={styles.errorText}>{error}</Text>
-                  </View>
-                ) : null}
-              </View>
-
-              {/* Footer */}
-              <View style={[styles.footer, { borderTopColor: T.headerBorder, backgroundColor: T.footerBg }]}>
-                <View style={styles.footerRow}>
-                  <Pressable
-                    onPress={handleClose}
-                    disabled={busy}
-                    style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }, busy && { opacity: 0.5 }]}
-                  >
-                    <GlassView
-                      isInteractive={!busy}
-                      tintColor={isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)"}
-                      colorScheme={isDark ? "dark" : "light"}
-                      style={styles.btnGhost}
-                    >
-                      <Text style={[styles.btnGhostText, { color: T.text }]}>Cancel</Text>
-                    </GlassView>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={handleCreate}
-                    disabled={!name.trim() || busy}
-                    style={({ pressed }) => [
-                      pressed && { transform: [{ translateY: 1 }] },
-                      (!name.trim() || busy) && { opacity: 0.55 },
-                    ]}
-                  >
-                    <GlassView
-                      isInteractive
-                      tintColor="#4F46E5"
-                      colorScheme={isDark ? "dark" : "light"}
-                      style={styles.btnPrimary}
-                    >
-                      {busy ? (
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                          <ActivityIndicator size="small" color="#fff" />
-                          <Text style={styles.btnPrimaryText}>Creating...</Text>
-                        </View>
-                      ) : (
-                        <Text style={styles.btnPrimaryText}>Create</Text>
-                      )}
-                    </GlassView>
-                  </Pressable>
-                </View>
-              </View>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            <SectionHeader title="HOUSE NAME" T={T} />
+            <View style={[styles.card, { backgroundColor: T.card }, problem ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
+              <TextInput
+                value={name}
+                onChangeText={(v) => {
+                  setName(v);
+                  if (error) setError("");
+                }}
+                placeholder="Name, like Tarneit House"
+                placeholderTextColor={problem ? T.danger : T.placeholder}
+                maxLength={NAME_MAX}
+                editable={!busy}
+                autoFocus
+                autoCapitalize="words"
+                returnKeyType="done"
+                onSubmitEditing={handleCreate}
+                style={[styles.nameInput, { color: T.text, paddingHorizontal: 16, paddingVertical: 14 }]}
+              />
+              <FieldError message={problem} T={T} style={{ paddingTop: 0, paddingHorizontal: 16, paddingBottom: 12 }} />
             </View>
+            <Text style={[typography.footnote, { color: T.muted, paddingHorizontal: 16 }]}>
+              You'll be the house admin. Once it's made, you'll get a house code to share so others can ask to join.
+            </Text>
+
+            {error ? (
+              <View style={[styles.card, styles.errorCard, { backgroundColor: T.card, borderColor: T.danger }]}>
+                <Text style={[typography.subheadlineEmphasized, { color: T.danger }]}>Can't create the house</Text>
+                <Text style={[typography.footnote, { color: T.danger, marginTop: 4 }]}>{error}</Text>
+              </View>
+            ) : null}
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  modal: {
-    flex: 1,
-    borderRadius: 24,
-    overflow: "hidden",
-  },
-
-  header: {
-    padding: 18,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    // borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-
-  title: {
-    ...typography.headline,
-    letterSpacing: -0.1,
-  },
-
-  subtitle: {
-    ...typography.footnote,
-    marginTop: 4,
-  },
-
-  iconBtn: {
-    height: 36,
-    width: 36,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-
-  iconBtnText: { ...typography.bodyEmphasized },
-
-  body: {
-    padding: 18,
-    gap: 10,
-  },
-
-  label: { ...typography.footnoteEmphasized },
-
-  input: {
-    marginTop: 2,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 18,
-    // borderWidth: StyleSheet.hairlineWidth,
-    ...typography.footnote,
-  },
-
-  help: { ...typography.caption1 },
-
-  errorBox: {
-    marginTop: 6,
-    borderRadius: 18,
-    // borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(239,68,68,0.20)",
-    backgroundColor: "rgba(239,68,68,0.10)",
-    padding: 12,
-    gap: 4,
-  },
-
-  errorTitle: {
-    ...typography.footnoteEmphasized,
-    color: "#B91C1C",
-  },
-
-  errorText: {
-    ...typography.caption1,
-    color: "rgba(185,28,28,0.92)",
-  },
-
-  footer: {
-    padding: 14,
-    // borderTopWidth: StyleSheet.hairlineWidth,
-  },
-
-  footerRow: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 10,
-  },
-
-  btnGhost: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-
-  btnGhostText: { ...typography.footnoteEmphasized },
-
-  btnPrimary: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-
-  btnPrimaryText: {
-    ...typography.footnoteEmphasized,
-    color: "#fff",
-  },
-});

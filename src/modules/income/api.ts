@@ -29,7 +29,6 @@ export type GetIncomesCursorParams = {
   cursor?: string;
   limit?: number;
 
-  name?: string;
   source?: IncomeSource;
   incomeType?: IncomeType;
 

@@ -1,9 +1,9 @@
 // src/modules/income/IncomeFilterModal.tsx
 //
 // Income filters in the same grouped style as the cost filter (built from the same pieces):
-//   SEARCH name · SHOW: Received / Expected, type chips, date range · SORT segments
+//   SHOW: Received / Expected, type chips, date range · SORT segments
 import React from "react";
-import { Modal, Pressable, ScrollView, Text, TextInput, View, StyleSheet } from "react-native";
+import { Modal, Pressable, ScrollView, Text, View, StyleSheet } from "react-native";
 import { GlassView } from "expo-glass-effect";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/src/context/ThemeContext";
@@ -17,7 +17,6 @@ export type SortBy = "date" | "amount" | "name";
 export type SortOrder = 1 | -1;
 
 export type IncomeFiltersDraft = {
-    name: string;
     source: IncomeSource | "all";
     incomeType: IncomeType | "all";
     from: string; // YYYY-MM-DD
@@ -79,7 +78,6 @@ export default function IncomeFilterModal({ open, draft, setDraft, onApply, onCl
     }, [open]);
 
     const anythingSet =
-        !!draft.name.trim() ||
         draft.source !== "all" ||
         draft.incomeType !== "all" ||
         !!draft.from ||
@@ -114,29 +112,6 @@ export default function IncomeFilterModal({ open, draft, setDraft, onApply, onCl
                 </View>
 
                 <ScrollView style={{ flex: 1 }} contentContainerStyle={costFormStyles.body} keyboardShouldPersistTaps="handled">
-                    {/* Name search */}
-                    <SectionHeader title="SEARCH" T={T} />
-                    <View style={[costFormStyles.card, { backgroundColor: T.card }]}>
-                        <View style={styles.searchRow}>
-                            <Ionicons name="search" size={17} color={T.placeholder} />
-                            <TextInput
-                                value={draft.name}
-                                onChangeText={(t) => set({ name: t })}
-                                placeholder="Income name"
-                                placeholderTextColor={T.placeholder}
-                                autoCapitalize="none"
-                                autoCorrect={false}
-                                returnKeyType="search"
-                                onSubmitEditing={onApply}
-                                style={[typography.body, styles.searchInput, { color: T.text }]}
-                            />
-                            {draft.name ? (
-                                <Pressable onPress={() => set({ name: "" })} hitSlop={10} accessibilityLabel="Clear search">
-                                    <Ionicons name="close-circle" size={18} color={T.placeholder} />
-                                </Pressable>
-                            ) : null}
-                        </View>
-                    </View>
 
                     {/* Received or expected, type, date */}
                     <SectionHeader title="SHOW" T={T} />
@@ -254,8 +229,6 @@ export default function IncomeFilterModal({ open, draft, setDraft, onApply, onCl
 }
 
 const styles = StyleSheet.create({
-    searchRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, minHeight: 48 },
-    searchInput: { flex: 1, paddingVertical: 12 },
     calendarWrap: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12 },
     clearDates: { alignSelf: "center", paddingTop: 8 },
     segmentRow: { paddingHorizontal: 12, paddingVertical: 10 },

@@ -21,7 +21,6 @@ export function useInfiniteIncomes(params: Omit<GetIncomesCursorParams, "cursor"
   const keyParams = useMemo(
     () => ({
       limit: params.limit ?? 10,
-      name: params.name,
       source: params.source,
       incomeType: params.incomeType,
       from: params.from,
@@ -31,7 +30,6 @@ export function useInfiniteIncomes(params: Omit<GetIncomesCursorParams, "cursor"
     }),
     [
       params.limit,
-      params.name,
       params.source,
       params.incomeType,
       params.from,

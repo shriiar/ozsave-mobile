@@ -386,7 +386,6 @@ export default function IncomeScreen() {
     const initialTo = typeof params.to === "string" ? params.to : "";
 
     const [draft, setDraft] = useState<IncomeFiltersDraft>({
-        name: "",
         source: initialSource,
         incomeType: initialIncomeType,
         from: initialFrom,
@@ -396,7 +395,6 @@ export default function IncomeScreen() {
     });
 
     const [applied, setApplied] = useState<IncomeFiltersDraft>({
-        name: "",
         source: initialSource,
         incomeType: initialIncomeType,
         from: initialFrom,
@@ -406,7 +404,6 @@ export default function IncomeScreen() {
     });
 
     const emptyFilters: IncomeFiltersDraft = {
-        name: "",
         source: "all",
         incomeType: "all",
         from: "",
@@ -417,7 +414,6 @@ export default function IncomeScreen() {
 
     function isSameFilters(a: IncomeFiltersDraft, b: IncomeFiltersDraft) {
         return (
-            a.name === b.name &&
             a.source === b.source &&
             a.incomeType === b.incomeType &&
             a.from === b.from &&
@@ -478,7 +474,6 @@ export default function IncomeScreen() {
     // ✅ infinite query (like cost)
     const q = useInfiniteIncomes({
         limit: PAGE_SIZE,
-        name: applied.name?.trim() ? applied.name.trim() : undefined,
         source: applied.source === "all" ? undefined : (applied.source as IncomeSource),
         incomeType: applied.incomeType === "all" ? undefined : (applied.incomeType as IncomeType),
         from: applied.from || undefined,

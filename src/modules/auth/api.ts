@@ -17,6 +17,11 @@ export const AuthApi = {
     return apiRequest<ApiResponse<{ accessToken: string }>>("POST", "/auth/login", data);
   },
 
+  /** Signs in (or up) with the ID token Google gave the app. */
+  google(idToken: string) {
+    return apiRequest<ApiResponse<{ accessToken: string }>>("POST", "/auth/google", { idToken });
+  },
+
   /** Emails a 6-digit reset code (same answer whether or not the email has an account). */
   forgotPassword(email: string) {
     return apiRequest<ApiResponse<{ message: string; resendInSeconds: number }>>("POST", "/verification/password/forgot", { email });

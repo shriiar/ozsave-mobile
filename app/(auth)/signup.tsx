@@ -21,6 +21,7 @@ import {
     isEmail,
     passwordOk,
 } from "../../src/modules/auth/ui";
+import { GoogleSignInButton } from "../../src/modules/auth/GoogleSignInButton";
 
 export default function Signup() {
     const { signup } = useAuth();
@@ -29,6 +30,7 @@ export default function Signup() {
     const [password, setPassword] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
+    const [googleBusy, setGoogleBusy] = useState(false);
     const emailRef = useRef<TextInput>(null);
     const passwordRef = useRef<TextInput>(null);
 
@@ -65,6 +67,8 @@ export default function Signup() {
             footer={<FooterLine text="Have an account?" link="Sign in" onPress={() => !busy && router.replace("/(auth)/login")} />}
         >
             <AuthHeader icon="logo" title="Create account" subtitle="Track your money. Split costs when you want to." />
+
+            <GoogleSignInButton disabled={busy} onBusy={setGoogleBusy} />
 
             <FieldGroup error={!!error}>
                 <Field
@@ -109,7 +113,7 @@ export default function Signup() {
             <Message text={error} />
             <PasswordRules password={password} />
 
-            <PrimaryButton title="Create account" onPress={onSubmit} busy={busy} disabled={!ready} />
+            <PrimaryButton title="Create account" onPress={onSubmit} busy={busy} disabled={!ready || googleBusy} />
         </AuthScreen>
     );
 }

@@ -5,6 +5,7 @@ import Toast from "react-native-toast-message";
 import * as SecureStore from "expo-secure-store";
 import { unregisterPush } from "../modules/notifications/push";
 import { AuthApi } from "../modules/auth/api";
+import { getGoogleIdToken, googleSignOut } from "../modules/auth/google";
 import { userId, type User } from "../modules/auth/types";
 
 /** The house id whether the server sent the house populated or as a bare id. */
@@ -31,6 +32,8 @@ type AuthContextType = {
   signup: (name: string, email: string, password: string) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   loginWithToken: (token: string) => Promise<void>;
+  /** Google's account picker, then sign in. False if the person closed the picker. */
+  loginWithGoogle: () => Promise<boolean>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   token: string | null;
@@ -223,10 +226,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  async function loginWithGoogle() {
+    const idToken = await getGoogleIdToken();
+    if (!idToken) return false;
+    const res = await AuthApi.google(idToken);
+    await loginWithToken(res.data.accessToken);
+    return true;
+  }
+
   async function logout() {
     // while still signed in: tell the server this phone shouldn't get this account's pushes
     await unregisterPush();
     await hardLogout();
+    await googleSignOut();
     if (!mountedRef.current) return;
     setBooting(false);
     setRefreshing(false);
@@ -260,6 +272,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signup,
         login,
         loginWithToken,
+        loginWithGoogle,
         logout,
         refreshUser,
       }}

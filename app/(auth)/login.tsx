@@ -19,6 +19,7 @@ import {
     authError,
     isEmail,
 } from "../../src/modules/auth/ui";
+import { GoogleSignInButton } from "../../src/modules/auth/GoogleSignInButton";
 
 function needsVerify(err: any) {
     const msg = String(err?.response?.data?.message ?? err?.message ?? "").toLowerCase();
@@ -31,6 +32,7 @@ export default function Login() {
     const [password, setPassword] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
+    const [googleBusy, setGoogleBusy] = useState(false);
     const passwordRef = useRef<TextInput>(null);
 
     const cleanEmail = email.trim().toLowerCase();
@@ -57,6 +59,8 @@ export default function Login() {
     return (
         <AuthScreen footer={<FooterLine text="New to OzSave?" link="Create account" onPress={() => !busy && router.push("/(auth)/signup")} />}>
             <AuthHeader icon="logo" title="Welcome back" subtitle="Sign in to OzSave" />
+
+            <GoogleSignInButton disabled={busy} onBusy={setGoogleBusy} />
 
             <FieldGroup error={!!error}>
                 <Field
@@ -101,7 +105,7 @@ export default function Login() {
                 onPress={() => router.push({ pathname: "/(auth)/forgot", params: isEmail(cleanEmail) ? { email: cleanEmail } : {} })}
             />
 
-            <PrimaryButton title="Sign in" onPress={onSubmit} busy={busy} />
+            <PrimaryButton title="Sign in" onPress={onSubmit} busy={busy} disabled={googleBusy} />
         </AuthScreen>
     );
 }

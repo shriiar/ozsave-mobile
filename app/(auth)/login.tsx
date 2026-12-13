@@ -1,7 +1,8 @@
 // app/(auth)/login.tsx
 //
-// Sign in, in the app's grouped style. An account that hasn't finished email verification is sent to
-// the verify screen; "Forgot password?" goes to the reset flow with the email carried over.
+// Sign in, in the app's grouped style. Sign-up, email verification and password reset are turned
+// off (Google or Apple only), so their links are commented out below. Email and password sign-in
+// stays for accounts made before that.
 import React, { useRef, useState } from "react";
 import { TextInput } from "react-native";
 import { router } from "expo-router";
@@ -11,20 +12,20 @@ import {
     AuthScreen,
     Field,
     FieldGroup,
-    FooterLine,
+    // FooterLine,
     Gap,
     Message,
     PrimaryButton,
-    TextLink,
+    // TextLink,
     authError,
     isEmail,
 } from "../../src/modules/auth/ui";
 import { GoogleSignInButton } from "../../src/modules/auth/GoogleSignInButton";
 
-function needsVerify(err: any) {
-    const msg = String(err?.response?.data?.message ?? err?.message ?? "").toLowerCase();
-    return ["verification is pending", "verify your account", "not verified", "account verification"].some((m) => msg.includes(m));
-}
+// function needsVerify(err: any) {
+//     const msg = String(err?.response?.data?.message ?? err?.message ?? "").toLowerCase();
+//     return ["verification is pending", "verify your account", "not verified", "account verification"].some((m) => msg.includes(m));
+// }
 
 export default function Login() {
     const { login } = useAuth();
@@ -46,10 +47,10 @@ export default function Login() {
             await login(cleanEmail, password);
             router.replace("/(user)/dashboard");
         } catch (err: any) {
-            if (needsVerify(err)) {
-                router.replace({ pathname: "/(auth)/verify", params: { email: cleanEmail } });
-                return;
-            }
+            // if (needsVerify(err)) {
+            //     router.replace({ pathname: "/(auth)/verify", params: { email: cleanEmail } });
+            //     return;
+            // }
             setError(authError(err, "Couldn't sign in. Try again."));
         } finally {
             setBusy(false);
@@ -57,7 +58,8 @@ export default function Login() {
     }
 
     return (
-        <AuthScreen footer={<FooterLine text="New to OzSave?" link="Create account" onPress={() => !busy && router.push("/(auth)/signup")} />}>
+        // footer={<FooterLine text="New to OzSave?" link="Create account" onPress={() => !busy && router.push("/(auth)/signup")} />}
+        <AuthScreen>
             <AuthHeader icon="logo" title="Welcome back" subtitle="Sign in to OzSave" />
 
             <GoogleSignInButton disabled={busy} onBusy={setGoogleBusy} />
@@ -98,12 +100,12 @@ export default function Login() {
             <Message text={error} />
 
             <Gap h={12} />
-            <TextLink
+            {/* <TextLink
                 title="Forgot password?"
                 align="right"
                 disabled={busy}
                 onPress={() => router.push({ pathname: "/(auth)/forgot", params: isEmail(cleanEmail) ? { email: cleanEmail } : {} })}
-            />
+            /> */}
 
             <PrimaryButton title="Sign in" onPress={onSubmit} busy={busy} disabled={googleBusy} />
         </AuthScreen>

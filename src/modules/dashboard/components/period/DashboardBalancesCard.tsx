@@ -1,9 +1,13 @@
 // Balances, iOS style: one card.
 //   [ You're owed $X / You owe $X / All settled up  ·  $A owed to you · $B you owe ]
+//   [ payments waiting for you: "Ben says they paid you $10"  Reject | Accept ]
 //   [ one row per person: initials, name, "owes you" / "you owe", amount ]
+// Paying back is a request: the other person accepts it before the balance changes. Rows you owe
+// show your request's state (waiting / not confirmed) and open the sheet to change or cancel it.
 // Names only: emails are never shown.
 import React, { useMemo, useState } from "react";
-import { View, Text, StyleSheet, Pressable } from "react-native";
+import { View, Text, StyleSheet, Pressable, Alert, ActivityIndicator } from "react-native";
+import Toast from "react-native-toast-message";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../../../context/ThemeContext";
 import { useAuth } from "../../../../context/AuthContext";
@@ -11,6 +15,8 @@ import { typography } from "../../../../theme/typography";
 import { useDashboardBalances } from "../../hooks/hook";
 import type { BalanceRow } from "../../api";
 import { SettleUpModal } from "../../../settlement/SettleUpModal";
+import { useRespondToSettlement, useSettlementRequests } from "../../../settlement/hooks";
+import type { SettlementRequest } from "../../../settlement/api";
 
 type HouseMember = { _id: string; name: string; email?: string };
 type House = { _id: string; name: string; members?: HouseMember[] };
@@ -44,9 +50,20 @@ export default function DashboardBalancesCard({ house }: Props) {
     const { user } = useAuth();
     const meId = (user as any)?._id;
     const { data } = useDashboardBalances();
+    const { data: requests } = useSettlementRequests(!!meId);
+    const respond = useRespondToSettlement();
+    const [respondingId, setRespondingId] = useState<string | null>(null);
 
     // Which debt the Settle up sheet is open for (null = closed)
     const [settleFor, setSettleFor] = useState<{ userId: string; name: string; amount: number } | null>(null);
+
+    // my open request to each person, by their id
+    const outgoingTo = useMemo(() => {
+        const m = new Map<string, SettlementRequest>();
+        (requests?.outgoing ?? []).forEach((r) => m.set(String(r.other._id), r));
+        return m;
+    }, [requests?.outgoing]);
+    const incoming = requests?.incoming ?? [];
 
     const T = useMemo(
         () => ({
@@ -58,6 +75,8 @@ export default function DashboardBalancesCard({ house }: Props) {
             avatarFg: isDark ? "rgba(235,235,245,0.85)" : "rgba(60,60,67,0.85)",
             red: isDark ? "#FF453A" : "#D70015",
             green: isDark ? "#30D158" : "#248A3D",
+            accent: isDark ? "#FF9F0A" : "#FF9500",
+            chip: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)",
         }),
         [isDark]
     );
@@ -84,6 +103,38 @@ export default function DashboardBalancesCard({ house }: Props) {
     }, [data, memberNames]);
 
     if (!meId) return null;
+
+    const firstName = (n: string) => n.trim().split(/\s+/)[0] || "They";
+
+    function answer(r: SettlementRequest, accept: boolean) {
+        const who = firstName(r.other.name);
+        const go = async () => {
+            setRespondingId(r._id);
+            try {
+                await respond.mutateAsync({ id: r._id, accept });
+                Toast.show({
+                    type: "success",
+                    text1: accept ? `Accepted ${money(r.amount)} from ${who}` : `Rejected ${who}'s payment`,
+                    text2: accept ? "Your balance is updated." : `${who} can change it and send it again.`,
+                    position: "top",
+                    visibilityTime: 3000,
+                    onPress: () => Toast.hide(),
+                });
+            } catch (e: any) {
+                Toast.show({ type: "error", text1: "Couldn't do that", text2: e?.message, position: "top", onPress: () => Toast.hide() });
+            } finally {
+                setRespondingId(null);
+            }
+        };
+        if (accept) {
+            Alert.alert(`Did you get ${money(r.amount)} from ${who}?`, "Only accept once the money has reached you. Your balance updates straight away.", [
+                { text: "Not yet", style: "cancel" },
+                { text: "Accept", onPress: go },
+            ]);
+        } else {
+            go();
+        }
+    }
 
     const owedToYou = Number(data?.totals?.owedToYou ?? 0);
     const youOwe = Number(data?.totals?.youOwe ?? 0);
@@ -115,11 +166,62 @@ export default function DashboardBalancesCard({ house }: Props) {
                 )}
             </View>
 
+            {incoming.map((r) => {
+                const who = firstName(r.other.name);
+                const busy = respondingId === r._id;
+                return (
+                    <View key={`req-${r._id}`}>
+                        <View style={[styles.sep, { backgroundColor: T.sep }]} />
+                        <View style={styles.reqRow}>
+                            <View style={[styles.avatar, { backgroundColor: T.avatarBg }]}>
+                                <Text style={[typography.footnoteEmphasized, { color: T.avatarFg }]}>{initials(r.other.name)}</Text>
+                            </View>
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text style={[typography.body, { color: T.text }]} numberOfLines={2}>
+                                    {who} says they paid you <Text style={{ fontWeight: "600" }}>{money(r.amount)}</Text>
+                                </Text>
+                                {r.note ? (
+                                    <Text style={[typography.footnote, { color: T.muted }]} numberOfLines={1}>“{r.note}”</Text>
+                                ) : null}
+                                <View style={styles.reqButtons}>
+                                    {busy ? (
+                                        <ActivityIndicator />
+                                    ) : (
+                                        <>
+                                            <Pressable
+                                                onPress={() => answer(r, false)}
+                                                style={({ pressed }) => [styles.pill, { backgroundColor: T.chip, opacity: pressed ? 0.6 : 1 }]}
+                                            >
+                                                <Text style={[typography.subheadlineEmphasized, { color: T.text }]}>Reject</Text>
+                                            </Pressable>
+                                            <Pressable
+                                                onPress={() => answer(r, true)}
+                                                style={({ pressed }) => [styles.pill, { backgroundColor: T.accent, opacity: pressed ? 0.8 : 1 }]}
+                                            >
+                                                <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Accept</Text>
+                                            </Pressable>
+                                        </>
+                                    )}
+                                </View>
+                            </View>
+                        </View>
+                    </View>
+                );
+            })}
+
             {lines.map((l, i) => {
                 const owesYou = l.direction === "owesYou";
                 // You can only settle a debt you owe (you record paying them back). Money owed to you
                 // is cleared when the other person records their payment, so those rows aren't tappable.
                 const canSettle = !owesYou && l.amount > 0.004;
+                const mine = !owesYou ? outgoingTo.get(l.userId) : undefined;
+                const subtitle = owesYou
+                    ? "owes you"
+                    : mine?.status === "rejected"
+                      ? `${money(mine.amount)} not confirmed · tap to change`
+                      : mine
+                        ? `waiting for ${firstName(l.name)} to confirm ${money(mine.amount)}`
+                        : "you owe · tap to settle";
                 return (
                     <View key={`${l.direction}-${l.userId}`}>
                         <View style={[i === 0 ? styles.sep : styles.insetSep, { backgroundColor: T.sep }]} />
@@ -135,8 +237,11 @@ export default function DashboardBalancesCard({ house }: Props) {
                                 <Text style={[typography.body, { color: T.text }]} numberOfLines={1}>
                                     {l.name}
                                 </Text>
-                                <Text style={[typography.footnote, { color: T.muted }]}>
-                                    {owesYou ? "owes you" : "you owe · tap to settle"}
+                                <Text
+                                    style={[typography.footnote, { color: mine?.status === "rejected" ? T.red : T.muted }]}
+                                    numberOfLines={1}
+                                >
+                                    {subtitle}
                                 </Text>
                             </View>
                             <Text style={[typography.body, styles.num, { color: owesYou ? T.green : T.red }]}>{money(l.amount)}</Text>
@@ -151,6 +256,10 @@ export default function DashboardBalancesCard({ house }: Props) {
                 onClose={() => setSettleFor(null)}
                 payTo={settleFor ? { userId: settleFor.userId, name: settleFor.name } : null}
                 owed={settleFor?.amount ?? 0}
+                request={(() => {
+                    const r = settleFor ? outgoingTo.get(settleFor.userId) : undefined;
+                    return r ? { id: r._id, amount: r.amount, status: r.status } : null;
+                })()}
             />
         </View>
     );
@@ -170,4 +279,8 @@ const styles = StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
     avatar: { width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2, alignItems: "center", justifyContent: "center" },
     num: { fontVariant: ["tabular-nums"] },
+
+    reqRow: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 12 },
+    reqButtons: { flexDirection: "row", gap: 8, marginTop: 10, minHeight: 34, alignItems: "center" },
+    pill: { paddingHorizontal: 18, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
 });

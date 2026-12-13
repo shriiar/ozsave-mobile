@@ -478,7 +478,7 @@ export default function ProfileScreen() {
           </View>
         </View>
         <Text style={[typography.footnote, { color: T.muted, paddingHorizontal: 16, marginTop: -4 }]}>
-          When someone adds, changes or deletes a cost or bill you're on, and for house requests.
+          When someone adds, changes or deletes a cost or bill you're on, for payments to confirm, and for house requests.
         </Text>
 
         {/* Log out */}

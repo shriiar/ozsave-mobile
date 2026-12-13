@@ -1,6 +1,7 @@
 // src/modules/settlement/api.ts
-// Recording paybacks between housemates. A settlement is "I paid <someone> $X", which lowers how
-// much you owe them. The server only lets you settle a debt you actually owe, up to what's owed.
+// Paying a housemate back is a request: you say you paid, they accept it (only then does
+// the balance change) or reject it. A waiting or rejected request is still yours to change
+// and send again, or cancel. One open request per person at a time.
 import { apiRequest } from "../../lib/api";
 
 export type AddSettlementPayload = {
@@ -14,6 +15,27 @@ export type EditSettlementPayload = {
   notes?: string;
 };
 
+export type SettlementRequest = {
+  _id: string;
+  status: "pending" | "rejected";
+  amount: number; // dollars
+  amountCents: number;
+  note: string | null;
+  sentAt: string;
+  respondedAt: string | null;
+  /** incoming: who paid you; outgoing: who you paid */
+  other: { _id: string; name: string };
+};
+
+export type SettlementRequests = {
+  /** waiting for you to accept or reject */
+  incoming: SettlementRequest[];
+  /** yours, still waiting or rejected */
+  outgoing: SettlementRequest[];
+};
+
+type Envelope<T> = { data: T };
+
 export const SettlementApi = {
   add(payload: AddSettlementPayload) {
     return apiRequest("POST", "/settlement/add", payload);
@@ -23,5 +45,14 @@ export const SettlementApi = {
   },
   remove(id: string) {
     return apiRequest("DELETE", `/settlement/delete/${id}`);
+  },
+  requests() {
+    return apiRequest<Envelope<SettlementRequests>>("GET", "/settlement/requests").then((r) => r.data);
+  },
+  accept(id: string) {
+    return apiRequest("PUT", `/settlement/${id}/accept`);
+  },
+  reject(id: string) {
+    return apiRequest("PUT", `/settlement/${id}/reject`);
   },
 };

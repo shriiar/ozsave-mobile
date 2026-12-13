@@ -53,8 +53,7 @@ export default function Signup() {
             setVerifyCooldown(cleanEmail, Date.now() + RESEND_WAIT_MS).catch(() => {});
             router.replace({ pathname: "/(auth)/verify", params: { email: cleanEmail } });
         } catch (err: any) {
-            const msg = authError(err, "Couldn't create your account. Try again.");
-            setError(msg === "Email exists" ? "There's already an account with this email. Sign in instead." : msg);
+            setError(authError(err, "Couldn't create your account. Try again."));
         } finally {
             setBusy(false);
         }

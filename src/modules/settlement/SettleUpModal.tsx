@@ -1,6 +1,8 @@
 // src/modules/settlement/SettleUpModal.tsx
-// A small sheet for recording a payback to a housemate you owe. Prefilled with the full amount owed;
-// you can pay less, but never more than you owe (the server enforces the same cap).
+// A small sheet for telling a housemate you paid them back. It sends them a request: your
+// balance only changes once they accept it. Prefilled with the full amount owed; you can pay
+// less, never more (the server checks too). Opened on a request you already sent, it lets you
+// change the amount and send it again, or cancel it.
 import React, { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View, ActivityIndicator, Platform, KeyboardAvoidingView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,7 +10,7 @@ import Toast from "react-native-toast-message";
 import { useTheme } from "../../context/ThemeContext";
 import { useTokens } from "../cost/AddCostModal";
 import { typography } from "../../theme/typography";
-import { useAddSettlement } from "./hooks";
+import { useAddSettlement, useDeleteSettlement, useEditSettlement } from "./hooks";
 
 type Props = {
   open: boolean;
@@ -17,6 +19,8 @@ type Props = {
   payTo: { userId: string; name: string } | null;
   /** How much you currently owe them, in dollars. */
   owed: number;
+  /** A request you already sent them that's still open (waiting or rejected). */
+  request?: { id: string; amount: number; status: "pending" | "rejected" } | null;
 };
 
 const money = (n: number) => `$${(Number.isFinite(n) ? n : 0).toFixed(2)}`;
@@ -27,11 +31,14 @@ function initials(name: string) {
   );
 }
 
-export function SettleUpModal({ open, onClose, payTo, owed }: Props) {
+export function SettleUpModal({ open, onClose, payTo, owed, request }: Props) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const T = useTokens(isDark);
   const add = useAddSettlement();
+  const edit = useEditSettlement();
+  const cancel = useDeleteSettlement();
+  const first = payTo?.name.trim().split(/\s+/)[0] || "them";
 
   const [amount, setAmount] = useState<string>("");
   const [note, setNote] = useState<string>("");
@@ -40,18 +47,19 @@ export function SettleUpModal({ open, onClose, payTo, owed }: Props) {
   // Start each open prefilled with the full amount owed
   useEffect(() => {
     if (open) {
-      setAmount(owed > 0 ? owed.toFixed(2) : "");
+      const start = request ? request.amount : owed;
+      setAmount(start > 0 ? start.toFixed(2) : "");
       setNote("");
       setError(null);
     }
-  }, [open, owed]);
+  }, [open, owed, request]);
 
   const parsed = useMemo(() => {
     const n = Number(amount.replace(/[^0-9.]/g, ""));
     return Number.isFinite(n) ? n : NaN;
   }, [amount]);
 
-  const busy = add.isPending;
+  const busy = add.isPending || edit.isPending || cancel.isPending;
 
   function validate(): number | null {
     if (!payTo) return null;
@@ -74,20 +82,42 @@ export function SettleUpModal({ open, onClose, payTo, owed }: Props) {
     const amt = validate();
     if (amt == null) return;
     try {
-      await add.mutateAsync({ payTo: payTo.userId, amount: amt, notes: note.trim() || undefined });
+      if (request) {
+        await edit.mutateAsync({ id: request.id, payload: { amount: amt, notes: note.trim() || undefined } });
+      } else {
+        await add.mutateAsync({ payTo: payTo.userId, amount: amt, notes: note.trim() || undefined });
+      }
       Toast.show({
         type: "success",
-        text1: "Settled up",
-        text2: `You paid ${payTo.name} ${money(amt)}.`,
+        text1: request ? `Sent to ${first} again` : `Sent to ${first}`,
+        text2: `Your balance changes once ${first} confirms ${money(amt)}.`,
         position: "top",
         visibilityTime: 3500,
         onPress: () => Toast.hide(),
       });
       onClose();
     } catch (e: any) {
-      setError(e?.message || "Couldn't record that payment. Try again.");
+      setError(e?.message || "Couldn't send that payment. Try again.");
     }
   }
+
+  async function cancelRequest() {
+    if (busy || !request) return;
+    try {
+      await cancel.mutateAsync(request.id);
+      Toast.show({ type: "success", text1: "Payment cancelled", text2: "Nothing changed in your balance.", position: "top", visibilityTime: 3000, onPress: () => Toast.hide() });
+      onClose();
+    } catch (e: any) {
+      setError(e?.message || "Couldn't cancel that payment. Try again.");
+    }
+  }
+
+  const title = !request ? "Settle up" : request.status === "rejected" ? "Send again" : "Change payment";
+  const status = !request
+    ? null
+    : request.status === "rejected"
+      ? `${first} didn't confirm your ${money(request.amount)} payment. Change it and send it again, or cancel it.`
+      : `Waiting for ${first} to confirm ${money(request.amount)}.`;
 
   const canSubmit = !busy && Number.isFinite(parsed) && parsed > 0;
 
@@ -98,7 +128,7 @@ export function SettleUpModal({ open, onClose, payTo, owed }: Props) {
           <Pressable style={[styles.sheet, { backgroundColor: T.card }]} onPress={() => {}}>
             {/* Header */}
             <View style={styles.header}>
-              <Text style={[typography.headline, { color: T.text }]}>Settle up</Text>
+              <Text style={[typography.headline, { color: T.text }]}>{title}</Text>
               <Pressable onPress={onClose} disabled={busy} hitSlop={10}>
                 <Ionicons name="close" size={22} color={T.muted} />
               </Pressable>
@@ -118,6 +148,17 @@ export function SettleUpModal({ open, onClose, payTo, owed }: Props) {
                     <Text style={[typography.footnote, { color: T.muted }]}>You owe {money(owed)}</Text>
                   </View>
                 </View>
+
+                {status ? (
+                  <View style={[styles.statusBox, { backgroundColor: T.chip }]}>
+                    <Ionicons
+                      name={request?.status === "rejected" ? "close-circle" : "time-outline"}
+                      size={16}
+                      color={request?.status === "rejected" ? T.danger : T.muted}
+                    />
+                    <Text style={[typography.footnote, { color: T.text, flex: 1 }]}>{status}</Text>
+                  </View>
+                ) : null}
 
                 {/* Amount */}
                 <View style={[styles.amountBox, { backgroundColor: T.chip }]}>
@@ -175,10 +216,20 @@ export function SettleUpModal({ open, onClose, payTo, owed }: Props) {
                     <ActivityIndicator color="#fff" />
                   ) : (
                     <Text style={[typography.bodyEmphasized, { color: "#fff" }]}>
-                      Settle up {Number.isFinite(parsed) && parsed > 0 ? money(parsed) : ""}
+                      {!request ? "I paid" : request.status === "rejected" ? "Send again" : "Update"} {Number.isFinite(parsed) && parsed > 0 ? money(parsed) : ""}
                     </Text>
                   )}
                 </Pressable>
+
+                {request ? (
+                  <Pressable onPress={cancelRequest} disabled={busy} hitSlop={8} style={styles.cancelBtn}>
+                    <Text style={[typography.body, { color: T.danger }]}>Cancel payment</Text>
+                  </Pressable>
+                ) : (
+                  <Text style={[typography.footnote, { color: T.muted, textAlign: "center" }]}>
+                    {first} gets a notification to confirm it. Your balance changes once they do.
+                  </Text>
+                )}
               </>
             ) : null}
           </Pressable>
@@ -202,4 +253,6 @@ const styles = StyleSheet.create({
   note: { borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15 },
   errorRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   button: { height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center", marginTop: 2 },
+  statusBox: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  cancelBtn: { alignItems: "center", paddingVertical: 4 },
 });

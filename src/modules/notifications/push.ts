@@ -104,6 +104,8 @@ export function routeFor(data: any): string | null {
         case "house":
         case "house-requests":
             return "/(user)/profile";
+        case "settlement":
+            return "/(user)/dashboard";
         default:
             return null;
     }

@@ -18,6 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
+import { AppLogo } from "../../components/AppLogo";
 
 export function useAuthTokens() {
     const { resolvedTheme } = useTheme();
@@ -85,7 +86,8 @@ export function AuthHeader({
     subtitle,
     soft = false,
 }: {
-    icon: keyof typeof Ionicons.glyphMap;
+    /** "logo" shows the app's own icon; otherwise an Ionicon for the step (mail, key…). */
+    icon: keyof typeof Ionicons.glyphMap | "logo";
     title: string;
     subtitle?: React.ReactNode;
     soft?: boolean;
@@ -93,9 +95,13 @@ export function AuthHeader({
     const { T } = useAuthTokens();
     return (
         <View style={s.header}>
-            <View style={[s.icon, soft ? { backgroundColor: T.accentSoft, borderRadius: 32 } : { backgroundColor: T.accent }]}>
-                <Ionicons name={icon} size={30} color={soft ? T.accent : "#fff"} />
-            </View>
+            {icon === "logo" ? (
+                <AppLogo size={64} style={s.logo} />
+            ) : (
+                <View style={[s.icon, soft ? { backgroundColor: T.accentSoft, borderRadius: 32 } : { backgroundColor: T.accent }]}>
+                    <Ionicons name={icon} size={30} color={soft ? T.accent : "#fff"} />
+                </View>
+            )}
             <Text style={[typography.title1, { color: T.text, textAlign: "center" }]}>{title}</Text>
             {subtitle ? <Text style={[typography.subheadline, s.subtitle, { color: T.muted }]}>{subtitle}</Text> : null}
         </View>
@@ -347,6 +353,7 @@ const s = StyleSheet.create({
     },
     header: { alignItems: "center", marginBottom: 28 },
     icon: { width: 64, height: 64, borderRadius: 16, alignItems: "center", justifyContent: "center", marginBottom: 18 },
+    logo: { marginBottom: 18 },
     subtitle: { textAlign: "center", marginTop: 6, paddingHorizontal: 12 },
     group: { borderRadius: 12, overflow: "hidden" },
     sep: { height: StyleSheet.hairlineWidth, marginLeft: 16 },

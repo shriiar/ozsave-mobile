@@ -56,7 +56,7 @@ export default function Login() {
 
     return (
         <AuthScreen footer={<FooterLine text="New to OzSave?" link="Create account" onPress={() => !busy && router.push("/(auth)/signup")} />}>
-            <AuthHeader icon="wallet" title="Welcome back" subtitle="Sign in to OzSave" />
+            <AuthHeader icon="logo" title="Welcome back" subtitle="Sign in to OzSave" />
 
             <FieldGroup error={!!error}>
                 <Field

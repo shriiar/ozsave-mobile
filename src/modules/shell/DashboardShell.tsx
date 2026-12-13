@@ -21,7 +21,6 @@ import { GlassView } from "expo-glass-effect";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { fireScrollToTop } from "../../lib/scrollToTop";
-import { ThemeToggle } from "../../components/ThemeToggle";
 
 type NavItem = {
   name: string;
@@ -559,8 +558,6 @@ export default function DashboardShell({ children }: { children: React.ReactNode
 
                 {/* Footer (fixed) */}
                 <View style={[styles.footer, { borderTopColor: TOKENS.divider }]}>
-                  <ThemeToggle />
-
                   {/* User card */}
                   <View style={[styles.userCard, { backgroundColor: TOKENS.btnBg }]}>
                     {/* Avatar */}

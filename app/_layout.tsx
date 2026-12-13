@@ -11,7 +11,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "../src/context/AuthContext";
 import { ThemeProvider, useTheme } from "../src/context/ThemeContext";
 
-import ThemeTransitionOverlay from "../src/components/ThemeTransitionOverlay";
 import Toast from "react-native-toast-message";
 import { createToastConfig } from "../src/components/toastConfig";
 import { queryClient, initQueryPersistence } from "../src/lib/queryClient";
@@ -77,7 +76,6 @@ export default function RootLayout() {
             <AuthProvider>
               <AppShell />
             </AuthProvider>
-            <ThemeTransitionOverlay />
           </ThemeProvider>
         </SafeAreaProvider>
       </QueryClientProvider>

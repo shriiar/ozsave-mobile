@@ -65,7 +65,7 @@ export default function Signup() {
             onBack={() => !busy && (router.canGoBack() ? router.back() : router.replace("/(auth)/login"))}
             footer={<FooterLine text="Have an account?" link="Sign in" onPress={() => !busy && router.replace("/(auth)/login")} />}
         >
-            <AuthHeader icon="wallet" title="Create account" subtitle="Track your money. Split costs when you want to." />
+            <AuthHeader icon="logo" title="Create account" subtitle="Track your money. Split costs when you want to." />
 
             <FieldGroup error={!!error}>
                 <Field

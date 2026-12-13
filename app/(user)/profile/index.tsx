@@ -2,7 +2,7 @@
 //
 // Profile, in the same iOS grouped style as the forms:
 //   you (name, email) · HOUSE (name, house code with Copy/Share, every member, admin badge;
-//   "Manage members" for the admin only) · Leave house · REQUESTS (admin only) · APPEARANCE · Log out
+//   "Manage members" for the admin only) · Leave house · REQUESTS (admin only) · APPEARANCE · NOTIFICATIONS · Log out
 import React, { useMemo, useState } from "react";
 import Toast from "react-native-toast-message";
 import {
@@ -25,7 +25,7 @@ import { UserApi } from "../../../src/modules/user/api";
 import { AdminApi } from "../../../src/modules/admin/api";
 import { HouseCodeRow, JoinRequestsSection } from "../../../src/modules/house/HouseCodeSection";
 import { useTheme } from "../../../src/context/ThemeContext";
-import { ThemeToggle } from "../../../src/components/ThemeToggle";
+import { AppearancePicker } from "../../../src/components/AppearancePicker";
 import { NotificationsToggle } from "../../../src/modules/notifications/NotificationsToggle";
 import { typography } from "../../../src/theme/typography";
 import { useScrollToTop } from "../../../src/hooks/useScrollToTop";
@@ -462,17 +462,7 @@ export default function ProfileScreen() {
 
         {/* Appearance */}
         <SectionHeader title="APPEARANCE" T={T} />
-        <View style={[styles.card, { backgroundColor: T.card }]}>
-          <View style={styles.row}>
-            <View style={[styles.iconSquare, { backgroundColor: "#5856D6" }]}>
-              <Ionicons name="moon" size={15} color="#FFFFFF" />
-            </View>
-            <Text style={[typography.body, { color: T.text, flex: 1 }]}>
-              Theme
-            </Text>
-            <ThemeToggle />
-          </View>
-        </View>
+        <AppearancePicker />
 
         {/* Notifications */}
         <SectionHeader title="NOTIFICATIONS" T={T} />

@@ -1,139 +1,106 @@
+// src/components/toastConfig.tsx
+// The app's toasts drawn as an iOS-style banner: a frosted capsule with an SF Symbol, a bold line
+// and an optional second line. Swipe it up or tap it to close (a toast's own onPress runs instead).
+//
+// Frosted material, not GlassView: react-native-toast-message fades its container's opacity, and an
+// opacity-animated ancestor breaks the native glass rendering on iOS 26+.
 import React, { useRef } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  Animated,
-  PanResponder,
-  Platform,
-} from "react-native";
-import Toast from "react-native-toast-message";
+import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import Toast, { type ToastConfigParams } from "react-native-toast-message";
 import { BlurView } from "expo-blur";
-import { LinearGradient } from "expo-linear-gradient";
+import { SymbolView, type SFSymbol } from "expo-symbols";
+import { Ionicons } from "@expo/vector-icons";
+import { typography } from "../theme/typography";
+
+type Kind = "success" | "error" | "info";
+
+const KINDS: Record<Kind, { symbol: SFSymbol; ionicon: keyof typeof Ionicons.glyphMap; color: string; label: string }> = {
+  success: { symbol: "checkmark.circle.fill", ionicon: "checkmark-circle", color: "#34C759", label: "Done" },
+  error: { symbol: "exclamationmark.circle.fill", ionicon: "alert-circle", color: "#FF3B30", label: "Problem" },
+  info: { symbol: "info.circle.fill", ionicon: "information-circle", color: "#FF9500", label: "Note" },
+};
+
+function Banner({ kind, isDark, text1, text2, onPress }: { kind: Kind; isDark: boolean } & ToastConfigParams<any>) {
+  const k = KINDS[kind];
+  const translateY = useRef(new Animated.Value(0)).current;
+
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 6,
+      onPanResponderMove: (_, g) => {
+        // Follows the finger up; resists going down, like a system banner
+        translateY.setValue(g.dy < 0 ? g.dy : g.dy / 6);
+      },
+      onPanResponderRelease: (_, g) => {
+        if (g.dy < -24 || g.vy < -0.5) {
+          Animated.timing(translateY, { toValue: -140, duration: 160, useNativeDriver: true }).start(() => {
+            Toast.hide();
+            translateY.setValue(0);
+          });
+        } else {
+          Animated.spring(translateY, { toValue: 0, useNativeDriver: true, damping: 18, stiffness: 260 }).start();
+        }
+      },
+    })
+  ).current;
+
+  const titleColor = isDark ? "#FFFFFF" : "#000000";
+  const bodyColor = isDark ? "rgba(235,235,245,0.7)" : "rgba(60,60,67,0.75)";
+
+  return (
+    <View style={styles.wrapper} pointerEvents="box-none">
+      <Animated.View {...pan.panHandlers} style={[styles.shadow, { transform: [{ translateY }] }]}>
+        <Pressable
+          onPress={() => (onPress ? onPress() : Toast.hide())}
+          accessibilityRole="alert"
+          accessibilityLabel={[k.label, text1, text2].filter(Boolean).join(". ")}
+          accessibilityHint="Swipe up or tap to close"
+        >
+          <BlurView
+            intensity={Platform.OS === "ios" ? 80 : 100}
+            tint={isDark ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
+            style={[
+              styles.capsule,
+              text2 ? styles.twoLine : null,
+              {
+                // Android has no system material: back the blur with a solid tone
+                backgroundColor:
+                  Platform.OS === "ios" ? "transparent" : isDark ? "rgba(44,44,46,0.97)" : "rgba(255,255,255,0.97)",
+                borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.05)",
+              },
+            ]}
+          >
+            <SymbolView
+              name={k.symbol}
+              tintColor={k.color}
+              size={24}
+              weight="semibold"
+              style={styles.icon}
+              fallback={<Ionicons name={k.ionicon} size={24} color={k.color} style={styles.icon} />}
+            />
+            <View style={styles.texts}>
+              <Text style={[typography.subheadlineEmphasized, styles.title, { color: titleColor }]} numberOfLines={2}>
+                {text1}
+              </Text>
+              {text2 ? (
+                <Text style={[styles.body, { color: bodyColor }]} numberOfLines={2}>
+                  {text2}
+                </Text>
+              ) : null}
+            </View>
+          </BlurView>
+        </Pressable>
+      </Animated.View>
+    </View>
+  );
+}
 
 export const createToastConfig = (resolvedTheme: "light" | "dark") => {
   const isDark = resolvedTheme === "dark";
-
   return {
-    error: ({ text1, text2 }: any) => {
-      const translateY = useRef(new Animated.Value(0)).current;
-
-      const panResponder = useRef(
-        PanResponder.create({
-          onMoveShouldSetPanResponder: (_, gesture) => {
-            return Math.abs(gesture.dy) > 8;
-          },
-          onPanResponderMove: (_, gesture) => {
-            if (gesture.dy < 0) {
-              translateY.setValue(gesture.dy);
-            }
-          },
-          onPanResponderRelease: (_, gesture) => {
-            if (gesture.dy < -40) {
-              Animated.timing(translateY, {
-                toValue: -120,
-                duration: 180,
-                useNativeDriver: true,
-              }).start(() => {
-                Toast.hide();
-                translateY.setValue(0);
-              });
-            } else {
-              Animated.spring(translateY, {
-                toValue: 0,
-                useNativeDriver: true,
-              }).start();
-            }
-          },
-        })
-      ).current;
-
-      return (
-        <View style={styles.wrapper} pointerEvents="box-none">
-          <Animated.View
-            {...panResponder.panHandlers}
-            style={[styles.shell, { transform: [{ translateY }] }]}
-          >
-            <BlurView
-              intensity={Platform.OS === "ios" ? 25 : 50}
-              tint={isDark ? "dark" : "light"}
-              style={[
-                styles.blurCard,
-                {
-                  borderColor: isDark
-                    ? "rgba(255,255,255,0.16)"
-                    : "rgba(0,0,0,0.10)",
-                  backgroundColor: isDark
-                    ? "rgba(24,24,28,0.36)"
-                    : "rgba(255,255,255,0.55)",
-                },
-              ]}
-            >
-              <LinearGradient
-                colors={
-                  isDark
-                    ? [
-                        "rgba(255,255,255,0.18)",
-                        "rgba(255,255,255,0.08)",
-                        "rgba(255,255,255,0.03)",
-                      ]
-                    : [
-                        "rgba(255,255,255,0.72)",
-                        "rgba(255,255,255,0.38)",
-                        "rgba(255,255,255,0.14)",
-                      ]
-                }
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={StyleSheet.absoluteFill}
-              />
-
-              <View style={styles.row}>
-                <View style={styles.accent} />
-                <View style={styles.content}>
-                  <View
-                    style={[
-                      styles.grabber,
-                      {
-                        backgroundColor: isDark
-                          ? "rgba(255,255,255,0.20)"
-                          : "rgba(15,23,42,0.16)",
-                      },
-                    ]}
-                  />
-
-                  <Text
-                    style={[
-                      styles.title,
-                      { color: isDark ? "#FFFFFF" : "#0F172A" },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {text1}
-                  </Text>
-
-                  {!!text2 ? (
-                    <Text
-                      style={[
-                        styles.message,
-                        {
-                          color: isDark
-                            ? "rgba(235,235,245,0.78)"
-                            : "rgba(15,23,42,0.72)",
-                        },
-                      ]}
-                      numberOfLines={3}
-                    >
-                      {text2}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-            </BlurView>
-          </Animated.View>
-        </View>
-      );
-    },
+    success: (p: ToastConfigParams<any>) => <Banner kind="success" isDark={isDark} {...p} />,
+    error: (p: ToastConfigParams<any>) => <Banner kind="error" isDark={isDark} {...p} />,
+    info: (p: ToastConfigParams<any>) => <Banner kind="info" isDark={isDark} {...p} />,
   };
 };
 
@@ -141,73 +108,48 @@ const styles = StyleSheet.create({
   wrapper: {
     width: "100%",
     alignItems: "center",
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
   },
-
-  shell: {
-    width: "100%",
-    maxWidth: 460,
-    borderRadius: 22,
-    overflow: "hidden",
+  shadow: {
+    maxWidth: 440,
+    borderRadius: 999,
     shadowColor: "#000",
-    shadowOpacity: 0.18,
-    shadowRadius: 18,
+    shadowOpacity: 0.14,
+    shadowRadius: 20,
     shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
+    elevation: 8,
   },
-
-  blurCard: {
-    borderRadius: 22,
-    overflow: "hidden",
-    // borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 12,
-  },
-
-  topHighlight: {
-    position: "absolute",
-    top: 0,
-    left: 14,
-    right: 14,
-    height: 1,
-    backgroundColor: "rgba(255,255,255,0.28)",
-  },
-
-  row: {
+  capsule: {
     flexDirection: "row",
-    alignItems: "stretch",
-  },
-
-  accent: {
-    width: 3,
+    alignItems: "center",
+    gap: 10,
+    minHeight: 50,
+    paddingLeft: 14,
+    paddingRight: 20,
+    paddingVertical: 12,
     borderRadius: 999,
-    backgroundColor: "rgba(255,120,60,0.95)",
-    marginRight: 12,
+    overflow: "hidden",
+    borderWidth: StyleSheet.hairlineWidth,
   },
-
-  content: {
-    flex: 1,
+  // Two lines don't fit a pill's round ends: a rounded card like an iOS notification instead
+  twoLine: {
+    borderRadius: 24,
+    paddingVertical: 12,
   },
-
-  grabber: {
-    alignSelf: "center",
-    width: 34,
-    height: 5,
-    borderRadius: 999,
-    marginBottom: 10,
+  icon: {
+    width: 24,
+    height: 24,
   },
-
+  texts: {
+    flexShrink: 1,
+  },
   title: {
-    fontSize: 15,
-    fontWeight: "700",
-    letterSpacing: 0.1,
+    letterSpacing: -0.2,
   },
-
-  message: {
+  body: {
     fontSize: 13,
-    marginTop: 4,
-    lineHeight: 17,
-    fontWeight: "500",
+    lineHeight: 18,
+    marginTop: 1,
+    letterSpacing: -0.1,
   },
 });

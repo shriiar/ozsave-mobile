@@ -2,6 +2,7 @@
 import { GlassView } from "expo-glass-effect";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
+import { loadErrorDetail } from "../../src/lib/loadError";
 import {
     ActivityIndicator,
     Animated,
@@ -513,10 +514,7 @@ export default function IncomeScreen() {
 
     useEffect(() => {
         const rawError = q.error as any;
-        const message =
-            rawError?.response?.data?.message ||
-            rawError?.message ||
-            null;
+        const message = loadErrorDetail(rawError);
 
         if (!message) {
             shownErrorRef.current = null;
@@ -529,7 +527,7 @@ export default function IncomeScreen() {
 
         Toast.show({
             type: "error",
-            text1: "Something went wrong",
+            text1: "Couldn't load your income",
             text2: message,
             position: "top",
             visibilityTime: 5000, // goes away by itself; tap or swipe up to close sooner

@@ -3278,6 +3278,11 @@ execa@^5.0.0:
     signal-exit "^3.0.3"
     strip-final-newline "^2.0.0"
 
+expo-apple-authentication@~55.0.17:
+  version "55.0.17"
+  resolved "https://registry.yarnpkg.com/expo-apple-authentication/-/expo-apple-authentication-55.0.17.tgz#7fa96ad174cde61facce62a2917cbece02634e84"
+  integrity sha512-ErPcEyLGsrXDOXdIuCc2MZNf/YZB2NZGBb/I9XtUYEsoO8cwWIfDE9AiLpSOxhv9p59gMtFRzdE1UR8jTBAhYA==
+
 expo-application@~55.0.19:
   version "55.0.19"
   resolved "https://registry.yarnpkg.com/expo-application/-/expo-application-55.0.19.tgz#b3bf27fd7bd83c67710759291aa71fff45f66d3c"

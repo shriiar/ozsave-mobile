@@ -6,6 +6,7 @@ import * as SecureStore from "expo-secure-store";
 import { unregisterPush } from "../modules/notifications/push";
 import { AuthApi } from "../modules/auth/api";
 import { getGoogleIdToken, googleSignOut } from "../modules/auth/google";
+import { getAppleCredential } from "../modules/auth/apple";
 import { userId, type User } from "../modules/auth/types";
 
 /** The house id whether the server sent the house populated or as a bare id. */
@@ -34,6 +35,8 @@ type AuthContextType = {
   loginWithToken: (token: string) => Promise<void>;
   /** Google's account picker, then sign in. False if the person closed the picker. */
   loginWithGoogle: () => Promise<boolean>;
+  /** Apple's sign-in sheet, then sign in. False if the person closed the sheet. */
+  loginWithApple: () => Promise<boolean>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   token: string | null;
@@ -234,6 +237,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return true;
   }
 
+  async function loginWithApple() {
+    const cred = await getAppleCredential();
+    if (!cred) return false;
+    const res = await AuthApi.apple(cred.identityToken, cred.name);
+    await loginWithToken(res.data.accessToken);
+    return true;
+  }
+
   async function logout() {
     // while still signed in: tell the server this phone shouldn't get this account's pushes
     await unregisterPush();
@@ -273,6 +284,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         loginWithToken,
         loginWithGoogle,
+        loginWithApple,
         logout,
         refreshUser,
       }}

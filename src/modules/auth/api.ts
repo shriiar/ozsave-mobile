@@ -22,6 +22,11 @@ export const AuthApi = {
     return apiRequest<ApiResponse<{ accessToken: string }>>("POST", "/auth/google", { idToken });
   },
 
+  /** Signs in (or up) with the identity token Apple gave the app; the name only comes the first time. */
+  apple(identityToken: string, name?: string) {
+    return apiRequest<ApiResponse<{ accessToken: string }>>("POST", "/auth/apple", { identityToken, name });
+  },
+
   /** Emails a 6-digit reset code (same answer whether or not the email has an account). */
   forgotPassword(email: string) {
     return apiRequest<ApiResponse<{ message: string; resendInSeconds: number }>>("POST", "/verification/password/forgot", { email });

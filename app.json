@@ -29,7 +29,8 @@
       "infoPlist": {
         "CFBundleDisplayName": "OzSave",
         "ITSAppUsesNonExemptEncryption": false
-      }
+      },
+      "usesAppleSignIn": true
     },
     "android": {
       "package": "com.shriiar.ozsave",
@@ -77,7 +78,8 @@
         }
       ],
       "./plugins/withoutPushEntitlement",
-      "./plugins/withSceneLifecycle"
+      "./plugins/withSceneLifecycle",
+      "expo-apple-authentication"
     ],
     "extra": {
       "eas": {

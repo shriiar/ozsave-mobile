@@ -21,6 +21,7 @@ import {
     isEmail,
 } from "../../src/modules/auth/ui";
 import { GoogleSignInButton } from "../../src/modules/auth/GoogleSignInButton";
+import { AppleSignInButton } from "../../src/modules/auth/AppleSignInButton";
 
 // function needsVerify(err: any) {
 //     const msg = String(err?.response?.data?.message ?? err?.message ?? "").toLowerCase();
@@ -34,6 +35,7 @@ export default function Login() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [googleBusy, setGoogleBusy] = useState(false);
+    const [appleBusy, setAppleBusy] = useState(false);
     const passwordRef = useRef<TextInput>(null);
 
     const cleanEmail = email.trim().toLowerCase();
@@ -62,7 +64,8 @@ export default function Login() {
         <AuthScreen>
             <AuthHeader icon="logo" title="Welcome back" subtitle="Sign in to OzSave" />
 
-            <GoogleSignInButton disabled={busy} onBusy={setGoogleBusy} />
+            <AppleSignInButton disabled={busy || googleBusy} onBusy={setAppleBusy} />
+            <GoogleSignInButton disabled={busy || appleBusy} onBusy={setGoogleBusy} />
 
             <FieldGroup error={!!error}>
                 <Field
@@ -107,7 +110,7 @@ export default function Login() {
                 onPress={() => router.push({ pathname: "/(auth)/forgot", params: isEmail(cleanEmail) ? { email: cleanEmail } : {} })}
             /> */}
 
-            <PrimaryButton title="Sign in" onPress={onSubmit} busy={busy} disabled={googleBusy} />
+            <PrimaryButton title="Sign in" onPress={onSubmit} busy={busy} disabled={googleBusy || appleBusy} />
         </AuthScreen>
     );
 }

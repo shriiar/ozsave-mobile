@@ -31,7 +31,11 @@
       }
     },
     "android": {
-      "package": "com.shriiar.ozsave"
+      "package": "com.shriiar.ozsave",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#FF9500"
+      }
     },
     "plugins": [
       "expo-router",
@@ -52,7 +56,7 @@
           "backgroundColor": "#ffffff",
           "dark": {
             "image": "./assets/images/splash-icon-dark.png",
-            "backgroundColor": "#0e1412"
+            "backgroundColor": "#000000"
           }
         }
       ],

@@ -30,7 +30,9 @@ module.exports = function withPodsDeploymentTarget(config, { target = "16.0" } =
       offset: 2,
       comment: "#",
     });
-    if (!result.didMerge && !result.didClear) {
+    // Nothing merged and our block already in the Podfile = an earlier prebuild added it: fine
+    const alreadyThere = cfg.modResults.contents.includes("@generated begin ozsave-pods-deployment-target");
+    if (!result.didMerge && !result.didClear && !alreadyThere) {
       throw new Error(
         "withPodsDeploymentTarget: couldn't find react_native_post_install in the Podfile to anchor on."
       );

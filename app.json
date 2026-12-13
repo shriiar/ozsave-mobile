@@ -73,7 +73,8 @@
         {
           "target": "16.0"
         }
-      ]
+      ],
+      "./plugins/withoutPushEntitlement"
     ],
     "extra": {
       "eas": {

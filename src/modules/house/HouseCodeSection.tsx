@@ -135,7 +135,7 @@ export function JoinRequestsSection({ T }: { T: Tokens }) {
     const { isActiveScreen } = useScreenActive();
     const [busyId, setBusyId] = useState<string | null>(null);
 
-    const { data: requests = [], isLoading } = useQuery({
+    const { data: requests = [], isLoading, isFetching, refetch } = useQuery({
         queryKey: ["houseJoinRequests"],
         queryFn: () => HouseApi.requests(),
         refetchInterval: isActiveScreen ? 30_000 : false,
@@ -181,7 +181,29 @@ export function JoinRequestsSection({ T }: { T: Tokens }) {
 
     return (
         <>
-            <SectionHeader title={requests.length ? `REQUESTS · ${requests.length}` : "REQUESTS"} T={T} />
+            <SectionHeader
+                title={requests.length ? `REQUESTS · ${requests.length}` : "REQUESTS"}
+                T={T}
+                right={
+                    <Pressable
+                        onPress={() => refetch()}
+                        disabled={isFetching}
+                        hitSlop={10}
+                        style={({ pressed }) => [styles.refreshBtn, { opacity: pressed ? 0.6 : 1 }]}
+                        accessibilityRole="button"
+                        accessibilityLabel="Refresh requests"
+                    >
+                        {isFetching && !isLoading ? (
+                            <ActivityIndicator size="small" color={T.accent} />
+                        ) : (
+                            <>
+                                <Ionicons name="refresh" size={14} color={T.accent} />
+                                <Text style={[typography.footnote, { color: T.accent, fontWeight: "600" }]}>Refresh</Text>
+                            </>
+                        )}
+                    </Pressable>
+                }
+            />
             <View style={[styles.card, { backgroundColor: T.card }]}>
                 {isLoading && requests.length === 0 ? (
                     <ActivityIndicator style={{ paddingVertical: 18 }} color={T.muted} />
@@ -251,6 +273,7 @@ const styles = StyleSheet.create({
     copyBtn: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, height: 34, borderRadius: 17 },
     requestRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 10 },
     avatar: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
+    refreshBtn: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 20 },
     pill: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
     empty: { paddingHorizontal: 16, paddingVertical: 14 },
 });

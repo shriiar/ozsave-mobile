@@ -2,14 +2,15 @@
 //   [ You're owed $X / You owe $X / All settled up  ·  $A owed to you · $B you owe ]
 //   [ one row per person: initials, name, "owes you" / "you owe", amount ]
 // Names only: emails are never shown.
-import React, { useMemo } from "react";
-import { View, Text, StyleSheet } from "react-native";
+import React, { useMemo, useState } from "react";
+import { View, Text, StyleSheet, Pressable } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../../../context/ThemeContext";
 import { useAuth } from "../../../../context/AuthContext";
 import { typography } from "../../../../theme/typography";
 import { useDashboardBalances } from "../../hooks/hook";
 import type { BalanceRow } from "../../api";
+import { SettleUpModal } from "../../../settlement/SettleUpModal";
 
 type HouseMember = { _id: string; name: string; email?: string };
 type House = { _id: string; name: string; members?: HouseMember[] };
@@ -43,6 +44,9 @@ export default function DashboardBalancesCard({ house }: Props) {
     const { user } = useAuth();
     const meId = (user as any)?._id;
     const { data } = useDashboardBalances();
+
+    // Which debt the Settle up sheet is open for (null = closed)
+    const [settleFor, setSettleFor] = useState<{ userId: string; name: string; amount: number } | null>(null);
 
     const T = useMemo(
         () => ({
@@ -113,10 +117,17 @@ export default function DashboardBalancesCard({ house }: Props) {
 
             {lines.map((l, i) => {
                 const owesYou = l.direction === "owesYou";
+                // You can only settle a debt you owe (you record paying them back). Money owed to you
+                // is cleared when the other person records their payment, so those rows aren't tappable.
+                const canSettle = !owesYou && l.amount > 0.004;
                 return (
                     <View key={`${l.direction}-${l.userId}`}>
                         <View style={[i === 0 ? styles.sep : styles.insetSep, { backgroundColor: T.sep }]} />
-                        <View style={styles.row}>
+                        <Pressable
+                            onPress={canSettle ? () => setSettleFor({ userId: l.userId, name: l.name, amount: l.amount }) : undefined}
+                            disabled={!canSettle}
+                            style={({ pressed }) => [styles.row, { opacity: pressed && canSettle ? 0.6 : 1 }]}
+                        >
                             <View style={[styles.avatar, { backgroundColor: T.avatarBg }]}>
                                 <Text style={[typography.footnoteEmphasized, { color: T.avatarFg }]}>{initials(l.name)}</Text>
                             </View>
@@ -124,13 +135,23 @@ export default function DashboardBalancesCard({ house }: Props) {
                                 <Text style={[typography.body, { color: T.text }]} numberOfLines={1}>
                                     {l.name}
                                 </Text>
-                                <Text style={[typography.footnote, { color: T.muted }]}>{owesYou ? "owes you" : "you owe"}</Text>
+                                <Text style={[typography.footnote, { color: T.muted }]}>
+                                    {owesYou ? "owes you" : "you owe · tap to settle"}
+                                </Text>
                             </View>
                             <Text style={[typography.body, styles.num, { color: owesYou ? T.green : T.red }]}>{money(l.amount)}</Text>
-                        </View>
+                            {canSettle ? <Ionicons name="chevron-forward" size={16} color={T.muted} style={{ marginLeft: 2 }} /> : null}
+                        </Pressable>
                     </View>
                 );
             })}
+
+            <SettleUpModal
+                open={!!settleFor}
+                onClose={() => setSettleFor(null)}
+                payTo={settleFor ? { userId: settleFor.userId, name: settleFor.name } : null}
+                owed={settleFor?.amount ?? 0}
+            />
         </View>
     );
 }

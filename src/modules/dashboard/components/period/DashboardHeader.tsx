@@ -39,7 +39,9 @@ export function DashboardHeader(props: {
   const textMuted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
   const hairline = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)";
   // iOS segmented control: a raised neutral thumb, no brand colour (orange is kept for actions)
-  const thumbColor = isDark ? "rgba(255,255,255,0.20)" : "#FFFFFF";
+  const thumbColor = isDark ? "#636366" : "#FFFFFF";
+  // Solid, so the header's glass doesn't show through the range control
+  const trackColor = isDark ? "#2C2C2E" : "#EEEEF0";
 
   // --- Slide-to-select segmented control -----------------------------------
   // A single PanResponder drives both taps and drags across the whole strip,
@@ -163,7 +165,7 @@ export function DashboardHeader(props: {
           pointerEvents="none"
           style={[
             StyleSheet.absoluteFillObject,
-            { borderRadius: 10, backgroundColor: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)" },
+            { borderRadius: 10, backgroundColor: trackColor },
           ]}
         />
 

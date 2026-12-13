@@ -691,6 +691,9 @@ export default function IncomeScreen() {
                 ) : (
                     <FlatList
                         ref={listRef}
+                        // The header floats over the list and we pad for it; iOS would add the status bar again on first show
+                        contentInsetAdjustmentBehavior="never"
+                        automaticallyAdjustContentInsets={false}
                         style={{ flex: 1 }}
                         data={rows}
                         keyExtractor={(item) => item._id}

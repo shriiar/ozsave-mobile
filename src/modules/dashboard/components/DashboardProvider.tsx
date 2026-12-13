@@ -1,38 +1,20 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import DashboardWithHouse from "./DashboardWithHouse";
-import { usePeriodDashboard, useDashboardBalances } from "../hooks/hook";
-import type { RangeKey } from "./period/DashboardHeader";
+import { usePeriodDashboard, useDashboardBalances, dashboardKeys } from "../hooks/hook";
+import { DashboardApi } from "../api";
+import { loadErrorDetail } from "../../../lib/loadError";
+import { periodBounds, shiftAnchor, todayYmd, type RangeKey } from "../period";
 
 type House = { _id: string; name: string };
 
-function toYmd(d: Date) {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function todayKey() {
-  return toYmd(new Date());
-}
-
-function shiftDate(ymd: string, deltaDays: number) {
-  const [y, m, d] = ymd.split("-").map(Number);
-  const dt = new Date(y, m - 1, d);
-  dt.setDate(dt.getDate() + deltaDays);
-  return toYmd(dt);
-}
-
-function rangeDays(range: RangeKey) {
-  return range === "7d" ? 7 : range === "14d" ? 14 : 30;
-}
-
 export default function DashboardProvider({ house }: { house: House | null }) {
   const [range, setRange] = useState<RangeKey>("7d");
-  const [anchor, setAnchor] = useState(todayKey());
+  const [anchor, setAnchor] = useState(todayYmd());
 
-  const today = useMemo(() => todayKey(), []);
-  const canGoForward = anchor < today;
+  const today = useMemo(() => todayYmd(), []);
+  // Forward only while the period shown ends before today
+  const canGoForward = periodBounds(range, anchor).end < today;
 
   const period = usePeriodDashboard(range, anchor);
   const balances = useDashboardBalances(!!house);
@@ -45,20 +27,34 @@ export default function DashboardProvider({ house }: { house: House | null }) {
   }, [period, balances]);
 
   const onPrev = useCallback(() => {
-    setAnchor((prev) => shiftDate(prev, -rangeDays(range)));
+    setAnchor((prev) => shiftAnchor(range, prev, -1));
   }, [range]);
 
   const onNext = useCallback(() => {
     setAnchor((prev) => {
-      const next = shiftDate(prev, +rangeDays(range));
+      if (periodBounds(range, prev).end >= today) return prev;
+      const next = shiftAnchor(range, prev, 1);
       return next > today ? today : next;
     });
   }, [range, today]);
 
   const onRangeChange = useCallback((next: RangeKey) => {
     setRange(next);
-    setAnchor(todayKey());
+    setAnchor(todayYmd());
   }, []);
+
+  // Once a period is in, quietly load the one before it, so stepping back is instant
+  const queryClient = useQueryClient();
+  const loaded = !!period.data && !period.isPlaceholderData;
+  useEffect(() => {
+    if (!loaded) return;
+    const prev = shiftAnchor(range, anchor, -1);
+    queryClient.prefetchQuery({
+      queryKey: dashboardKeys.period(range, prev),
+      queryFn: () => DashboardApi.getPeriod({ range, anchor: prev }),
+      staleTime: 5 * 60 * 1000,
+    });
+  }, [loaded, range, anchor, queryClient]);
 
   return (
     <DashboardWithHouse
@@ -68,8 +64,9 @@ export default function DashboardProvider({ house }: { house: House | null }) {
       canGoForward={canGoForward}
       period={period.data ?? null}
       balances={balances.data ?? null}
-      error={isError ? "Failed to load dashboard data." : null}
+      error={isError ? loadErrorDetail(period.error || balances.error) : null}
       isFetching={isFetching}
+      isSwitching={period.isPlaceholderData}
       onRefresh={onRefresh}
       onPrev={onPrev}
       onNext={onNext}

@@ -39,6 +39,7 @@ import DashboardAiSummaryModal from "./period/DashboardAiSummaryModal";
 import { BillingSavingsPlannerCard } from "./period/BillingSavingsPlannerCard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { typography } from "../../../theme/typography";
+import { periodBounds } from "../period";
 
 type HouseBase = { _id: string; name: string };
 type PeriodDashboard = any;
@@ -55,6 +56,8 @@ type Props = {
   canGoForward: boolean;
 
   isFetching?: boolean;
+  /** The numbers on screen are still the last period's while the tapped one loads. */
+  isSwitching?: boolean;
   onRefresh: () => Promise<any> | void;
   onPrev: () => void;
   onNext: () => void;
@@ -204,6 +207,7 @@ export default function DashboardWithHouse({
   anchor,
   canGoForward,
   isFetching,
+  isSwitching,
   onRefresh,
   onPrev,
   onNext,
@@ -237,7 +241,7 @@ export default function DashboardWithHouse({
 
     Toast.show({
       type: "error",
-      text1: "Something went wrong",
+      text1: "Couldn't load your dashboard",
       text2: error,
       position: "top",
       visibilityTime: 5000, // goes away by itself; tap or swipe up to close sooner
@@ -260,19 +264,18 @@ export default function DashboardWithHouse({
 
   const rangeMeta = useMemo(() => rangeMetaOf(range), [range]);
 
-  const dateLabel = useMemo(() => {
-    if (!period?.start || !period?.end) return " ";
-    return periodDateLabel(period.start, period.end, range);
-  }, [period?.start, period?.end, range]);
+  // Worked out from the tapped period, so the header changes the moment you tap
+  const bounds = useMemo(() => periodBounds(range, anchor), [range, anchor]);
+  const dateLabel = useMemo(() => periodDateLabel(bounds.start, bounds.end, range), [bounds, range]);
 
   const relativeLabel = useMemo(
-    () => periodRelativeLabel(range, anchor, period?.start),
-    [range, anchor, period?.start]
+    () => periodRelativeLabel(range, anchor, bounds.start),
+    [range, anchor, bounds.start]
   );
 
   const previousLabel = useMemo(
-    () => previousPeriodLabel(period?.start, range, relativeLabel),
-    [period?.start, range, relativeLabel]
+    () => previousPeriodLabel(bounds.start, range, relativeLabel),
+    [bounds.start, range, relativeLabel]
   );
 
   const [pullRefreshing, setPullRefreshing] = useState(false);
@@ -288,7 +291,26 @@ export default function DashboardWithHouse({
     }
   }
 
-  const showStickyLoader = !!isFetching && !pullRefreshing;
+  // Switching period: say what's loading and fade the old numbers back. Wait a beat first so a
+  // quick or preloaded period doesn't flash it.
+  const [showSwitching, setShowSwitching] = useState(false);
+  useEffect(() => {
+    if (!isSwitching) {
+      setShowSwitching(false);
+      return;
+    }
+    const t = setTimeout(() => setShowSwitching(true), 150);
+    return () => clearTimeout(t);
+  }, [isSwitching]);
+  const contentFade = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    Animated.timing(contentFade, {
+      toValue: showSwitching ? 0.45 : 1,
+      duration: showSwitching ? 180 : 220,
+      useNativeDriver: true,
+    }).start();
+  }, [showSwitching, contentFade]);
+  const loadingText = `Loading ${relativeLabel.charAt(0).toLowerCase()}${relativeLabel.slice(1)}…`;
 
   const [viewportH, setViewportH] = useState(0);
   const [headerHeight, setHeaderHeight] = useState(0);
@@ -384,6 +406,7 @@ export default function DashboardWithHouse({
         onRangeChange={onRangeChange}
         dateLabel={dateLabel}
         relativeLabel={relativeLabel}
+        periodStart={bounds.start}
         canGoForward={canGoForward}
         onPrev={onPrev}
         onNext={onNext}
@@ -393,9 +416,16 @@ export default function DashboardWithHouse({
         }}
       />
 
-      {showStickyLoader ? (
-        <View pointerEvents="none" style={[styles.stickyLoader, { top: topInset }]}>
-          <ActivityIndicator size="small" color={spinnerColor} style={{ transform: [{ scale: 1.4 }] }} />
+      {showSwitching ? (
+        <View pointerEvents="none" style={[styles.switchingWrap, { top: topInset }]}>
+          <View
+            style={[styles.switchingPill, { backgroundColor: isDark ? "rgba(44,44,46,0.96)" : "rgba(255,255,255,0.97)" }]}
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={loadingText}
+          >
+            <ActivityIndicator size="small" color={spinnerColor} />
+            <Text style={[typography.footnoteEmphasized, { color: T.text }]}>{loadingText}</Text>
+          </View>
         </View>
       ) : null}
 
@@ -424,6 +454,7 @@ export default function DashboardWithHouse({
           { minHeight: viewportH || undefined, paddingBottom: bottomSpace, paddingTop: topInset },
         ]}
       >
+        <Animated.View style={{ opacity: contentFade, gap: 10 }}>
         {/* <AnimatedCard delay={0} revision={revision}>
           <DashboardAiSummaryButton onPress={() => setSummaryOpen(true)} />
         </AnimatedCard> */}
@@ -537,6 +568,8 @@ export default function DashboardWithHouse({
           </AnimatedCard>
         ) : null}
 
+        </Animated.View>
+
         <View style={{ flexGrow: 1 }} />
       </ScrollView>
       <DashboardAiSummaryModal
@@ -549,13 +582,26 @@ export default function DashboardWithHouse({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  stickyLoader: {
+  switchingWrap: {
     position: "absolute",
     left: 0,
     right: 0,
     alignItems: "center",
-    paddingVertical: 6,
+    paddingTop: 6,
     zIndex: 15,
+  },
+  switchingPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    shadowColor: "#000",
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
   container: {
     padding: 16,

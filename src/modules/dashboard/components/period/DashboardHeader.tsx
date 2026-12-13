@@ -24,6 +24,8 @@ export function DashboardHeader(props: {
   dateLabel: string;
   /** Where that is from today, e.g. "This week", "Last month", "3 weeks ago". */
   relativeLabel: string;
+  /** First day of the shown period (yyyy-mm-dd); the label slides in from the side you moved to. */
+  periodStart?: string;
   canGoForward: boolean;
   onPrev: () => void;
   onNext: () => void;
@@ -122,6 +124,23 @@ export function DashboardHeader(props: {
     snapTo(activeIndex, trackWidth > 0);
   }, [activeIndex, trackWidth]);
 
+  // Period label: slide out and back in from the direction of travel (older = from the left)
+  const labelX = useRef(new Animated.Value(0)).current;
+  const labelFade = useRef(new Animated.Value(1)).current;
+  const lastStartRef = useRef(props.periodStart);
+  useEffect(() => {
+    const prev = lastStartRef.current;
+    lastStartRef.current = props.periodStart;
+    if (!prev || !props.periodStart || prev === props.periodStart) return;
+    const from = props.periodStart < prev ? -24 : 24;
+    labelX.setValue(from);
+    labelFade.setValue(0);
+    Animated.parallel([
+      Animated.spring(labelX, { toValue: 0, useNativeDriver: true, damping: 20, mass: 0.6, stiffness: 260 }),
+      Animated.timing(labelFade, { toValue: 1, duration: 160, useNativeDriver: true }),
+    ]).start();
+  }, [props.periodStart, labelX, labelFade]);
+
   const thumbWidth = useMemo(() => (trackWidth > 0 ? trackWidth / RANGE_TABS.length : 0), [trackWidth]);
 
   return (
@@ -208,14 +227,19 @@ export function DashboardHeader(props: {
           </GlassView>
         </Pressable>
 
-        <View style={styles.periodText} accessible accessibilityLabel={`${props.dateLabel}, ${props.relativeLabel}`}>
+        {/* Only Text inside: opacity here never touches a GlassView */}
+        <Animated.View
+          style={[styles.periodText, { opacity: labelFade, transform: [{ translateX: labelX }] }]}
+          accessible
+          accessibilityLabel={`${props.dateLabel}, ${props.relativeLabel}`}
+        >
           <Text style={[typography.headline, { color: textPrimary }]} numberOfLines={1}>
             {props.dateLabel}
           </Text>
           <Text style={[typography.footnote, { color: textMuted, marginTop: 1 }]} numberOfLines={1}>
             {props.relativeLabel}
           </Text>
-        </View>
+        </Animated.View>
 
         <Pressable
           onPress={props.onNext}

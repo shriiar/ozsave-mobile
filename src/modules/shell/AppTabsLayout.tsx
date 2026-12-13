@@ -14,6 +14,7 @@ import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { fireScrollToTop } from "../../lib/scrollToTop";
+import { usePushNotifications } from "../notifications/usePushNotifications";
 
 const ROUTES = {
   home: "/dashboard",
@@ -36,6 +37,7 @@ const ADMIN_PATH = "/profile/users";
 
 export default function AppTabsLayout() {
   const { user, loading } = useAuth();
+  usePushNotifications();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const pathname = usePathname();

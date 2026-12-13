@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import { AppState } from "react-native";
 import Toast from "react-native-toast-message";
 import * as SecureStore from "expo-secure-store";
+import { unregisterPush } from "../modules/notifications/push";
 import { AuthApi } from "../modules/auth/api";
 import { userId, type User } from "../modules/auth/types";
 
@@ -223,6 +224,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function logout() {
+    // while still signed in: tell the server this phone shouldn't get this account's pushes
+    await unregisterPush();
     await hardLogout();
     if (!mountedRef.current) return;
     setBooting(false);

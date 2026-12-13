@@ -76,7 +76,8 @@
           "target": "16.0"
         }
       ],
-      "./plugins/withoutPushEntitlement"
+      "./plugins/withoutPushEntitlement",
+      "./plugins/withSceneLifecycle"
     ],
     "extra": {
       "eas": {

@@ -41,7 +41,7 @@ import DeleteCostModal from "@/src/modules/cost/DeleteCostModal";
 import type { CostRow } from "../../src/modules/cost/api";
 import { useInfiniteCosts } from "../../src/modules/cost/hooks/useCostApi";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Reanimated, { Easing as REasing, FadeIn, useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
+import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
 function money(n: number) {
     if (!Number.isFinite(n)) return "$0.00";
@@ -434,11 +434,6 @@ export default function CostScreen() {
     const [headerHeight, setHeaderHeight] = useState(insets.top + 92);
     const headerGap = 8;
     const topInset = headerHeight + headerGap;
-    // The header folds as the list scrolls down and unfolds back at the top
-    const scrollY = useSharedValue(0);
-    const onScroll = useAnimatedScrollHandler((e) => {
-        scrollY.value = e.contentOffset.y;
-    });
 
     const swipeRefs = useRef<Record<string, () => void>>({});
 
@@ -681,7 +676,6 @@ export default function CostScreen() {
                 <LargeTitleHeader
                     title="Costs"
                     subtitle={"Costs you paid or share in"}
-                    scrollY={scrollY}
                     isDark={isDark}
                     onHeight={setHeaderHeight}
                     actions={[
@@ -719,10 +713,8 @@ export default function CostScreen() {
                         </View>
                     </View>
                 ) : (
-                    <Reanimated.FlatList
-                        onScroll={onScroll}
-                        scrollEventThrottle={16}
-                        ref={listRef as any}
+                    <FlatList
+                        ref={listRef}
                         // The header floats over the list and we pad for it; iOS would add the status bar again on first show
                         contentInsetAdjustmentBehavior="never"
                         automaticallyAdjustContentInsets={false}

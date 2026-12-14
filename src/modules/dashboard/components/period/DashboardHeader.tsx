@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, Animated, PanResponder } from "react-native";
-import type { SharedValue } from "react-native-reanimated";
 import { LargeTitleHeader } from "../../../../components/LargeTitleHeader";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
@@ -28,8 +27,6 @@ export function DashboardHeader(props: {
   canGoForward: boolean;
   onPrev: () => void;
   onNext: () => void;
-  /** How far the page has scrolled; the header folds as it does */
-  scrollY: SharedValue<number>;
   /** The header's full height, for the page's top padding */
   onHeight?: (h: number) => void;
 }) {
@@ -140,10 +137,8 @@ export function DashboardHeader(props: {
     <LargeTitleHeader
       title="Dashboard"
       subtitle={`${props.dateLabel} · ${props.relativeLabel}`}
-      mode="subtitle"
       subtitleKey={props.periodStart}
       subtitleFrom={fromRef.current}
-      scrollY={props.scrollY}
       isDark={isDark}
       onHeight={props.onHeight}
       actions={[

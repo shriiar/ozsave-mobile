@@ -11,7 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Swipeable } from "react-native-gesture-handler";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Reanimated, { Easing as REasing, FadeIn, useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
+import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
 import { useAuth } from "../../src/context/AuthContext";
 import { useTheme } from "../../src/context/ThemeContext";
@@ -403,11 +403,6 @@ export default function BillingScreen() {
     const [headerHeight, setHeaderHeight] = useState(insets.top + 92);
     const headerGap = 8;
     const topInset = headerHeight + headerGap;
-    // The header folds as the list scrolls down and unfolds back at the top
-    const scrollY = useSharedValue(0);
-    const onScroll = useAnimatedScrollHandler((e) => {
-        scrollY.value = e.contentOffset.y;
-    });
 
     const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
     const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
@@ -516,7 +511,6 @@ export default function BillingScreen() {
                 <LargeTitleHeader
                     title="Bills"
                     subtitle={(user as any)?.house ? "Repeating bills for your house" : "Your repeating bills"}
-                    scrollY={scrollY}
                     isDark={isDark}
                     onHeight={setHeaderHeight}
                     actions={[
@@ -534,10 +528,8 @@ export default function BillingScreen() {
                         </View>
                     </View>
                 ) : (
-                    <Reanimated.FlatList
-                        onScroll={onScroll}
-                        scrollEventThrottle={16}
-                        ref={listRef as any}
+                    <FlatList
+                        ref={listRef}
                         // The header floats over the list and we pad for it; iOS would add the status bar again on first show
                         contentInsetAdjustmentBehavior="never"
                         automaticallyAdjustContentInsets={false}

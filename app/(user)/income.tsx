@@ -32,7 +32,7 @@ import { accentColor } from "@/src/theme/accent";
 
 import type { IncomeRow, IncomeSource, IncomeType } from "@/src/modules/income/api";
 import { useInfiniteIncomes, useUpdateIncome } from "@/src/modules/income/hooks/useIncomeApi";
-import Reanimated, { Easing as REasing, FadeIn, useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
+import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
 import IncomeFilterModal, { IncomeFiltersDraft } from "@/src/modules/income/IncomeFilterModal";
 import AddIncomeModal from "@/src/modules/income/AddIncomeModal";
@@ -366,11 +366,6 @@ export default function IncomeScreen() {
     const [headerHeight, setHeaderHeight] = useState(insets.top + 92);
     const headerGap = 8;
     const topInset = headerHeight + headerGap;
-    // The header folds as the list scrolls down and unfolds back at the top
-    const scrollY = useSharedValue(0);
-    const onScroll = useAnimatedScrollHandler((e) => {
-        scrollY.value = e.contentOffset.y;
-    });
 
     const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
     const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
@@ -609,7 +604,6 @@ export default function IncomeScreen() {
                 <LargeTitleHeader
                     title="Income"
                     subtitle={"Money you've received or expect"}
-                    scrollY={scrollY}
                     isDark={isDark}
                     onHeight={setHeaderHeight}
                     actions={[
@@ -642,10 +636,8 @@ export default function IncomeScreen() {
                         </View>
                     </View>
                 ) : (
-                    <Reanimated.FlatList
-                        onScroll={onScroll}
-                        scrollEventThrottle={16}
-                        ref={listRef as any}
+                    <FlatList
+                        ref={listRef}
                         // The header floats over the list and we pad for it; iOS would add the status bar again on first show
                         contentInsetAdjustmentBehavior="never"
                         automaticallyAdjustContentInsets={false}

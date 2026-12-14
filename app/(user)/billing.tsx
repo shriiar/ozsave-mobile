@@ -27,6 +27,7 @@ import EditBillingModal from "@/src/modules/billing/EditBillingModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
 import { RemovableRow } from "@/src/components/RemovableRow";
+import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteBillingModal from "@/src/modules/billing/DeleteBillingModal";
 
@@ -514,7 +515,7 @@ export default function BillingScreen() {
 
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
-    const { refreshing, refreshUser, user } = useAuth();
+    const { refreshUser, user } = useAuth();
     const me = (user as any)?._id as string | undefined;
 
     const insets = useSafeAreaInsets();
@@ -534,6 +535,10 @@ export default function BillingScreen() {
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
     // A deleted row folds away first; once it has, it's dropped from the list
     const [removingId, setRemovingId] = useState<string | null>(null);
+    // Name of what's being deleted while the server confirms, for the "Deleting …" pill
+    // Set once you've dragged the list (see onScroll)
+    const touched = useRef(false);
+    const [deletingName, setDeletingName] = useState<string | null>(null);
     const queryClient = useQueryClient();
     function finishRemove(id: string) {
         removeFromInfinite(queryClient, "billings-infinite", id);
@@ -609,9 +614,17 @@ export default function BillingScreen() {
 
     const isInitialLoading = q.isLoading && rows.length === 0;
 
+    // The spinner shows only while you pull to refresh. Background refreshes update quietly; showing
+    // the spinner for them could leave the list pushed down under the header on iOS.
+    const [pulling, setPulling] = useState(false);
     async function onRefresh() {
-        await refreshUser();
-        await q.refetch();
+        setPulling(true);
+        try {
+            await refreshUser();
+            await q.refetch();
+        } finally {
+            setPulling(false);
+        }
     }
     function onEndReached() {
         if (q.hasNextPage && !q.isFetchingNextPage) q.fetchNextPage();
@@ -640,6 +653,10 @@ export default function BillingScreen() {
                     ]}
                 />
 
+                {deletingName !== null ? (
+                    <StatusPill text={deletingName ? `Deleting ${deletingName}…` : "Deleting…"} isDark={isDark} top={topInset} />
+                ) : null}
+
                 {isInitialLoading ? (
                     <View style={{ flex: 1, paddingTop: topInset, paddingBottom: bottomSpace }}>
                         <View style={styles.center}>
@@ -663,7 +680,16 @@ export default function BillingScreen() {
                         contentContainerStyle={{ paddingTop: topInset, paddingBottom: bottomSpace, flexGrow: 1 }}
                         alwaysBounceVertical
                         bounces
-                        onScrollBeginDrag={closeAllSwipes}
+                        onScrollBeginDrag={() => {
+                            touched.current = true;
+                            closeAllSwipes();
+                        }}
+                        // The first time a tab opens, iOS moves the list a status bar's height past its top, leaving a
+                        // gap under the header. Until you've touched the list, put it straight back.
+                        scrollEventThrottle={16}
+                        onScroll={(e) => {
+                            if (!touched.current && e.nativeEvent.contentOffset.y < -0.5) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+                        }}
                         onMomentumScrollBegin={closeAllSwipes}
                         ListHeaderComponent={rows.length ? <BillsSummary rows={rows} me={me} isDark={isDark} /> : null}
                         renderItem={({ item, index }) => {
@@ -691,7 +717,7 @@ export default function BillingScreen() {
                         }}
                         refreshControl={
                             <RefreshControl
-                                refreshing={refreshing || q.isRefetching}
+                                refreshing={pulling}
                                 onRefresh={onRefresh}
                                 tintColor={spinner}
                                 colors={[spinner]}
@@ -713,7 +739,12 @@ export default function BillingScreen() {
                     billingId={deleting?.id ?? null}
                     billingName={deleting?.name ?? ""}
                     onClose={() => setDeleting(null)}
-                    onDeleted={() => deleting && setRemovingId(deleting.id)}
+                    onDeleting={() => setDeletingName(deleting?.name || "")}
+                    onDeleted={() => {
+                        setDeletingName(null);
+                        if (deleting) setRemovingId(deleting.id);
+                    }}
+                    onFailed={() => setDeletingName(null)}
                 />
             </View>
         </>

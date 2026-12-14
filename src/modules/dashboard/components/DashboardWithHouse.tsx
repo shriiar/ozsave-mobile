@@ -8,7 +8,6 @@ import {
   StyleSheet,
   ScrollView,
   RefreshControl,
-  ActivityIndicator,
   Platform,
   LayoutChangeEvent,
 } from "react-native";
@@ -17,6 +16,7 @@ import { useScrollToTop } from "../../../hooks/useScrollToTop";
 import { useRemountOnThemeRefocus } from "../../../hooks/useRemountOnThemeRefocus";
 import { DashboardHeader } from "./period/DashboardHeader";
 import { headerHeightEstimate, useSafeTop } from "../../../components/LargeTitleHeader";
+import { StatusPill } from "../../../components/StatusPill";
 import type { RangeKey } from "./period/DashboardHeader";
 import { DashboardBarChart } from "./period/DashboardBarChart";
 import type { BarPoint } from "./period/DashboardBarChart";
@@ -417,18 +417,7 @@ export default function DashboardWithHouse({
         onHeight={setHeaderHeight}
       />
 
-      {showSwitching ? (
-        <View pointerEvents="none" style={[styles.switchingWrap, { top: topInset }]}>
-          <View
-            style={[styles.switchingPill, { backgroundColor: isDark ? "rgba(44,44,46,0.96)" : "rgba(255,255,255,0.97)" }]}
-            accessibilityLiveRegion="polite"
-            accessibilityLabel={loadingText}
-          >
-            <ActivityIndicator size="small" color={spinnerColor} />
-            <Text style={[typography.footnoteEmphasized, { color: T.text }]}>{loadingText}</Text>
-          </View>
-        </View>
-      ) : null}
+      {showSwitching ? <StatusPill text={loadingText} isDark={isDark} top={topInset} /> : null}
 
       <ScrollView
         ref={scrollRef}
@@ -583,27 +572,6 @@ export default function DashboardWithHouse({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  switchingWrap: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    alignItems: "center",
-    paddingTop: 6,
-    zIndex: 15,
-  },
-  switchingPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    shadowColor: "#000",
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
   container: {
     padding: 16,
     gap: 10,

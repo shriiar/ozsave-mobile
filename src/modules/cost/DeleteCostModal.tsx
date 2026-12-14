@@ -7,10 +7,14 @@ type Props = {
   costId: string | null;
   costName: string;
   onClose: () => void;
+  /** The request has gone to the server (the screen shows "Deleting…"). */
+  onDeleting?: () => void;
   onDeleted?: () => void;
+  /** The server said no; an alert explains why. */
+  onFailed?: () => void;
 };
 
-export default function DeleteCostModal({ open, costId, costName, onClose, onDeleted }: Props) {
+export default function DeleteCostModal({ open, costId, costName, onClose, onDeleting, onDeleted, onFailed }: Props) {
   const del = useDeleteCost();
 
   useEffect(() => {
@@ -18,9 +22,11 @@ export default function DeleteCostModal({ open, costId, costName, onClose, onDel
 
     function handleDelete() {
       if (!costId) return;
+      onDeleting?.();
       del.mutate(costId, {
         onSuccess: () => onDeleted?.(),
         onError: (err: any) => {
+          onFailed?.();
           const msg = err?.response?.data?.message || err?.message || "Failed to delete cost";
           Alert.alert("Delete failed", msg);
         },

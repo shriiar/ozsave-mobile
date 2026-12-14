@@ -36,6 +36,7 @@ import EditCostModal from "@/src/modules/cost/EditCostModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
 import { RemovableRow } from "@/src/components/RemovableRow";
+import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteCostModal from "@/src/modules/cost/DeleteCostModal";
 import type { CostRow } from "../../src/modules/cost/api";
@@ -493,7 +494,7 @@ export default function CostScreen() {
 
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
-    const { refreshing, refreshUser } = useAuth();
+    const { refreshUser } = useAuth();
 
     const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
     const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
@@ -508,6 +509,10 @@ export default function CostScreen() {
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
     // A deleted row folds away first; once it has, it's dropped from the list
     const [removingId, setRemovingId] = useState<string | null>(null);
+    // Name of what's being deleted while the server confirms, for the "Deleting …" pill
+    // Set once you've dragged the list (see onScroll)
+    const touched = useRef(false);
+    const [deletingName, setDeletingName] = useState<string | null>(null);
     const queryClient = useQueryClient();
     function finishRemove(id: string) {
         removeFromInfinite(queryClient, "costs-infinite", id);
@@ -646,9 +651,17 @@ export default function CostScreen() {
         if (shouldRefetch) q.refreshTop();
     }
 
+    // The spinner shows only while you pull to refresh. Background refreshes update quietly; showing
+    // the spinner for them could leave the list pushed down under the header on iOS.
+    const [pulling, setPulling] = useState(false);
     async function onRefresh() {
-        await refreshUser();
-        await q.refreshTop();
+        setPulling(true);
+        try {
+            await refreshUser();
+            await q.refreshTop();
+        } finally {
+            setPulling(false);
+        }
     }
 
     function onEndReached() {
@@ -694,6 +707,10 @@ export default function CostScreen() {
                     ]}
                 />
 
+                {deletingName !== null ? (
+                    <StatusPill text={deletingName ? `Deleting ${deletingName}…` : "Deleting…"} isDark={isDark} top={topInset} />
+                ) : null}
+
                 {isInitialLoading ? (
                     <View
                         style={{
@@ -733,7 +750,16 @@ export default function CostScreen() {
                         }}
                         alwaysBounceVertical
                         bounces
-                        onScrollBeginDrag={closeAllSwipes}
+                        onScrollBeginDrag={() => {
+                            touched.current = true;
+                            closeAllSwipes();
+                        }}
+                        // The first time a tab opens, iOS moves the list a status bar's height past its top, leaving a
+                        // gap under the header. Until you've touched the list, put it straight back.
+                        scrollEventThrottle={16}
+                        onScroll={(e) => {
+                            if (!touched.current && e.nativeEvent.contentOffset.y < -0.5) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+                        }}
                         onMomentumScrollBegin={closeAllSwipes}
                         renderItem={({ item, index }) => {
                             // Day groups only make sense when sorted by date; otherwise rows stand alone.
@@ -765,7 +791,7 @@ export default function CostScreen() {
                         }}
                         refreshControl={
                             <RefreshControl
-                                refreshing={refreshing || q.isRefetching}
+                                refreshing={pulling}
                                 onRefresh={onRefresh}
                                 tintColor={spinner}
                                 colors={[spinner]}
@@ -817,7 +843,12 @@ export default function CostScreen() {
                     costId={deleting?.id ?? null}
                     costName={deleting?.name ?? ""}
                     onClose={closeDelete}
-                    onDeleted={() => deleting && setRemovingId(deleting.id)}
+                    onDeleting={() => setDeletingName(deleting?.name || "")}
+                    onDeleted={() => {
+                        setDeletingName(null);
+                        if (deleting) setRemovingId(deleting.id);
+                    }}
+                    onFailed={() => setDeletingName(null)}
                 />
             </View>
         </>

@@ -40,6 +40,7 @@ import EditIncomeModal from "@/src/modules/income/EditIncomeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
 import { RemovableRow } from "@/src/components/RemovableRow";
+import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteIncomeModal from "@/src/modules/income/DeleteIncomeModal";
 
@@ -357,7 +358,7 @@ export default function IncomeScreen() {
 
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
-    const { refreshing, refreshUser } = useAuth();
+    const { refreshUser } = useAuth();
 
     const insets = useSafeAreaInsets();
     const TOPBAR_H = 52;
@@ -379,6 +380,10 @@ export default function IncomeScreen() {
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
     // A deleted row folds away first; once it has, it's dropped from the list
     const [removingId, setRemovingId] = useState<string | null>(null);
+    // Name of what's being deleted while the server confirms, for the "Deleting …" pill
+    // Set once you've dragged the list (see onScroll)
+    const touched = useRef(false);
+    const [deletingName, setDeletingName] = useState<string | null>(null);
     const queryClient = useQueryClient();
     function finishRemove(id: string) {
         removeFromInfinite(queryClient, "incomes-infinite", id);
@@ -577,9 +582,17 @@ export default function IncomeScreen() {
         );
     }
 
+    // The spinner shows only while you pull to refresh. Background refreshes update quietly; showing
+    // the spinner for them could leave the list pushed down under the header on iOS.
+    const [pulling, setPulling] = useState(false);
     async function onRefresh() {
-        await refreshUser();
-        await q.refreshTop();
+        setPulling(true);
+        try {
+            await refreshUser();
+            await q.refreshTop();
+        } finally {
+            setPulling(false);
+        }
     }
 
     function onEndReached() {
@@ -622,6 +635,10 @@ export default function IncomeScreen() {
                     ]}
                 />
 
+                {deletingName !== null ? (
+                    <StatusPill text={deletingName ? `Deleting ${deletingName}…` : "Deleting…"} isDark={isDark} top={topInset} />
+                ) : null}
+
                 {isInitialLoading ? (
                     <View
                         style={{
@@ -656,7 +673,16 @@ export default function IncomeScreen() {
                         }}
                         alwaysBounceVertical
                         bounces
-                        onScrollBeginDrag={closeAllSwipes}
+                        onScrollBeginDrag={() => {
+                            touched.current = true;
+                            closeAllSwipes();
+                        }}
+                        // The first time a tab opens, iOS moves the list a status bar's height past its top, leaving a
+                        // gap under the header. Until you've touched the list, put it straight back.
+                        scrollEventThrottle={16}
+                        onScroll={(e) => {
+                            if (!touched.current && e.nativeEvent.contentOffset.y < -0.5) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+                        }}
                         onMomentumScrollBegin={closeAllSwipes}
                         renderItem={({ item, index }) => {
                             // Day groups only make sense when sorted by date; otherwise rows stand alone.
@@ -687,7 +713,7 @@ export default function IncomeScreen() {
                         }}
                         refreshControl={
                             <RefreshControl
-                                refreshing={refreshing || q.isRefetching}
+                                refreshing={pulling}
                                 onRefresh={onRefresh}
                                 tintColor={spinner}
                                 colors={[spinner]}
@@ -737,7 +763,12 @@ export default function IncomeScreen() {
                     incomeId={deleting?.id ?? null}
                     incomeName={deleting?.name ?? ""}
                     onClose={() => setDeleting(null)}
-                    onDeleted={() => deleting && setRemovingId(deleting.id)}
+                    onDeleting={() => setDeletingName(deleting?.name || "")}
+                    onDeleted={() => {
+                        setDeletingName(null);
+                        if (deleting) setRemovingId(deleting.id);
+                    }}
+                    onFailed={() => setDeletingName(null)}
                 />
             </View>
         </>

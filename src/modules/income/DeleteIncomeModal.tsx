@@ -7,7 +7,11 @@ type Props = {
   incomeId: string | null;
   incomeName: string;
   onClose: () => void;
+  /** The request has gone to the server (the screen shows "Deleting…"). */
+  onDeleting?: () => void;
   onDeleted?: () => void;
+  /** The server said no; an alert explains why. */
+  onFailed?: () => void;
 };
 
 export default function DeleteIncomeModal({
@@ -15,7 +19,9 @@ export default function DeleteIncomeModal({
   incomeId,
   incomeName,
   onClose,
+  onDeleting,
   onDeleted,
+  onFailed,
 }: Props) {
   const del = useDeleteIncome();
 
@@ -24,9 +30,11 @@ export default function DeleteIncomeModal({
 
     function handleDelete() {
       if (!incomeId) return;
+      onDeleting?.();
       del.mutate(incomeId, {
         onSuccess: () => onDeleted?.(),
         onError: (err: any) => {
+          onFailed?.();
           const msg = err?.response?.data?.message || err?.message || "Failed to delete income";
           Alert.alert("Delete failed", msg);
         },

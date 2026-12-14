@@ -7,7 +7,11 @@ type Props = {
   billingId: string | null;
   billingName: string;
   onClose: () => void;
+  /** The request has gone to the server (the screen shows "Deleting…"). */
+  onDeleting?: () => void;
   onDeleted?: () => void;
+  /** The server said no; an alert explains why. */
+  onFailed?: () => void;
 };
 
 export default function DeleteBillingModal({
@@ -15,7 +19,9 @@ export default function DeleteBillingModal({
   billingId,
   billingName,
   onClose,
+  onDeleting,
   onDeleted,
+  onFailed,
 }: Props) {
   const del = useDeleteBilling();
 
@@ -24,9 +30,11 @@ export default function DeleteBillingModal({
 
     function handleDelete() {
       if (!billingId) return;
+      onDeleting?.();
       del.mutate(billingId, {
         onSuccess: () => onDeleted?.(),
         onError: (err: any) => {
+          onFailed?.();
           const msg = err?.response?.data?.message || err?.message || "Failed to delete billing";
           Alert.alert("Delete failed", msg);
         },

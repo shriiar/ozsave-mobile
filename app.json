@@ -77,7 +77,6 @@
           "target": "16.0"
         }
       ],
-      "./plugins/withoutPushEntitlement",
       "./plugins/withSceneLifecycle",
       "expo-apple-authentication"
     ],

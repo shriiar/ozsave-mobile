@@ -40,3 +40,30 @@ export function shiftAnchor(range: RangeKey, anchor: string, step: -1 | 1) {
   const days = range === "7d" ? 7 : 14;
   return toYmd(new Date(a.getFullYear(), a.getMonth(), a.getDate() + step * days));
 }
+
+/**
+ * Where to land when you switch Week / 2 weeks / Month: stay in the period you're looking at.
+ * - If that period includes today, show today's week, fortnight or month, as before.
+ * - Otherwise start at its beginning: a month's first week (the week holding the 1st) or first
+ *   fortnight, a fortnight's first week, or the fortnight that starts with the week you're on.
+ * - Going up to Month picks the month the period's first week ends in, so Month -> Week -> Month
+ *   comes back to the same month.
+ * Never lands after today.
+ */
+export function anchorForRangeSwitch(from: RangeKey, to: RangeKey, anchor: string, today: string) {
+  const b = periodBounds(from, anchor);
+  if (b.start <= today && today <= b.end) return today;
+  const s = fromYmd(b.start);
+  const addDays = (n: number) => toYmd(new Date(s.getFullYear(), s.getMonth(), s.getDate() + n));
+  let next: string;
+  if (to === "30d") {
+    // A week or fortnight starts on a Monday; its first Sunday says which month it belongs to
+    next = from === "30d" ? b.start : addDays(6);
+  } else if (to === "7d") {
+    next = b.start;
+  } else {
+    // A fortnight is two weeks ending with the anchor's week, so step a week on from the start
+    next = addDays(7);
+  }
+  return next > today ? today : next;
+}

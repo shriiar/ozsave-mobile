@@ -6,6 +6,7 @@ import React, { useState } from "react";
 import { AuthHeader, AuthScreen } from "../../src/modules/auth/ui";
 import { GoogleSignInButton } from "../../src/modules/auth/GoogleSignInButton";
 import { AppleSignInButton } from "../../src/modules/auth/AppleSignInButton";
+import { TestSignInPanel } from "../../src/modules/auth/TestSignInPanel";
 
 export default function Login() {
     const [googleBusy, setGoogleBusy] = useState(false);
@@ -17,6 +18,9 @@ export default function Login() {
 
             <AppleSignInButton disabled={googleBusy} onBusy={setAppleBusy} />
             <GoogleSignInButton disabled={appleBusy} onBusy={setGoogleBusy} />
+
+            {/* development builds only: dummy accounts on the local test server */}
+            {__DEV__ ? <TestSignInPanel /> : null}
         </AuthScreen>
     );
 }

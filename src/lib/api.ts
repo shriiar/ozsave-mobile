@@ -1,11 +1,42 @@
 // src/lib/api.ts
 import * as SecureStore from "expo-secure-store";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const TOKEN_KEY = "ozsave_access_token";
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL; // set this in .env
 
 if (!BASE_URL) {
   console.warn("Missing EXPO_PUBLIC_API_BASE_URL in env");
+}
+
+// ---- Test server (development builds only) ----
+// The "Test sign-in" panel on the sign-in screen points this one app at the local test server
+// (test database, dummy accounts). App Store and TestFlight builds have __DEV__ false, so they
+// always use BASE_URL and never read this.
+const DEV_API_KEY = "ozsave_dev_api_base";
+export const LOCAL_TEST_API = "http://localhost:3001/api";
+let devBase: string | null = null;
+const devBaseLoaded: Promise<void> = __DEV__
+  ? AsyncStorage.getItem(DEV_API_KEY).then((v) => { devBase = v || null; }).catch(() => {})
+  : Promise.resolve();
+
+/** Where requests go: the local test server while a test account is signed in (dev only), else the real server. */
+export async function apiBase() {
+  await devBaseLoaded;
+  return __DEV__ && devBase ? devBase : BASE_URL;
+}
+
+/** Dev builds only: send requests to the local test server (url) or back to the real server (null). */
+export async function setDevApiBase(url: string | null) {
+  if (!__DEV__) return;
+  await devBaseLoaded;
+  devBase = url;
+  if (url) await AsyncStorage.setItem(DEV_API_KEY, url);
+  else await AsyncStorage.removeItem(DEV_API_KEY);
+}
+
+export function isUsingTestServer() {
+  return __DEV__ && !!devBase;
 }
 
 export async function getToken() {
@@ -29,7 +60,7 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const token = await getToken();
 
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const res = await fetch(`${await apiBase()}${path}`, {
     method,
     headers: {
       "Content-Type": "application/json",

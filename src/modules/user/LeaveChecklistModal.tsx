@@ -1,0 +1,130 @@
+// src/modules/user/LeaveChecklistModal.tsx
+// "Before you can leave" checklist: every step still to do, all at once, instead of refusing one
+// reason at a time. Done steps are ticked; each open step has a button to the screen that fixes it.
+import React from "react";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
+import { useTheme } from "../../context/ThemeContext";
+import { useTokens } from "../cost/AddCostModal";
+import { typography } from "../../theme/typography";
+import type { LeaveCheck, LeaveStep } from "./api";
+
+const SUCCESS = "#34C759";
+
+// Where each step gets fixed
+const ACTIONS: Record<LeaveStep["key"], { label: string; href: string }> = {
+    settle: { label: "Settle up on Dashboard", href: "/(user)/dashboard" },
+    bills: { label: "Open Bills", href: "/(user)/billing" },
+    admin: { label: "Manage members", href: "/profile/users" },
+};
+
+export function LeaveChecklistModal({
+    open,
+    onClose,
+    check,
+    title,
+}: {
+    open: boolean;
+    onClose: () => void;
+    check: LeaveCheck | null;
+    /** e.g. "Before you can leave Home" */
+    title: string;
+}) {
+    const { resolvedTheme } = useTheme();
+    const T = useTokens(resolvedTheme === "dark");
+    const steps = check?.steps ?? [];
+    const left = steps.filter((s) => !s.done).length;
+
+    function go(href: string) {
+        onClose();
+        router.push(href as any);
+    }
+
+    return (
+        <Modal transparent visible={open} animationType="fade" onRequestClose={onClose}>
+            <Pressable style={styles.backdrop} onPress={onClose}>
+                <Pressable style={[styles.sheet, { backgroundColor: T.card }]} onPress={() => {}}>
+                    <View style={styles.header}>
+                        <Text style={[typography.headline, { color: T.text, flex: 1 }]}>{title}</Text>
+                        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+                            <Ionicons name="close" size={22} color={T.muted} />
+                        </Pressable>
+                    </View>
+                    <Text style={[typography.footnote, { color: T.muted }]}>
+                        {left === 1 ? "1 thing is left to do." : `${left} things are left to do.`} Once they're all ticked,
+                        tap Leave house again.
+                    </Text>
+
+                    <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 10 }} bounces={false}>
+                        {steps.map((step, i) => (
+                            <View key={step.key} style={[styles.step, { backgroundColor: T.chip }]}>
+                                <View style={styles.stepTop}>
+                                    {step.done ? (
+                                        <Ionicons name="checkmark-circle" size={24} color={SUCCESS} />
+                                    ) : (
+                                        <View style={[styles.num, { backgroundColor: T.accent }]}>
+                                            <Text style={[typography.footnoteEmphasized, { color: "#fff" }]}>{i + 1}</Text>
+                                        </View>
+                                    )}
+                                    <Text
+                                        style={[
+                                            typography.body,
+                                            { color: step.done ? T.muted : T.text, flex: 1 },
+                                            step.done ? { textDecorationLine: "line-through" } : null,
+                                        ]}
+                                    >
+                                        {step.title}
+                                    </Text>
+                                </View>
+
+                                {!step.done && step.items.length ? (
+                                    <View style={styles.items}>
+                                        {step.items.map((item) => (
+                                            <Text key={item} style={[typography.footnote, { color: T.muted }]}>
+                                                • {item}
+                                            </Text>
+                                        ))}
+                                    </View>
+                                ) : null}
+
+                                {!step.done ? (
+                                    <Pressable
+                                        onPress={() => go(ACTIONS[step.key].href)}
+                                        accessibilityRole="button"
+                                        style={({ pressed }) => [styles.action, { opacity: pressed ? 0.6 : 1 }]}
+                                    >
+                                        <Text style={[typography.subheadlineEmphasized ?? typography.subheadline, { color: T.accent }]}>
+                                            {ACTIONS[step.key].label}
+                                        </Text>
+                                        <Ionicons name="chevron-forward" size={16} color={T.accent} />
+                                    </Pressable>
+                                ) : null}
+                            </View>
+                        ))}
+                    </ScrollView>
+
+                    <Pressable
+                        onPress={onClose}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [styles.done, { backgroundColor: T.chip, opacity: pressed ? 0.7 : 1 }]}
+                    >
+                        <Text style={[typography.headline, { color: T.text }]}>OK</Text>
+                    </Pressable>
+                </Pressable>
+            </Pressable>
+        </Modal>
+    );
+}
+
+const styles = StyleSheet.create({
+    backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "center", padding: 20 },
+    sheet: { borderRadius: 20, padding: 18, gap: 12 },
+    header: { flexDirection: "row", alignItems: "center", gap: 12 },
+    step: { borderRadius: 14, padding: 14, gap: 8 },
+    stepTop: { flexDirection: "row", alignItems: "center", gap: 10 },
+    num: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+    items: { gap: 4, paddingLeft: 34 },
+    action: { flexDirection: "row", alignItems: "center", gap: 2, paddingLeft: 34, paddingTop: 2 },
+    done: { height: 48, borderRadius: 14, alignItems: "center", justifyContent: "center", marginTop: 2 },
+});

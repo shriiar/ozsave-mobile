@@ -21,7 +21,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "../../../src/context/AuthContext";
-import { UserApi } from "../../../src/modules/user/api";
+import { UserApi, type LeaveCheck } from "../../../src/modules/user/api";
+import { LeaveChecklistModal } from "../../../src/modules/user/LeaveChecklistModal";
 import { AdminApi } from "../../../src/modules/admin/api";
 import { HouseCodeRow, JoinRequestsSection } from "../../../src/modules/house/HouseCodeSection";
 import { useTheme } from "../../../src/context/ThemeContext";
@@ -154,6 +155,8 @@ export default function ProfileScreen() {
 
   const [leaving, setLeaving] = useState(false);
   const houseName = house?.name || "this house";
+  // "Before you can leave" checklist: every step still to do, shown together
+  const [leaveCheck, setLeaveCheck] = useState<LeaveCheck | null>(null);
 
   async function performLeave(confirmBills = false) {
     setLeaving(true);
@@ -194,21 +197,25 @@ export default function ProfileScreen() {
     }
   }
 
-  function handleLeave() {
+  async function handleLeave() {
     if (leaving) return;
-    if (isAdmin) {
-      // Others in the house: a house always has an admin, so they hand it over first
-      if (members.length > 1) {
-        Alert.alert(
-          "Make someone else the admin first",
-          `You're the admin of ${houseName}. Hand it over to another member in Manage members, then you can leave.`,
-          [
-            { text: "Not now", style: "cancel" },
-            { text: "Manage members", onPress: () => router.push("/profile/users" as any) },
-          ],
-        );
-        return;
-      }
+    // Ask the server for everything still to do, so it's one list instead of one refusal at a time
+    setLeaving(true);
+    let check: LeaveCheck;
+    try {
+      check = await UserApi.leaveCheck();
+    } catch (err: any) {
+      Alert.alert("Couldn't check", err?.response?.data?.message || err?.message || "Please try again.");
+      return;
+    } finally {
+      setLeaving(false);
+    }
+    if (!check.canLeave) {
+      setLeaveCheck(check);
+      return;
+    }
+
+    if (check.aloneAdmin) {
       // Alone: nobody to hand it to, so the house goes
       Alert.alert(
         `Delete ${houseName}?`,
@@ -222,7 +229,7 @@ export default function ProfileScreen() {
     }
     Alert.alert(
       `Leave ${houseName}?`,
-      "You'll lose access to this house's costs, bills and balances. Your past costs stay with the house. You need to be settled up first.",
+      "You'll lose access to this house's costs, bills and balances. Your past costs stay with the house.",
       [
         { text: "Cancel", style: "cancel" },
         { text: "Leave", style: "destructive", onPress: () => performLeave() },
@@ -498,6 +505,13 @@ export default function ProfileScreen() {
           </Text>
         </Pressable>
       </ScrollView>
+
+      <LeaveChecklistModal
+        open={!!leaveCheck}
+        onClose={() => setLeaveCheck(null)}
+        check={leaveCheck}
+        title={`Before you can leave ${leaveCheck?.houseName || houseName}`}
+      />
     </View>
   );
 }

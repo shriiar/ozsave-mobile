@@ -16,6 +16,7 @@ function houseIdOf(u: User): string | null {
   return String(h._id ?? h.id ?? h);
 }
 import { claimQueryCache, clearQueryCache } from "../lib/queryClient";
+import { setDevApiBase } from "../lib/api";
 
 type AuthContextType = {
   user: User | null;
@@ -116,6 +117,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // single place to fully clear auth
     Toast.hide(); // an error from the old account's screens shouldn't follow you to the sign-in page
     await removeToken();
+    // a test account (dev builds) signs out back to the real server
+    await setDevApiBase(null);
     if (mountedRef.current) {
       setTokenState(null);
       setUser(null);

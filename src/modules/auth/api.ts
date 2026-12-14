@@ -19,6 +19,11 @@ export const AuthApi = {
     return apiRequest<ApiResponse<{ accessToken: string }>>("POST", "/auth/apple", { identityToken, name });
   },
 
+  /** Dev builds only, against the local test server: sign in to a dummy test account. */
+  testLogin(email: string, password: string) {
+    return apiRequest<ApiResponse<{ accessToken: string }>>("POST", "/auth/test-login", { email, password });
+  },
+
   async me(): Promise<User> {
     const res = await apiRequest<ApiResponse<User>>("GET", "/user/profile");
     return res.data;

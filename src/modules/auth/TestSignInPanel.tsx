@@ -22,13 +22,15 @@ export function TestSignInPanel() {
 
     if (!__DEV__) return null;
 
-    async function onSubmit() {
+    // Return on the keyboard passes the field's own text: the last keystroke may not be in state yet
+    async function onSubmit(typedPassword?: string) {
+        const pw = typeof typedPassword === "string" ? typedPassword : password;
         if (busy) return;
         setBusy(true);
         setError("");
         try {
             await setDevApiBase(LOCAL_TEST_API);
-            const res = await AuthApi.testLogin(email.trim().toLowerCase(), password);
+            const res = await AuthApi.testLogin(email.trim().toLowerCase(), pw);
             await loginWithToken(res.data.accessToken);
             router.replace("/(user)/dashboard");
         } catch (err: any) {
@@ -65,11 +67,11 @@ export function TestSignInPanel() {
                 autoCapitalize="none"
                 editable={!busy}
                 returnKeyType="go"
-                onSubmitEditing={onSubmit}
+                onSubmitEditing={(e) => onSubmit(e.nativeEvent.text)}
                 style={input}
             />
             <Pressable
-                onPress={onSubmit}
+                onPress={() => onSubmit()}
                 disabled={busy}
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.button, { backgroundColor: T.chip, opacity: pressed ? 0.7 : 1 }]}

@@ -11,7 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Swipeable } from "react-native-gesture-handler";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
+import Reanimated, { Easing as REasing, FadeIn, useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
 
 import { useAuth } from "../../src/context/AuthContext";
 import { useTheme } from "../../src/context/ThemeContext";
@@ -25,6 +25,7 @@ import { useInfiniteBillings } from "../../src/modules/billing/hooks/useBillingA
 import AddBillingModal from "@/src/modules/billing/AddBillingModal";
 import EditBillingModal from "@/src/modules/billing/EditBillingModal";
 import { useQueryClient } from "@tanstack/react-query";
+import { LargeTitleHeader } from "@/src/components/LargeTitleHeader";
 import { RemovableRow } from "@/src/components/RemovableRow";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteBillingModal from "@/src/modules/billing/DeleteBillingModal";
@@ -402,6 +403,11 @@ export default function BillingScreen() {
     const [headerHeight, setHeaderHeight] = useState(insets.top + 92);
     const headerGap = 8;
     const topInset = headerHeight + headerGap;
+    // The header folds as the list scrolls down and unfolds back at the top
+    const scrollY = useSharedValue(0);
+    const onScroll = useAnimatedScrollHandler((e) => {
+        scrollY.value = e.contentOffset.y;
+    });
 
     const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
     const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
@@ -507,36 +513,16 @@ export default function BillingScreen() {
     return (
         <>
             <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
-                <GlassView
-                    colorScheme={isDark ? "dark" : "light"}
-                    onLayout={(e) => {
-                        const next = Math.ceil(e.nativeEvent.layout.height);
-                        if (next > 0 && next !== headerHeight) setHeaderHeight(next);
-                    }}
-                    style={[
-                        styles.topHeaderGlass,
-                        { paddingTop: insets.top + 20, borderBottomColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)" },
+                <LargeTitleHeader
+                    title="Bills"
+                    subtitle={(user as any)?.house ? "Repeating bills for your house" : "Your repeating bills"}
+                    scrollY={scrollY}
+                    isDark={isDark}
+                    onHeight={setHeaderHeight}
+                    actions={[
+                        { icon: "add", label: "Add bill", primary: true, onPress: () => setAddOpen(true) },
                     ]}
-                >
-                    <View style={[styles.headerRow, { marginBottom: 10 }]}>
-                        <View style={{ flex: 1 }}>
-                            <Text style={[typography.headline, { color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" }]}>Bills</Text>
-                            <Text style={[typography.footnote, styles.h2, { color: isDark ? "rgba(148,163,184,0.95)" : "#64748B" }]}>
-                                {(user as any)?.house ? "Repeating bills for your house" : "Your repeating bills"}
-                            </Text>
-                        </View>
-                        <Pressable style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]} onPress={() => setAddOpen(true)}>
-                            <GlassView
-                                isInteractive
-                                tintColor={accentColor(isDark)}
-                                colorScheme={isDark ? "dark" : "light"}
-                                style={styles.addBtn}
-                            >
-                                <Text style={[styles.addBtnText, { color: "#fff" }]}>Add</Text>
-                            </GlassView>
-                        </Pressable>
-                    </View>
-                </GlassView>
+                />
 
                 {isInitialLoading ? (
                     <View style={{ flex: 1, paddingTop: topInset, paddingBottom: bottomSpace }}>
@@ -548,8 +534,10 @@ export default function BillingScreen() {
                         </View>
                     </View>
                 ) : (
-                    <FlatList
-                        ref={listRef}
+                    <Reanimated.FlatList
+                        onScroll={onScroll}
+                        scrollEventThrottle={16}
+                        ref={listRef as any}
                         // The header floats over the list and we pad for it; iOS would add the status bar again on first show
                         contentInsetAdjustmentBehavior="never"
                         automaticallyAdjustContentInsets={false}
@@ -620,28 +608,6 @@ export default function BillingScreen() {
 
 const styles = StyleSheet.create({
     screen: { flex: 1, paddingHorizontal: 14 },
-    topHeaderGlass: {
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        zIndex: 20,
-        paddingHorizontal: 18,
-        paddingBottom: 0,
-        borderRadius: 18,
-    },
-    headerRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingBottom: 10 },
-    h2: { marginTop: 2 },
-    addBtn: {
-        minHeight: 44,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        borderRadius: 14,
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "hidden",
-    },
-    addBtnText: { ...typography.footnoteEmphasized, color: "#fff" },
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
 
     // ---- summary card ----

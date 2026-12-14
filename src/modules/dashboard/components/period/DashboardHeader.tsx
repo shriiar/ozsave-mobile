@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, Pressable, StyleSheet, LayoutChangeEvent, Animated, PanResponder } from "react-native";
-import { GlassView } from "expo-glass-effect";
-import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { View, Text, StyleSheet, Animated, PanResponder } from "react-native";
+import type { SharedValue } from "react-native-reanimated";
+import { LargeTitleHeader } from "../../../../components/LargeTitleHeader";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
 
@@ -29,14 +28,15 @@ export function DashboardHeader(props: {
   canGoForward: boolean;
   onPrev: () => void;
   onNext: () => void;
-  onLayout?: (e: LayoutChangeEvent) => void;
+  /** How far the page has scrolled; the header folds as it does */
+  scrollY: SharedValue<number>;
+  /** The header's full height, for the page's top padding */
+  onHeight?: (h: number) => void;
 }) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
-  const insets = useSafeAreaInsets();
 
   const textPrimary = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-  const textMuted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
   const hairline = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)";
   // iOS segmented control: a raised neutral thumb, no brand colour (orange is kept for actions)
   const thumbColor = isDark ? "#636366" : "#FFFFFF";
@@ -126,30 +126,30 @@ export function DashboardHeader(props: {
     snapTo(activeIndex, trackWidth > 0);
   }, [activeIndex, trackWidth]);
 
-  // Period label: slide out and back in from the direction of travel (older = from the left)
-  const labelX = useRef(new Animated.Value(0)).current;
-  const labelFade = useRef(new Animated.Value(1)).current;
+  // The dates slide in from the side you moved to (older = from the left)
   const lastStartRef = useRef(props.periodStart);
-  useEffect(() => {
-    const prev = lastStartRef.current;
+  const fromRef = useRef(0);
+  if (lastStartRef.current !== props.periodStart) {
+    fromRef.current = props.periodStart && lastStartRef.current && props.periodStart < lastStartRef.current ? -1 : 1;
     lastStartRef.current = props.periodStart;
-    if (!prev || !props.periodStart || prev === props.periodStart) return;
-    const from = props.periodStart < prev ? -24 : 24;
-    labelX.setValue(from);
-    labelFade.setValue(0);
-    Animated.parallel([
-      Animated.spring(labelX, { toValue: 0, useNativeDriver: true, damping: 20, mass: 0.6, stiffness: 260 }),
-      Animated.timing(labelFade, { toValue: 1, duration: 160, useNativeDriver: true }),
-    ]).start();
-  }, [props.periodStart, labelX, labelFade]);
+  }
 
   const thumbWidth = useMemo(() => (trackWidth > 0 ? trackWidth / RANGE_TABS.length : 0), [trackWidth]);
 
   return (
-    <GlassView
-      colorScheme={isDark ? "dark" : "light"}
-      onLayout={props.onLayout}
-      style={[styles.header, { paddingTop: insets.top + 8 }]}
+    <LargeTitleHeader
+      title="Dashboard"
+      subtitle={`${props.dateLabel} · ${props.relativeLabel}`}
+      mode="subtitle"
+      subtitleKey={props.periodStart}
+      subtitleFrom={fromRef.current}
+      scrollY={props.scrollY}
+      isDark={isDark}
+      onHeight={props.onHeight}
+      actions={[
+        { icon: "chevron-back", label: "Previous period", onPress: props.onPrev },
+        { icon: "chevron-forward", label: "Next period", onPress: props.onNext, disabled: !props.canGoForward },
+      ]}
     >
       {/* Range: Week / 2 weeks / Month. Tap or drag across, like the native segmented control. */}
       <View
@@ -215,80 +215,11 @@ export function DashboardHeader(props: {
         </View>
       </View>
 
-      {/* Period stepper: ‹  7 – 13 Dec / This week  › */}
-      <View style={styles.stepperRow}>
-        <Pressable
-          onPress={props.onPrev}
-          hitSlop={8}
-          style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
-          accessibilityRole="button"
-          accessibilityLabel="Previous period"
-        >
-          <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.stepperBtn}>
-            <Ionicons name="chevron-back" size={18} color={textPrimary} />
-          </GlassView>
-        </Pressable>
-
-        {/* Only Text inside: opacity here never touches a GlassView */}
-        <Animated.View
-          style={[styles.periodText, { opacity: labelFade, transform: [{ translateX: labelX }] }]}
-          accessible
-          accessibilityLabel={`${props.dateLabel}, ${props.relativeLabel}`}
-        >
-          <Text style={[typography.headline, { color: textPrimary }]} numberOfLines={1}>
-            {props.dateLabel}
-          </Text>
-          <Text style={[typography.footnote, { color: textMuted, marginTop: 1 }]} numberOfLines={1}>
-            {props.relativeLabel}
-          </Text>
-        </Animated.View>
-
-        <Pressable
-          onPress={props.onNext}
-          disabled={!props.canGoForward}
-          hitSlop={8}
-          style={({ pressed }) => [{ opacity: !props.canGoForward ? 0.3 : pressed ? 0.6 : 1 }]}
-          accessibilityRole="button"
-          accessibilityLabel="Next period"
-          accessibilityState={{ disabled: !props.canGoForward }}
-        >
-          <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.stepperBtn}>
-            <Ionicons name="chevron-forward" size={18} color={textPrimary} />
-          </GlassView>
-        </Pressable>
-      </View>
-    </GlassView>
+    </LargeTitleHeader>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 20,
-    paddingHorizontal: 18,
-    paddingBottom: 10,
-    borderRadius: 18,
-  },
-  stepperRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 12,
-  },
-  periodText: {
-    flex: 1,
-    alignItems: "center",
-  },
-  stepperBtn: {
-    height: 36,
-    width: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
   segmentedWrap: {
     flexDirection: "row",
     height: 32,

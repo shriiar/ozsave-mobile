@@ -34,13 +34,14 @@ import CostFilterModal, { CostFiltersDraft } from "@/src/modules/cost/CostFilter
 import AddCostModal from "@/src/modules/cost/AddCostModal";
 import EditCostModal from "@/src/modules/cost/EditCostModal";
 import { useQueryClient } from "@tanstack/react-query";
+import { LargeTitleHeader } from "@/src/components/LargeTitleHeader";
 import { RemovableRow } from "@/src/components/RemovableRow";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteCostModal from "@/src/modules/cost/DeleteCostModal";
 import type { CostRow } from "../../src/modules/cost/api";
 import { useInfiniteCosts } from "../../src/modules/cost/hooks/useCostApi";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
+import Reanimated, { Easing as REasing, FadeIn, useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
 
 function money(n: number) {
     if (!Number.isFinite(n)) return "$0.00";
@@ -433,6 +434,11 @@ export default function CostScreen() {
     const [headerHeight, setHeaderHeight] = useState(insets.top + 92);
     const headerGap = 8;
     const topInset = headerHeight + headerGap;
+    // The header folds as the list scrolls down and unfolds back at the top
+    const scrollY = useSharedValue(0);
+    const onScroll = useAnimatedScrollHandler((e) => {
+        scrollY.value = e.contentOffset.y;
+    });
 
     const swipeRefs = useRef<Record<string, () => void>>({});
 
@@ -672,81 +678,25 @@ export default function CostScreen() {
     return (
         <>
             <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
-                <GlassView
-                    colorScheme={isDark ? "dark" : "light"}
-                    onLayout={(e) => {
-                        const next = Math.ceil(e.nativeEvent.layout.height);
-                        if (next > 0 && next !== headerHeight) setHeaderHeight(next);
-                    }}
-                    style={[
-                        styles.topHeaderGlass,
+                <LargeTitleHeader
+                    title="Costs"
+                    subtitle={"Costs you paid or share in"}
+                    scrollY={scrollY}
+                    isDark={isDark}
+                    onHeight={setHeaderHeight}
+                    actions={[
                         {
-                            paddingTop: insets.top + 20,
-                            borderBottomColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
-                        },
-                    ]}
-                >
-                    <View style={[styles.headerRow, { marginBottom: 10 }]}>
-                        <View style={{ flex: 1 }}>
-                            <Text style={[typography.headline, { color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" }]}>
-                                Costs
-                            </Text>
-                            <Text style={[typography.footnote, styles.h2, { color: isDark ? "rgba(148,163,184,0.95)" : "#64748B" }]}>
-                                Costs you paid or share in
-                            </Text>
-                        </View>
-
-                        <Pressable
-                            style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-                            onPress={() => {
-                                // Start from what's applied, so changes closed with X (not applied) don't linger
+                            icon: "options-outline",
+                            label: "Filters",
+                            // Start from what's applied, so changes closed with X (not applied) don't linger
+                            onPress: () => {
                                 setDraft(applied);
                                 setFiltersOpen(true);
-                            }}
-                        >
-                            <GlassView
-                                isInteractive
-                                colorScheme={isDark ? "dark" : "light"}
-                                style={styles.filterBtn}
-                            >
-                                <Ionicons
-                                    name="options-outline"
-                                    size={16}
-                                    color={isDark ? "rgba(255,255,255,0.92)" : "#0F172A"}
-                                />
-                                <Text
-                                    style={[
-                                        styles.filterBtnText,
-                                        { color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" },
-                                    ]}
-                                >
-                                    Filters
-                                </Text>
-                            </GlassView>
-                        </Pressable>
-
-                        <Pressable
-                            style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-                            onPress={() => setAddOpen(true)}
-                        >
-                            <GlassView
-                                isInteractive
-                                tintColor={accentColor(isDark)}
-                                colorScheme={isDark ? "dark" : "light"}
-                                style={styles.addBtn}
-                            >
-                                <Text
-                                    style={[
-                                        styles.addBtnText,
-                                        { color: "#fff" },
-                                    ]}
-                                >
-                                    Add
-                                </Text>
-                            </GlassView>
-                        </Pressable>
-                    </View>
-                </GlassView>
+                            },
+                        },
+                        { icon: "add", label: "Add costs", primary: true, onPress: () => setAddOpen(true) },
+                    ]}
+                />
 
                 {isInitialLoading ? (
                     <View
@@ -769,8 +719,10 @@ export default function CostScreen() {
                         </View>
                     </View>
                 ) : (
-                    <FlatList
-                        ref={listRef}
+                    <Reanimated.FlatList
+                        onScroll={onScroll}
+                        scrollEventThrottle={16}
+                        ref={listRef as any}
                         // The header floats over the list and we pad for it; iOS would add the status bar again on first show
                         contentInsetAdjustmentBehavior="never"
                         automaticallyAdjustContentInsets={false}
@@ -880,35 +832,7 @@ export default function CostScreen() {
 
 const styles = StyleSheet.create({
     screen: { flex: 1, paddingHorizontal: 14 },
-    topHeaderGlass: {
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        zIndex: 20,
-        paddingHorizontal: 18,
-        paddingBottom: 0,
-        borderRadius: 18,
-        // borderBottomWidth: StyleSheet.hairlineWidth,
-    },
-    headerRow: {
-        flexDirection: "row",
-        alignItems: "flex-start",
-        gap: 10,
-        paddingBottom: 10,
-    },
-    h2: { marginTop: 2 },
 
-    addBtn: {
-        minHeight: 44,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        borderRadius: 14,
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "hidden",
-    },
-    addBtnText: { ...typography.footnoteEmphasized, color: "#fff" },
 
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     empty: { paddingVertical: 28, alignItems: "center" },
@@ -1070,16 +994,4 @@ const styles = StyleSheet.create({
     costAmount: { ...typography.body, fontWeight: "600", fontVariant: ["tabular-nums"] },
     costLine: { ...typography.footnote, marginTop: 2, fontVariant: ["tabular-nums"] },
 
-    filterBtn: {
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-        minHeight: 44,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        borderRadius: 14,
-        overflow: "hidden",
-    },
-    filterBtnText: { ...typography.footnoteEmphasized },
 });

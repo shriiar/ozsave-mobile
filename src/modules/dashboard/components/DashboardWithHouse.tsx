@@ -38,6 +38,7 @@ import DashboardAiSummaryButton from "./period/DashboardAiSummaryButton";
 import DashboardAiSummaryModal from "./period/DashboardAiSummaryModal";
 import { BillingSavingsPlannerCard } from "./period/BillingSavingsPlannerCard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Reanimated, { useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
 import { typography } from "../../../theme/typography";
 import { periodBounds } from "../period";
 
@@ -314,6 +315,11 @@ export default function DashboardWithHouse({
 
   const [viewportH, setViewportH] = useState(0);
   const [headerHeight, setHeaderHeight] = useState(0);
+  // The header folds as the page scrolls down and unfolds back at the top
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((e) => {
+    scrollY.value = e.contentOffset.y;
+  });
   const topInset = headerHeight + 8;
   const [summaryOpen, setSummaryOpen] = useState(false);
   const onLayout = (e: LayoutChangeEvent) => {
@@ -410,10 +416,8 @@ export default function DashboardWithHouse({
         canGoForward={canGoForward}
         onPrev={onPrev}
         onNext={onNext}
-        onLayout={(e) => {
-          const h = Math.ceil(e.nativeEvent.layout.height);
-          if (h > 0 && h !== headerHeight) setHeaderHeight(h);
-        }}
+        scrollY={scrollY}
+        onHeight={setHeaderHeight}
       />
 
       {showSwitching ? (
@@ -429,8 +433,9 @@ export default function DashboardWithHouse({
         </View>
       ) : null}
 
-      <ScrollView
-        ref={scrollRef}
+      <Reanimated.ScrollView
+        ref={scrollRef as any}
+        onScroll={onScroll}
         style={{ flex: 1 }}
         contentInsetAdjustmentBehavior="never"
         keyboardShouldPersistTaps="handled"
@@ -571,7 +576,7 @@ export default function DashboardWithHouse({
         </Animated.View>
 
         <View style={{ flexGrow: 1 }} />
-      </ScrollView>
+      </Reanimated.ScrollView>
       <DashboardAiSummaryModal
         open={summaryOpen}
         onClose={() => setSummaryOpen(false)}

@@ -198,9 +198,11 @@ export function useDeleteBilling() {
     mutationFn: (id: string) => BillingApi.deleteBilling(id),
     onSuccess: async () => {
       await Promise.all([
+        // No reload here: the list folds the row away, then drops it from the cache itself
         queryClient.invalidateQueries({
           queryKey: ["billings-infinite"],
           exact: false,
+          refetchType: "none",
         }),
         invalidateDashboard(queryClient),
       ]);

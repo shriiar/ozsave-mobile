@@ -33,6 +33,9 @@ import { useRemountOnThemeRefocus } from "../../src/hooks/useRemountOnThemeRefoc
 import CostFilterModal, { CostFiltersDraft } from "@/src/modules/cost/CostFilterModal";
 import AddCostModal from "@/src/modules/cost/AddCostModal";
 import EditCostModal from "@/src/modules/cost/EditCostModal";
+import { useQueryClient } from "@tanstack/react-query";
+import { RemovableRow } from "@/src/components/RemovableRow";
+import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteCostModal from "@/src/modules/cost/DeleteCostModal";
 import type { CostRow } from "../../src/modules/cost/api";
 import { useInfiniteCosts } from "../../src/modules/cost/hooks/useCostApi";
@@ -500,6 +503,13 @@ export default function CostScreen() {
 
     // delete modal
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+    // A deleted row folds away first; once it has, it's dropped from the list
+    const [removingId, setRemovingId] = useState<string | null>(null);
+    const queryClient = useQueryClient();
+    function finishRemove(id: string) {
+        removeFromInfinite(queryClient, "costs-infinite", id);
+        setRemovingId(null);
+    }
 
     // keep only one swipe open
     const openSwipe = useRef<{ id: string; close: () => void } | null>(null);
@@ -766,6 +776,7 @@ export default function CostScreen() {
                         automaticallyAdjustContentInsets={false}
                         style={{ flex: 1 }}
                         data={rows}
+                        extraData={removingId}
                         keyExtractor={(item) => item._id}
                         showsVerticalScrollIndicator={false}
                         showsHorizontalScrollIndicator={false}
@@ -781,12 +792,12 @@ export default function CostScreen() {
                         renderItem={({ item, index }) => {
                             // Day groups only make sense when sorted by date; otherwise rows stand alone.
                             const byDate = applied.sortBy === "date";
-                            const prev = rows[index - 1];
-                            const next = rows[index + 1];
+                            const [prev, next] = neighbours(rows, index, removingId);
                             const isFirst = !byDate || !prev || dayKey(prev.date) !== dayKey(item.date);
                             const isLast = !byDate || !next || dayKey(next.date) !== dayKey(item.date);
                             const payer = members.find((m: any) => String(m._id) === String(item.paidBy));
                             return (
+                            <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)}>
                             <CostCard
                                 item={item}
                                 isDark={isDark}
@@ -803,6 +814,7 @@ export default function CostScreen() {
                                 onSwipeOpen={onSwipeOpen}
                                 onSwipeClose={onSwipeClose}
                             />
+                            </RemovableRow>
                             );
                         }}
                         refreshControl={
@@ -859,10 +871,7 @@ export default function CostScreen() {
                     costId={deleting?.id ?? null}
                     costName={deleting?.name ?? ""}
                     onClose={closeDelete}
-                    onDeleted={() => {
-                        // simplest and correct for infinite cursor list
-                        q.refetch();
-                    }}
+                    onDeleted={() => deleting && setRemovingId(deleting.id)}
                 />
             </View>
         </>

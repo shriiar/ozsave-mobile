@@ -194,7 +194,8 @@ export function useDeleteCost() {
     mutationFn: (id: string) => CostApi.deleteCost(id),
     onSuccess: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["costs-infinite"], exact: false }),
+        // No reload here: the list folds the row away, then drops it from the cache itself
+        queryClient.invalidateQueries({ queryKey: ["costs-infinite"], exact: false, refetchType: "none" }),
         invalidateDashboard(queryClient),
       ]);
     },

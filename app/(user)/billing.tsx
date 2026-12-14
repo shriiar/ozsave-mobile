@@ -24,6 +24,9 @@ import type { BillingRow } from "../../src/modules/billing/api";
 import { useInfiniteBillings } from "../../src/modules/billing/hooks/useBillingApi";
 import AddBillingModal from "@/src/modules/billing/AddBillingModal";
 import EditBillingModal from "@/src/modules/billing/EditBillingModal";
+import { useQueryClient } from "@tanstack/react-query";
+import { RemovableRow } from "@/src/components/RemovableRow";
+import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteBillingModal from "@/src/modules/billing/DeleteBillingModal";
 
 // Bills are few, so load them all at once; the groups and the monthly total need the whole set.
@@ -406,6 +409,13 @@ export default function BillingScreen() {
     const [addOpen, setAddOpen] = useState(false);
     const [editingBillingId, setEditingBillingId] = useState<string | null>(null);
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+    // A deleted row folds away first; once it has, it's dropped from the list
+    const [removingId, setRemovingId] = useState<string | null>(null);
+    const queryClient = useQueryClient();
+    function finishRemove(id: string) {
+        removeFromInfinite(queryClient, "billings-infinite", id);
+        setRemovingId(null);
+    }
 
     const swipeRefs = useRef<Record<string, () => void>>({});
     const openSwipe = useRef<{ id: string; close: () => void } | null>(null);
@@ -545,6 +555,7 @@ export default function BillingScreen() {
                         automaticallyAdjustContentInsets={false}
                         style={{ flex: 1 }}
                         data={rows}
+                        extraData={removingId}
                         keyExtractor={(item) => item._id}
                         showsVerticalScrollIndicator={false}
                         contentContainerStyle={{ paddingTop: topInset, paddingBottom: bottomSpace, flexGrow: 1 }}
@@ -555,11 +566,11 @@ export default function BillingScreen() {
                         ListHeaderComponent={rows.length ? <MonthlySummary rows={rows} me={me} isDark={isDark} /> : null}
                         renderItem={({ item, index }) => {
                             const group = hasEnded(item) ? "ended" : "running";
-                            const prev = rows[index - 1];
-                            const next = rows[index + 1];
+                            const [prev, next] = neighbours(rows, index, removingId);
                             const isFirst = !prev || (hasEnded(prev) ? "ended" : "running") !== group;
                             const isLast = !next || (hasEnded(next) ? "ended" : "running") !== group;
                             return (
+                                <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)}>
                                 <BillCard
                                     item={item}
                                     isDark={isDark}
@@ -573,6 +584,7 @@ export default function BillingScreen() {
                                     onSwipeOpen={onSwipeOpen}
                                     onSwipeClose={onSwipeClose}
                                 />
+                                </RemovableRow>
                             );
                         }}
                         refreshControl={
@@ -599,9 +611,7 @@ export default function BillingScreen() {
                     billingId={deleting?.id ?? null}
                     billingName={deleting?.name ?? ""}
                     onClose={() => setDeleting(null)}
-                    onDeleted={() => {
-                        q.refetch();
-                    }}
+                    onDeleted={() => deleting && setRemovingId(deleting.id)}
                 />
             </View>
         </>

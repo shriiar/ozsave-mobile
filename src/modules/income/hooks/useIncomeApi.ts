@@ -176,7 +176,8 @@ export function useDeleteIncome() {
     onSuccess: async (_res, id) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["incomes"], exact: false }),
-        queryClient.invalidateQueries({ queryKey: ["incomes-infinite"], exact: false }),
+        // No reload here: the list folds the row away, then drops it from the cache itself
+        queryClient.invalidateQueries({ queryKey: ["incomes-infinite"], exact: false, refetchType: "none" }),
         invalidateDashboard(queryClient),
         queryClient.removeQueries({ queryKey: ["income", id], exact: true }),
       ]);

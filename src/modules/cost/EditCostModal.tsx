@@ -159,8 +159,20 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
 
     // People on this cost who've left the house. They stay on it (shown as "Ben (left)"), and because they
     // can't settle up any more, the server won't let the amount, payer or split change; the form matches.
+    // A cost from a house you've left: everyone on it is shown by name, and only the details can change
+    const pastHouse = !!(cost as any)?.pastHouse;
+    const pastHouseName: string = (cost as any)?.pastHouseName || "a house";
+    const pastPeople: Member[] = useMemo(() => {
+        if (!cost || !pastHouse) return [];
+        const people = [cost.paidBy, ...(cost.sharedBy ?? [])].filter(Boolean) as any[];
+        const seen = new Set<string>();
+        return people
+            .filter((p) => !seen.has(String(p._id)) && seen.add(String(p._id)))
+            .map((p) => ({ _id: String(p._id), name: p.name ?? "Former member", email: p.email ?? "" }));
+    }, [cost, pastHouse]);
+
     const former: Member[] = useMemo(() => {
-        if (!cost) return [];
+        if (!cost || pastHouse) return [];
         const inHouse = new Set(members.map((m) => String(m._id)));
         const people = [cost.paidBy, ...(cost.sharedBy ?? [])].filter(Boolean) as any[];
         const seen = new Set<string>();
@@ -168,9 +180,9 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
             // (never you: with no house you aren't "in" one, but it's still your cost)
             .filter((p) => String(p._id) !== currentUserId && !inHouse.has(String(p._id)) && !seen.has(String(p._id)) && seen.add(String(p._id)))
             .map((p) => ({ _id: String(p._id), name: p.name ?? "Former member", email: p.email ?? "", left: true }));
-    }, [cost, members, currentUserId]);
-    const chipMembers = useMemo(() => [...members, ...former], [members, former]);
-    const moneyLocked = former.length > 0;
+    }, [cost, members, currentUserId, pastHouse]);
+    const chipMembers = useMemo(() => (pastHouse ? pastPeople : [...members, ...former]), [pastHouse, pastPeople, members, former]);
+    const moneyLocked = pastHouse || former.length > 0;
     // Nobody but you to pick (no house, or alone in one): it's just your cost, so the pickers are hidden
     const solo = new Set([...chipMembers.map((m) => String(m._id)), currentUserId ?? ""]).size <= 1;
     const formerNames = former.map((m) => (m.name || "").split(" ")[0]).join(" and ");
@@ -400,7 +412,9 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
 
                             {moneyLocked ? (
                                 <Text style={[typography.footnote, { color: T.muted, paddingHorizontal: 16, marginTop: 10, textAlign: "center" }]}>
-                                    {formerNames} {former.length === 1 ? "has" : "have"} left the house, so the amount and who paid or shared can't change any more. You can still edit the name, category, date and notes.
+                                    {pastHouse
+                                        ? `This cost is from ${pastHouseName}, which you've left. The amount and who paid or shared can't change, and it can't be deleted. You can still edit the name, category, date and notes.`
+                                        : `${formerNames} ${former.length === 1 ? "has" : "have"} left the house, so the amount and who paid or shared can't change any more. You can still edit the name, category, date and notes.`}
                                 </Text>
                             ) : null}
 

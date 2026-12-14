@@ -70,6 +70,11 @@ export type CostRow = {
   /** How many people share this cost, and whether you're one of them. */
   sharedCount?: number;
   includesMe?: boolean;
+  /** From a house you've left (you paid or shared it): read-only, its money was settled when you left */
+  pastHouse?: boolean;
+  pastHouseName?: string | null;
+  /** Someone on it has left (or you have): amount, payer and split are fixed, and it can't be deleted */
+  locked?: boolean;
 };
 
 export type CostsCursorResponse = {

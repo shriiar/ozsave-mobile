@@ -283,7 +283,9 @@ function CostCard({
     );
 
     const pos = costPosition(item, currentUserId, payerName, alone);
-    const second = [pos.who, showDate ? shortDate(item.date) : ""].filter(Boolean).join(" · ");
+    // From a house you've left: say which, so it's clear why it can't be changed or deleted
+    const pastLabel = item.pastHouse ? `${item.pastHouseName || "Past house"} (left)` : "";
+    const second = [pastLabel, pos.who, showDate ? shortDate(item.date) : ""].filter(Boolean).join(" · ");
     // Your share reads a touch stronger than "not your share", but both stay grey.
     const lineColor = pos.mine ? T.secondary : T.muted;
 
@@ -337,6 +339,7 @@ function CostCard({
             {heading ? <Text style={[styles.dayHeading, { color: T.muted }]}>{heading}</Text> : null}
             <Swipeable
                 ref={swipeRef}
+                enabled={!item.locked && !item.pastHouse}
                 renderRightActions={renderRightActions}
                 rightThreshold={28}
                 overshootRight={false}
@@ -382,9 +385,14 @@ function CostCard({
                     </View>
 
                     <View style={styles.mid}>
-                        <Text style={[styles.costName, { color: T.text }]} numberOfLines={1}>
-                            {item.name}
-                        </Text>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                            <Text style={[styles.costName, { color: T.text, flexShrink: 1 }]} numberOfLines={1}>
+                                {item.name}
+                            </Text>
+                            {item.locked || item.pastHouse ? (
+                                <Ionicons name="lock-closed" size={13} color={T.muted} accessibilityLabel="Locked" />
+                            ) : null}
+                        </View>
                         {second ? (
                             <Text style={[styles.costWho, { color: T.muted }]} numberOfLines={1}>
                                 {second}

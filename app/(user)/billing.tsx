@@ -6,7 +6,7 @@ import { GlassView } from "expo-glass-effect";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
 import { loadErrorDetail } from "../../src/lib/loadError";
-import { ActivityIndicator, Animated, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Animated, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Swipeable } from "react-native-gesture-handler";
 import { useIsFocused } from "@react-navigation/native";
@@ -30,7 +30,7 @@ import { RemovableRow } from "@/src/components/RemovableRow";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteBillingModal from "@/src/modules/billing/DeleteBillingModal";
 
-// Bills are few, so load them all at once; the groups and the monthly total need the whole set.
+// Bills are few, so load them all at once; the groups and the week / month / year totals need the whole set.
 const PAGE_SIZE = 50;
 
 function money(n: number) {
@@ -95,11 +95,70 @@ function catIcon(cat?: string | null): keyof typeof Ionicons.glyphMap {
 }
 
 const FREQ_LABEL: Record<string, string> = { weekly: "Weekly", monthly: "Monthly", yearly: "Yearly" };
-/** Roughly what a bill costs per month, so weekly, monthly and yearly bills add up together. */
-function perMonth(amount: number, frequency: string) {
-    if (frequency === "weekly") return (amount * 52) / 12;
-    if (frequency === "yearly") return amount / 12;
-    return amount;
+/** The summary card's pages: the bills actually due this week (Mon to Sun), this calendar month
+ *  and this calendar year. Opens on this month. */
+type SummaryPage = { key: "week" | "month" | "year"; label: string };
+const SUMMARY_PAGES: SummaryPage[] = [
+    { key: "week", label: "Bills this week" },
+    { key: "month", label: "Bills this month" },
+    { key: "year", label: "Bills this year" },
+];
+const SUMMARY_START = 1;
+
+function periodBounds(key: SummaryPage["key"], now = new Date()): [Date, Date] {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (key === "week") {
+        const start = new Date(d);
+        start.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // back to Monday
+        const end = new Date(start);
+        end.setDate(start.getDate() + 6);
+        return [start, end];
+    }
+    if (key === "month") return [new Date(d.getFullYear(), d.getMonth(), 1), new Date(d.getFullYear(), d.getMonth() + 1, 0)];
+    return [new Date(d.getFullYear(), 0, 1), new Date(d.getFullYear(), 11, 31)];
+}
+
+/** The day a monthly or yearly bill lands on in a given month: its start day, or the month's last
+ *  day when that month is shorter (a bill on the 31st falls on 30 Apr and 28 Feb). */
+function dayIn(year: number, month: number, day: number) {
+    return new Date(year, month, Math.min(day, new Date(year, month + 1, 0).getDate()));
+}
+
+/** How many times a bill falls due between two days (inclusive). Counts from its start date,
+ *  stops at its end date, and for a bill that's switched off, at the last time it ran. */
+function dueCount(b: BillingRow, from: Date, to: Date) {
+    const start = startOfDay(new Date(b.startDate));
+    let last = to;
+    if (b.endDate) last = new Date(Math.min(+last, +startOfDay(new Date(b.endDate))));
+    if (!b.isActive) {
+        if (!b.lastRunAt) return 0;
+        last = new Date(Math.min(+last, +startOfDay(new Date(b.lastRunAt))));
+    }
+    const first = new Date(Math.max(+from, +start));
+    if (+first > +last) return 0;
+
+    let n = 0;
+    if (b.frequency === "weekly") {
+        // first due date on or after `first`, then every 7 days
+        const gap = Math.round((+first - +start) / 86400000);
+        const d = new Date(start);
+        d.setDate(start.getDate() + Math.ceil(gap / 7) * 7);
+        for (; +d <= +last; d.setDate(d.getDate() + 7)) n++;
+        return n;
+    }
+    if (b.frequency === "yearly") {
+        for (let y = first.getFullYear(); y <= last.getFullYear(); y++) {
+            const d = dayIn(y, start.getMonth(), start.getDate());
+            if (+d >= +first && +d <= +last) n++;
+        }
+        return n;
+    }
+    // monthly
+    for (let y = first.getFullYear(), m = first.getMonth(); y < last.getFullYear() || (y === last.getFullYear() && m <= last.getMonth()); m === 11 ? (y++, (m = 0)) : m++) {
+        const d = dayIn(y, m, start.getDate());
+        if (+d >= +first && +d <= +last) n++;
+    }
+    return n;
 }
 
 function startOfDay(d: Date) {
@@ -137,27 +196,88 @@ function yourShare(b: BillingRow, me?: string) {
     return b.amount / Math.max(1, ids.length);
 }
 
-/** Total per month across bills that are still running. */
-function MonthlySummary({ rows, me, isDark }: { rows: BillingRow[]; me?: string; isDark: boolean }) {
+/** The bills actually due this week, this month and this year: swipe sideways between them (it
+ *  opens on this month), with dots underneath to show there's more. The next bill stays put below. */
+function BillsSummary({ rows, me, isDark }: { rows: BillingRow[]; me?: string; isDark: boolean }) {
     const active = rows.filter((b) => !hasEnded(b));
-    const total = active.reduce((s, b) => s + perMonth(b.amount, b.frequency), 0);
-    const shares = active.map((b) => yourShare(b, me));
+    const shares = rows.map((b) => yourShare(b, me));
     const knowShare = shares.length > 0 && shares.every((x) => x !== null);
-    const mine = active.reduce((s, b, i) => s + perMonth(shares[i] ?? 0, b.frequency), 0);
     const next = [...active].sort((a, b) => +new Date(a.nextRunAt) - +new Date(b.nextRunAt))[0];
+
+    const pages = SUMMARY_PAGES.map((p) => {
+        const [from, to] = periodBounds(p.key);
+        let total = 0, mine = 0, bills = 0, charges = 0;
+        rows.forEach((b, i) => {
+            const n = dueCount(b, from, to);
+            if (!n) return;
+            bills++;
+            charges += n;
+            total += n * b.amount;
+            mine += n * (shares[i] ?? 0);
+        });
+        const what = bills === 0 ? "Nothing due" : bills === 1 ? "1 bill" : `${bills} bills`;
+        return { ...p, total, mine, line: charges > bills ? `${what}, ${charges} payments` : what };
+    });
 
     const text = isDark ? "#FFFFFF" : "#000000";
     const muted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
     const sep = isDark ? "rgba(84,84,88,0.6)" : "rgba(60,60,67,0.18)";
+    const dotOff = isDark ? "rgba(235,235,245,0.25)" : "rgba(60,60,67,0.22)";
+
+    const [width, setWidth] = useState(0);
+    const [page, setPage] = useState(SUMMARY_START);
+    const pager = useRef<ScrollView>(null);
+    const goTo = (i: number) => {
+        pager.current?.scrollTo({ x: i * width, animated: true });
+        setPage(i);
+    };
 
     return (
         <View style={[styles.summary, { backgroundColor: isDark ? "#1C1C1E" : "#FFFFFF" }]}>
-            <Text style={[typography.footnote, { color: muted }]}>Bills per month</Text>
-            <Text style={[styles.summaryAmount, { color: text }]}>{money(total)}</Text>
-            <Text style={[typography.footnote, { color: muted, marginTop: 2 }]}>
-                {active.length === 1 ? "1 bill running" : `${active.length} bills running`}
-                {knowShare ? ` · your share ${money(mine)}` : ""}
-            </Text>
+            <View onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}>
+                {width > 0 ? (
+                    <ScrollView
+                        ref={pager}
+                        horizontal
+                        pagingEnabled
+                        showsHorizontalScrollIndicator={false}
+                        contentOffset={{ x: width * SUMMARY_START, y: 0 }}
+                        onMomentumScrollEnd={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
+                        accessibilityRole="adjustable"
+                        accessibilityLabel={`${pages[page].label}, ${money(pages[page].total)}`}
+                        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+                        onAccessibilityAction={(e) =>
+                            goTo(Math.max(0, Math.min(pages.length - 1, page + (e.nativeEvent.actionName === "increment" ? 1 : -1))))
+                        }
+                    >
+                        {pages.map((p) => (
+                            <View key={p.key} style={{ width }}>
+                                <Text style={[typography.footnote, { color: muted }]}>{p.label}</Text>
+                                <Text style={[styles.summaryAmount, { color: text }]} numberOfLines={1} adjustsFontSizeToFit>
+                                    {money(p.total)}
+                                </Text>
+                                <Text style={[typography.footnote, { color: muted, marginTop: 2 }]} numberOfLines={1}>
+                                    {p.line}
+                                    {knowShare && p.total > 0 ? ` · your share ${money(p.mine)}` : ""}
+                                </Text>
+                            </View>
+                        ))}
+                    </ScrollView>
+                ) : (
+                    // Same height as a page while the card measures itself
+                    <View style={{ height: 18 + 2 + 34 + 2 + 18 }} />
+                )}
+            </View>
+
+            {/* Dots: which one you're on, and that the card swipes. Tapping one goes there. */}
+            <View style={styles.summaryDots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                {pages.map((p, i) => (
+                    <Pressable key={p.key} hitSlop={8} onPress={() => goTo(i)}>
+                        <View style={[styles.summaryDot, { backgroundColor: i === page ? text : dotOff }]} />
+                    </Pressable>
+                ))}
+            </View>
+
             {next ? (
                 <>
                     <View style={[styles.summarySep, { backgroundColor: sep }]} />
@@ -545,7 +665,7 @@ export default function BillingScreen() {
                         bounces
                         onScrollBeginDrag={closeAllSwipes}
                         onMomentumScrollBegin={closeAllSwipes}
-                        ListHeaderComponent={rows.length ? <MonthlySummary rows={rows} me={me} isDark={isDark} /> : null}
+                        ListHeaderComponent={rows.length ? <BillsSummary rows={rows} me={me} isDark={isDark} /> : null}
                         renderItem={({ item, index }) => {
                             const group = hasEnded(item) ? "ended" : "running";
                             const [prev, next] = neighbours(rows, index, removingId);
@@ -607,7 +727,9 @@ const styles = StyleSheet.create({
     // ---- summary card ----
     summary: { borderRadius: 14, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, marginBottom: 18 },
     summaryAmount: { ...typography.title1, fontWeight: "700", fontVariant: ["tabular-nums"], marginTop: 2 },
-    summarySep: { height: StyleSheet.hairlineWidth, marginTop: 12, marginRight: -16 },
+    summarySep: { height: StyleSheet.hairlineWidth, marginTop: 10, marginRight: -16 },
+    summaryDots: { flexDirection: "row", justifyContent: "center", gap: 7, marginTop: 10 },
+    summaryDot: { width: 6, height: 6, borderRadius: 3 },
     summaryNext: { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 10 },
 
     // ---- swipe ----

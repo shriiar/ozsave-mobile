@@ -8,7 +8,8 @@ import { router } from "expo-router";
 import { useAuth } from "../../context/AuthContext";
 import { typography } from "../../theme/typography";
 import { googleAvailable } from "./google";
-import { Message, authError, useAuthTokens } from "./ui";
+import { LastUsedBadge, Message, authError, useAuthTokens } from "./ui";
+import { saveLastSignIn } from "./lastUsed";
 
 function GoogleG({ size = 18 }: { size?: number }) {
     return (
@@ -21,7 +22,16 @@ function GoogleG({ size = 18 }: { size?: number }) {
     );
 }
 
-export function GoogleSignInButton({ disabled, onBusy }: { disabled?: boolean; onBusy?: (busy: boolean) => void }) {
+export function GoogleSignInButton({
+    disabled,
+    onBusy,
+    lastUsed,
+}: {
+    disabled?: boolean;
+    onBusy?: (busy: boolean) => void;
+    /** Show the "Last used" badge */
+    lastUsed?: boolean;
+}) {
     const { T } = useAuthTokens();
     const { loginWithGoogle } = useAuth();
     const [busy, setBusy] = useState(false);
@@ -34,7 +44,10 @@ export function GoogleSignInButton({ disabled, onBusy }: { disabled?: boolean; o
         onBusy?.(true);
         setError("");
         try {
-            if (await loginWithGoogle()) router.replace("/(user)/dashboard");
+            if (await loginWithGoogle()) {
+                await saveLastSignIn("google");
+                router.replace("/(user)/dashboard");
+            }
         } catch (err: any) {
             setError(authError(err, "Couldn't sign in with Google. Try again."));
         } finally {
@@ -46,6 +59,7 @@ export function GoogleSignInButton({ disabled, onBusy }: { disabled?: boolean; o
     const off = disabled || busy;
     return (
         <View>
+            {lastUsed ? <LastUsedBadge /> : null}
             <Pressable
                 onPress={onPress}
                 disabled={off}

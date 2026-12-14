@@ -2,25 +2,40 @@
 //
 // Sign in. OzSave accounts come only from Sign in with Apple and Google: the server makes the
 // account the first time and signs in the same account after that, so there's no separate sign-up.
+// The screen is just the app tile, a title and the two buttons, centred; the one you used last time
+// on this phone is marked "Last used".
 import React, { useState } from "react";
-import { AuthHeader, AuthScreen } from "../../src/modules/auth/ui";
+import { StyleSheet, Text, View } from "react-native";
+import { AuthHeader, AuthScreen, useAuthTokens } from "../../src/modules/auth/ui";
 import { GoogleSignInButton } from "../../src/modules/auth/GoogleSignInButton";
 import { AppleSignInButton } from "../../src/modules/auth/AppleSignInButton";
 import { TestSignInPanel } from "../../src/modules/auth/TestSignInPanel";
+import { useLastSignIn } from "../../src/modules/auth/lastUsed";
+import { typography } from "../../src/theme/typography";
 
 export default function Login() {
+    const { T } = useAuthTokens();
+    const lastUsed = useLastSignIn();
     const [googleBusy, setGoogleBusy] = useState(false);
     const [appleBusy, setAppleBusy] = useState(false);
 
     return (
-        <AuthScreen>
+        // development builds only: dummy accounts on the local test server
+        <AuthScreen footer={__DEV__ ? <TestSignInPanel /> : null}>
             <AuthHeader title="Welcome" subtitle="Sign in to OzSave" />
 
-            <AppleSignInButton disabled={googleBusy} onBusy={setAppleBusy} />
-            <GoogleSignInButton disabled={appleBusy} onBusy={setGoogleBusy} />
+            <View>
+                <AppleSignInButton disabled={googleBusy} onBusy={setAppleBusy} lastUsed={lastUsed === "apple"} />
+                <GoogleSignInButton disabled={appleBusy} onBusy={setGoogleBusy} lastUsed={lastUsed === "google"} />
+            </View>
 
-            {/* development builds only: dummy accounts on the local test server */}
-            {__DEV__ ? <TestSignInPanel /> : null}
+            <Text style={[typography.footnote, s.note, { color: T.muted }]}>
+                New here? Signing in creates your account.
+            </Text>
         </AuthScreen>
     );
 }
+
+const s = StyleSheet.create({
+    note: { textAlign: "center", marginTop: 20 },
+});

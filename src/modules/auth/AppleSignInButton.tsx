@@ -6,12 +6,22 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useAuth } from "../../context/AuthContext";
 import { AppleAuthentication, appleSignInAvailable } from "./apple";
-import { Message, authError, useAuthTokens } from "./ui";
+import { LastUsedBadge, Message, authError, useAuthTokens } from "./ui";
+import { saveLastSignIn } from "./lastUsed";
 
 const HEIGHT = 52;
 const RADIUS = 14;
 
-export function AppleSignInButton({ disabled, onBusy }: { disabled?: boolean; onBusy?: (busy: boolean) => void }) {
+export function AppleSignInButton({
+    disabled,
+    onBusy,
+    lastUsed,
+}: {
+    disabled?: boolean;
+    onBusy?: (busy: boolean) => void;
+    /** Show the "Last used" badge */
+    lastUsed?: boolean;
+}) {
     const { isDark } = useAuthTokens();
     const { loginWithApple } = useAuth();
     const [available, setAvailable] = useState(false);
@@ -35,7 +45,10 @@ export function AppleSignInButton({ disabled, onBusy }: { disabled?: boolean; on
         onBusy?.(true);
         setError("");
         try {
-            if (await loginWithApple()) router.replace("/(user)/dashboard");
+            if (await loginWithApple()) {
+                await saveLastSignIn("apple");
+                router.replace("/(user)/dashboard");
+            }
         } catch (err: any) {
             setError(authError(err, "Couldn't sign in with Apple. Try again."));
         } finally {
@@ -46,6 +59,7 @@ export function AppleSignInButton({ disabled, onBusy }: { disabled?: boolean; on
 
     return (
         <View style={s.wrap}>
+            {lastUsed ? <LastUsedBadge /> : null}
             {busy ? (
                 <View style={[s.busy, { backgroundColor: isDark ? "#FFFFFF" : "#000000" }]}>
                     <ActivityIndicator color={isDark ? "#000000" : "#FFFFFF"} />

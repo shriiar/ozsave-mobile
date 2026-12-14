@@ -32,6 +32,7 @@ import { typography } from "../../../src/theme/typography";
 import { useScrollToTop } from "../../../src/hooks/useScrollToTop";
 import { useRemountOnThemeRefocus } from "../../../src/hooks/useRemountOnThemeRefocus";
 import { getAppleAuthorizationCode } from "../../../src/modules/auth/apple";
+import { openPrivacyPolicy } from "../../../src/lib/legal";
 import {
   SectionHeader,
   Separator,
@@ -547,6 +548,11 @@ export default function ProfileScreen() {
         <Text style={[typography.footnote, { color: T.muted, paddingHorizontal: 16, marginTop: -4 }]}>
           When someone adds, changes or deletes a cost or bill you're on, for payments to confirm, and for house requests.
         </Text>
+
+        {/* Privacy policy */}
+        <View style={[styles.card, { backgroundColor: T.card, marginTop: 12 }]}>
+          <NavRow icon="hand-left" tint="#8E8E93" label="Privacy Policy" onPress={openPrivacyPolicy} T={T} />
+        </View>
 
         {/* Log out */}
         <Pressable

@@ -5,13 +5,14 @@
 // The screen is just the app tile, a title and the two buttons, centred; the one you used last time
 // on this phone is marked "Last used".
 import React, { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AuthHeader, AuthScreen, useAuthTokens } from "../../src/modules/auth/ui";
 import { GoogleSignInButton } from "../../src/modules/auth/GoogleSignInButton";
 import { AppleSignInButton } from "../../src/modules/auth/AppleSignInButton";
 import { TestSignInPanel } from "../../src/modules/auth/TestSignInPanel";
 import { useLastSignIn } from "../../src/modules/auth/lastUsed";
 import { typography } from "../../src/theme/typography";
+import { openPrivacyPolicy } from "../../src/lib/legal";
 
 export default function Login() {
     const { T } = useAuthTokens();
@@ -32,10 +33,14 @@ export default function Login() {
             <Text style={[typography.footnote, s.note, { color: T.muted }]}>
                 New here? Signing in creates your account.
             </Text>
+            <Pressable onPress={openPrivacyPolicy} hitSlop={10} style={s.privacy} accessibilityRole="link">
+                <Text style={[typography.footnote, { color: T.muted, textDecorationLine: "underline" }]}>Privacy Policy</Text>
+            </Pressable>
         </AuthScreen>
     );
 }
 
 const s = StyleSheet.create({
     note: { textAlign: "center", marginTop: 20 },
+    privacy: { alignSelf: "center", marginTop: 8 },
 });

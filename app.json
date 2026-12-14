@@ -18,7 +18,7 @@
     },
     "icon": "./assets/images/icon.png",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.shriiar.ozsave",
       "appleTeamId": "V9MW647CUP",
       "icon": {

@@ -1,7 +1,6 @@
 // src/modules/auth/GoogleSignInButton.tsx
-// "Continue with Google" plus an "or" line, for the sign-in and sign-up screens. Works for both:
-// the server signs in an existing account or makes a new one. Hidden when Google sign-in
-// isn't available in this build.
+// "Continue with Google" for the sign-in screen. The server signs in an existing account or makes
+// a new one. Hidden when Google sign-in isn't available in this build.
 import React, { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -68,12 +67,6 @@ export function GoogleSignInButton({ disabled, onBusy }: { disabled?: boolean; o
                 )}
             </Pressable>
             <Message text={error} />
-
-            <View style={s.orRow}>
-                <View style={[s.orLine, { backgroundColor: T.separator }]} />
-                <Text style={[typography.footnote, { color: T.muted }]}>or</Text>
-                <View style={[s.orLine, { backgroundColor: T.separator }]} />
-            </View>
         </View>
     );
 }
@@ -88,6 +81,4 @@ const s = StyleSheet.create({
         justifyContent: "center",
         gap: 10,
     },
-    orRow: { flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 20 },
-    orLine: { flex: 1, height: StyleSheet.hairlineWidth },
 });

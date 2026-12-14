@@ -30,8 +30,6 @@ type AuthContextType = {
   /** pull-to-refresh / background refresh */
   refreshing: boolean;
 
-  signup: (name: string, email: string, password: string) => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
   loginWithToken: (token: string) => Promise<void>;
   /** Google's account picker, then sign in. False if the person closed the picker. */
   loginWithGoogle: () => Promise<boolean>;
@@ -192,29 +190,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  async function signup(name: string, email: string, password: string) {
-    await AuthApi.signup({ name, email: email.trim().toLowerCase(), password });
-  }
-
-  async function login(email: string, password: string) {
-    setBooting(true);
-    try {
-      const normalized = email.trim().toLowerCase();
-      const res = await AuthApi.login({ email: normalized, password });
-      // A new sign-in always starts with an empty cache
-      await clearQueryCache();
-
-      const accessToken = res.data.accessToken;
-      await setToken(accessToken);
-      if (!mountedRef.current) return;
-      setTokenState(accessToken);
-
-      await fetchUser({ onAuthFail: "logout" });
-    } finally {
-      if (mountedRef.current) setBooting(false);
-    }
-  }
-
   async function loginWithToken(t: string) {
     setBooting(true);
     try {
@@ -280,8 +255,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         token,
         loading: booting,
         refreshing,
-        signup,
-        login,
         loginWithToken,
         loginWithGoogle,
         loginWithApple,

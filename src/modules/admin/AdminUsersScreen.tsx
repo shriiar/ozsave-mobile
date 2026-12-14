@@ -16,7 +16,8 @@ import { useAuth } from "@/src/context/AuthContext";
 import { typography } from "@/src/theme/typography";
 import { SectionHeader, Separator, useTokens, type Tokens } from "@/src/modules/cost/AddCostModal";
 import { queryClient } from "../../lib/queryClient";
-import { AdminApi } from "./api";
+import { AdminApi, type RemoveCheck } from "./api";
+import { LeaveChecklistModal } from "../user/LeaveChecklistModal";
 
 type Member = { _id: string; name?: string; email?: string };
 
@@ -113,6 +114,7 @@ export default function AdminUsersScreen() {
 
     const [pullRefreshing, setPullRefreshing] = useState(false);
     const [busyId, setBusyId] = useState<string | null>(null);
+    const [removeCheck, setRemoveCheck] = useState<{ name: string; check: RemoveCheck } | null>(null);
 
     const me = (user as any)?._id as string | undefined;
     const house = (user as any)?.house as { name?: string; admin?: string | { _id: string }; members?: Member[] } | null | undefined;
@@ -151,11 +153,27 @@ export default function AdminUsersScreen() {
         }
     }
 
-    function confirmRemove(m: Member) {
+    async function confirmRemove(m: Member) {
         const name = m.name || "this member";
+        // Ask the server for everything still to do, so it's one list instead of one refusal at a time
+        setBusyId(m._id);
+        let check: RemoveCheck;
+        try {
+            check = await AdminApi.removeCheck(m._id);
+        } catch (err: any) {
+            Alert.alert("Couldn't check", err?.response?.data?.message || err?.message || "Please try again.");
+            return;
+        } finally {
+            setBusyId(null);
+        }
+        if (!check.canRemove) {
+            setRemoveCheck({ name, check });
+            return;
+        }
         Alert.alert(
             `Remove ${name} from the house?`,
-            `${name} will lose access to this house's costs, bills and balances. They can ask to join again with the house code.`,
+            `${name} will lose access to this house's costs, bills and balances. They can ask to join again with the house code.` +
+                (check.billsGoing.length ? `\n\nBills they pay go with them:\n${check.billsGoing.map((b) => `• ${b}`).join("\n")}` : ""),
             [
                 { text: "Cancel", style: "cancel" },
                 { text: "Remove", style: "destructive", onPress: () => removeMember(m) },
@@ -163,10 +181,10 @@ export default function AdminUsersScreen() {
         );
     }
 
-    async function removeMember(m: Member, confirmBills = false) {
+    async function removeMember(m: Member) {
         setBusyId(m._id);
         try {
-            await AdminApi.removeMember(m._id, confirmBills);
+            await AdminApi.removeMember(m._id);
             // Members come from your profile, so reload it to drop them from the list
             await refreshUser().catch(() => {});
             // Their bills may have been deleted and splits changed: every screen (dashboard, bills, costs)
@@ -174,14 +192,6 @@ export default function AdminUsersScreen() {
             queryClient.invalidateQueries();
             Toast.show({ type: "success", text1: `${m.name || "They"} was removed from the house`, position: "top" });
         } catch (err: any) {
-            // 409: they pay for bills shared with others. Ask, and on yes remove them; each bill moves to its next sharer
-            if (err?.response?.status === 409) {
-                Alert.alert("Their bills will move to someone else", err?.response?.data?.message || "", [
-                    { text: "Cancel", style: "cancel" },
-                    { text: "Move bills and remove", style: "destructive", onPress: () => removeMember(m, true) },
-                ]);
-                return;
-            }
             // Otherwise the server says why (money still to settle), so show it in full
             Alert.alert(
                 `Can't remove ${m.name || "them"} yet`,
@@ -265,6 +275,14 @@ export default function AdminUsersScreen() {
                     ) : null}
 
             </>
+            <LeaveChecklistModal
+                open={!!removeCheck}
+                onClose={() => setRemoveCheck(null)}
+                check={removeCheck?.check ?? null}
+                title={`Before you can remove ${removeCheck?.name ?? "them"}`}
+                retry="Remove from house"
+                noAction={["settle"]}
+            />
         </ScrollView>
     );
 }

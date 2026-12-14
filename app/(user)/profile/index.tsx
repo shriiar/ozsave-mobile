@@ -158,22 +158,14 @@ export default function ProfileScreen() {
   // "Before you can leave" checklist: every step still to do, shown together
   const [leaveCheck, setLeaveCheck] = useState<LeaveCheck | null>(null);
 
-  async function performLeave(confirmBills = false) {
+  async function performLeave() {
     setLeaving(true);
     try {
-      await UserApi.leaveHouse(confirmBills);
+      await UserApi.leaveHouse();
       // Re-reading the account drops the house; the old house's saved data is cleared with it
       await refreshUser();
       Toast.show({ type: "success", text1: `You left ${houseName}`, position: "top" });
     } catch (err: any) {
-      // 409: you pay for bills shared with others. Ask, and on yes leave; each bill moves to its next sharer
-      if (err?.response?.status === 409) {
-        Alert.alert("Your bills will move to someone else", err?.response?.data?.message || "", [
-          { text: "Cancel", style: "cancel" },
-          { text: "Move bills and leave", style: "destructive", onPress: () => performLeave(true) },
-        ]);
-        return;
-      }
       Alert.alert(
         "You can't leave yet",
         err?.response?.data?.message || err?.message || "Please try again.",
@@ -229,7 +221,8 @@ export default function ProfileScreen() {
     }
     Alert.alert(
       `Leave ${houseName}?`,
-      "You'll lose access to this house's costs, bills and balances. Your past costs stay with the house.",
+      "You'll lose access to this house's costs, bills and balances. Your past costs stay with the house." +
+        (check.billsGoing?.length ? `\n\nBills you pay come with you:\n${check.billsGoing.map((b) => `• ${b}`).join("\n")}` : ""),
       [
         { text: "Cancel", style: "cancel" },
         { text: "Leave", style: "destructive", onPress: () => performLeave() },

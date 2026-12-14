@@ -8,7 +8,7 @@ import { router } from "expo-router";
 import { useTheme } from "../../context/ThemeContext";
 import { useTokens } from "../cost/AddCostModal";
 import { typography } from "../../theme/typography";
-import type { LeaveCheck, LeaveStep } from "./api";
+import type { LeaveStep } from "./api";
 
 const SUCCESS = "#34C759";
 
@@ -24,12 +24,18 @@ export function LeaveChecklistModal({
     onClose,
     check,
     title,
+    retry = "Leave house",
+    noAction = [],
 }: {
     open: boolean;
     onClose: () => void;
-    check: LeaveCheck | null;
+    check: { steps: LeaveStep[] } | null;
     /** e.g. "Before you can leave Home" */
     title: string;
+    /** What to tap once everything is ticked, e.g. "Leave house" */
+    retry?: string;
+    /** Steps that get no button (the admin can't settle up for someone else) */
+    noAction?: LeaveStep["key"][];
 }) {
     const { resolvedTheme } = useTheme();
     const T = useTokens(resolvedTheme === "dark");
@@ -53,7 +59,7 @@ export function LeaveChecklistModal({
                     </View>
                     <Text style={[typography.footnote, { color: T.muted }]}>
                         {left === 1 ? "1 thing is left to do." : `${left} things are left to do.`} Once they're all ticked,
-                        tap Leave house again.
+                        tap {retry} again.
                     </Text>
 
                     <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 10 }} bounces={false}>
@@ -88,7 +94,7 @@ export function LeaveChecklistModal({
                                     </View>
                                 ) : null}
 
-                                {!step.done ? (
+                                {!step.done && !noAction.includes(step.key) ? (
                                     <Pressable
                                         onPress={() => go(ACTIONS[step.key].href)}
                                         accessibilityRole="button"

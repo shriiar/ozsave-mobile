@@ -16,13 +16,14 @@ export type LeaveCheck = {
   aloneAdmin: boolean;
   canLeave: boolean;
   steps: LeaveStep[];
+  /** Bills you pay that others share: they go with you as your own, and the others come off them */
+  billsGoing: string[];
 };
 
 export const UserApi = {
   /** Leave your house. The server refuses (with the reason) while you owe or are owed money, or pay for a bill. */
-  leaveHouse(confirmBills = false) {
-    // confirmBills: they agreed that bills they pay (shared with others) get deleted
-    return apiRequest("PUT", `/user/leave-house${confirmBills ? "?confirmBills=true" : ""}`);
+  leaveHouse() {
+    return apiRequest("PUT", "/user/leave-house");
   },
 
   /** Everything still to do before you can leave your house, every step at once. */

@@ -43,4 +43,20 @@ export async function getAppleCredential(): Promise<{ identityToken: string; nam
     }
 }
 
+/**
+ * A one-time code from Apple's sheet, used when deleting the account so the server can revoke this
+ * app's Sign in with Apple. Null if the person closed the sheet.
+ */
+export async function getAppleAuthorizationCode(): Promise<string | null> {
+    if (!A) throw new Error(FAILED);
+    try {
+        const cred = await A.signInAsync({ requestedScopes: [] });
+        if (!cred.authorizationCode) throw new Error(FAILED);
+        return cred.authorizationCode;
+    } catch (err: any) {
+        if (err?.code === "ERR_REQUEST_CANCELED" || err?.code === "ERR_REQUEST_UNKNOWN") return null;
+        throw new Error(FAILED);
+    }
+}
+
 export { A as AppleAuthentication };

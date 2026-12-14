@@ -31,6 +31,7 @@ import { NotificationsToggle } from "../../../src/modules/notifications/Notifica
 import { typography } from "../../../src/theme/typography";
 import { useScrollToTop } from "../../../src/hooks/useScrollToTop";
 import { useRemountOnThemeRefocus } from "../../../src/hooks/useRemountOnThemeRefocus";
+import { getAppleAuthorizationCode } from "../../../src/modules/auth/apple";
 import {
   SectionHeader,
   Separator,
@@ -228,6 +229,72 @@ export default function ProfileScreen() {
         { text: "Leave", style: "destructive", onPress: () => performLeave() },
       ],
     );
+  }
+
+  // ---- Delete account ----
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  // "Before you can delete your account": same checklist as leaving the house
+  const [deleteCheck, setDeleteCheck] = useState<LeaveCheck | null>(null);
+
+  async function performDeleteAccount() {
+    setDeletingAccount(true);
+    try {
+      // Apple asks you to confirm once more; that lets the server revoke Sign in with Apple
+      let appleCode: string | undefined;
+      if (user?.appleLinked && Platform.OS === "ios") {
+        const code = await getAppleAuthorizationCode();
+        if (!code) return; // closed Apple's sheet: nothing deleted
+        appleCode = code;
+      }
+      await UserApi.deleteAccount(appleCode);
+      await logout();
+      router.replace("/(auth)/login" as any);
+      Toast.show({ type: "success", text1: "Your account was deleted", position: "top" });
+    } catch (err: any) {
+      Alert.alert("Couldn't delete your account", err?.response?.data?.message || err?.message || "Please try again.");
+    } finally {
+      setDeletingAccount(false);
+    }
+  }
+
+  async function handleDeleteAccount() {
+    if (deletingAccount) return;
+    let check: LeaveCheck | null = null;
+    if (house) {
+      setDeletingAccount(true);
+      try {
+        check = await UserApi.leaveCheck();
+      } catch (err: any) {
+        Alert.alert("Couldn't check", err?.response?.data?.message || err?.message || "Please try again.");
+        return;
+      } finally {
+        setDeletingAccount(false);
+      }
+      if (!check.canLeave) {
+        setDeleteCheck(check);
+        return;
+      }
+    }
+
+    const parts = [
+      "Your incomes, your own costs and bills, and your settings will be deleted, and you'll be signed out.",
+    ];
+    if (check?.inHouse && check.aloneAdmin) {
+      parts.push(`You're the only member of ${check.houseName || houseName}, so the house and everything in it goes too.`);
+    } else if (check?.inHouse) {
+      parts.push(`Costs you shared in ${check.houseName || houseName} stay there with your name, so everyone's balances still add up.`);
+    }
+    if (check?.billsGoing?.length) {
+      // The server words these for leaving ("Gym goes with you as your own bill; …"): keep the name
+      const names = check.billsGoing.map((b) => b.split(" goes with you")[0]);
+      parts.push(`Bills you pay for others will stop:\n${names.map((b) => `• ${b}`).join("\n")}`);
+    }
+    parts.push("This can't be undone.");
+
+    Alert.alert("Delete your account?", parts.join("\n\n"), [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete account", style: "destructive", onPress: () => performDeleteAccount() },
+    ]);
   }
 
   async function performLogout() {
@@ -497,6 +564,19 @@ export default function ProfileScreen() {
             Log out
           </Text>
         </Pressable>
+
+        {/* Delete account: quieter than Log out, at the very end */}
+        <Pressable
+          onPress={handleDeleteAccount}
+          disabled={deletingAccount}
+          style={({ pressed }) => [styles.deleteAccount, { opacity: pressed ? 0.5 : 1 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Delete account"
+        >
+          <Text style={[typography.subheadline, { color: T.danger }]}>
+            {deletingAccount ? "Deleting account…" : "Delete account"}
+          </Text>
+        </Pressable>
       </ScrollView>
 
       <LeaveChecklistModal
@@ -504,6 +584,13 @@ export default function ProfileScreen() {
         onClose={() => setLeaveCheck(null)}
         check={leaveCheck}
         title={`Before you can leave ${leaveCheck?.houseName || houseName}`}
+      />
+      <LeaveChecklistModal
+        open={!!deleteCheck}
+        onClose={() => setDeleteCheck(null)}
+        check={deleteCheck}
+        title="Before you can delete your account"
+        retry="Delete account"
       />
     </View>
   );
@@ -564,4 +651,5 @@ const styles = StyleSheet.create({
   },
   noHouse: { alignItems: "center", paddingVertical: 22, paddingHorizontal: 24 },
   logout: { alignItems: "center", justifyContent: "center", minHeight: 50 },
+  deleteAccount: { alignItems: "center", justifyContent: "center", minHeight: 44, marginTop: 4 },
 });

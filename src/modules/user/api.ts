@@ -26,6 +26,14 @@ export const UserApi = {
     return apiRequest("PUT", "/user/leave-house");
   },
 
+  /**
+   * Delete your account. Refused (with the reason) while you'd be blocked from leaving your house.
+   * `appleAuthorizationCode` lets the server revoke Sign in with Apple too.
+   */
+  deleteAccount(appleAuthorizationCode?: string) {
+    return apiRequest("POST", "/user/delete-account", appleAuthorizationCode ? { appleAuthorizationCode } : {});
+  },
+
   /** Everything still to do before you can leave your house, every step at once. */
   async leaveCheck(): Promise<LeaveCheck> {
     const res = await apiRequest<{ data: LeaveCheck }>("GET", "/user/leave-check");

@@ -9,6 +9,8 @@ export type User = {
   role: "user" | "admin";
   houseInvitations: string[];
   imageUrl?: string;
+  /** Signs in with Apple: deleting the account asks Apple once more so its sign-in can be revoked */
+  appleLinked?: boolean;
   createdAt?: string;
   updatedAt?: string;
 };

@@ -16,6 +16,7 @@ import { useTheme } from "../../../context/ThemeContext";
 import { useScrollToTop } from "../../../hooks/useScrollToTop";
 import { useRemountOnThemeRefocus } from "../../../hooks/useRemountOnThemeRefocus";
 import { DashboardHeader } from "./period/DashboardHeader";
+import { headerHeightEstimate, useSafeTop } from "../../../components/LargeTitleHeader";
 import type { RangeKey } from "./period/DashboardHeader";
 import { DashboardBarChart } from "./period/DashboardBarChart";
 import type { BarPoint } from "./period/DashboardBarChart";
@@ -313,7 +314,10 @@ export default function DashboardWithHouse({
   const loadingText = `Loading ${relativeLabel.charAt(0).toLowerCase()}${relativeLabel.slice(1)}…`;
 
   const [viewportH, setViewportH] = useState(0);
-  const [headerHeight, setHeaderHeight] = useState(0);
+  // Starts at the header's real size (title row + the Week / 2 weeks / Month switch), so the page
+  // doesn't shift when it's first measured
+  const safeTop = useSafeTop();
+  const [headerHeight, setHeaderHeight] = useState(() => headerHeightEstimate(safeTop, 10 + 32));
   const topInset = headerHeight + 8;
   const [summaryOpen, setSummaryOpen] = useState(false);
   const onLayout = (e: LayoutChangeEvent) => {

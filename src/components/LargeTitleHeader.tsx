@@ -8,9 +8,25 @@ import React, { useEffect } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { GlassView } from "expo-glass-effect";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { accentColor } from "../theme/accent";
+
+/**
+ * The top safe area, right from the first frame. A tab's screen is built the first time you open it,
+ * and for a moment its safe area can read 0, which made the header drop into place. The window's own
+ * value is known at launch and doesn't change on iPhone, so use it until the live one arrives.
+ */
+export function useSafeTop() {
+    const insets = useSafeAreaInsets();
+    return Math.max(insets.top, initialWindowMetrics?.insets.top ?? 0);
+}
+
+/** The header's height before it's measured, so the page's top space starts right instead of jumping.
+ *  Title row (34 + 2 + 18), padding (6 above the title, 10 below); `extra` is a row under it plus its gap. */
+export function headerHeightEstimate(safeTop: number, extra = 0) {
+    return Math.ceil(safeTop + 6 + 54 + 10 + extra);
+}
 
 export type HeaderAction = {
     icon: keyof typeof Ionicons.glyphMap;
@@ -43,7 +59,7 @@ export function LargeTitleHeader({
     /** An extra row under the title (the Dashboard's period switch) */
     children?: React.ReactNode;
 }) {
-    const insets = useSafeAreaInsets();
+    const safeTop = useSafeTop();
     const textPrimary = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
     const textMuted = isDark ? "rgba(148,163,184,0.95)" : "#64748B";
 
@@ -73,7 +89,7 @@ export function LargeTitleHeader({
                 const h = Math.ceil(e.nativeEvent.layout.height);
                 if (h > 0) onHeight?.(h);
             }}
-            style={[styles.header, { paddingTop: insets.top + 6 }]}
+            style={[styles.header, { paddingTop: safeTop + 6 }]}
         >
             <View style={styles.row}>
                 <View style={{ flex: 1 }} accessibilityRole="header">

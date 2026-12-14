@@ -25,7 +25,7 @@ import { useInfiniteBillings } from "../../src/modules/billing/hooks/useBillingA
 import AddBillingModal from "@/src/modules/billing/AddBillingModal";
 import EditBillingModal from "@/src/modules/billing/EditBillingModal";
 import { useQueryClient } from "@tanstack/react-query";
-import { LargeTitleHeader } from "@/src/components/LargeTitleHeader";
+import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
 import { RemovableRow } from "@/src/components/RemovableRow";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteBillingModal from "@/src/modules/billing/DeleteBillingModal";
@@ -400,7 +400,9 @@ export default function BillingScreen() {
     const insets = useSafeAreaInsets();
     const TOPBAR_H = 52;
     const bottomSpace = TOPBAR_H + insets.bottom + 16;
-    const [headerHeight, setHeaderHeight] = useState(insets.top + 92);
+    // Starts at the header's real size, so the list doesn't shift when it's first measured
+    const safeTop = useSafeTop();
+    const [headerHeight, setHeaderHeight] = useState(() => headerHeightEstimate(safeTop));
     const headerGap = 8;
     const topInset = headerHeight + headerGap;
 

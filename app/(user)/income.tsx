@@ -4,11 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
 import { loadErrorDetail } from "../../src/lib/loadError";
 import {
-    ActionSheetIOS,
     ActivityIndicator,
-    Alert,
     Animated,
-    Platform,
     FlatList,
     Pressable,
     RefreshControl,
@@ -33,17 +30,16 @@ import { useAuth } from "@/src/context/AuthContext";
 import { typography } from "@/src/theme/typography";
 import { accentColor } from "@/src/theme/accent";
 
-import type { IncomeRow, Pay, WaitingIncome } from "@/src/modules/income/api";
+import type { IncomeRow, WaitingIncome } from "@/src/modules/income/api";
 import { useIncomeOverview, useInfiniteIncomes } from "@/src/modules/income/hooks/useIncomeApi";
 import IncomeTop from "@/src/modules/income/IncomeTop";
-import PayModal from "@/src/modules/income/PayModal";
 import PaysSheet from "@/src/modules/income/PaysSheet";
 import ConfirmIncomeModal from "@/src/modules/income/ConfirmIncomeModal";
 import { useTokens } from "@/src/modules/cost/AddCostModal";
 import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
 import IncomeFilterModal, { IncomeFiltersDraft } from "@/src/modules/income/IncomeFilterModal";
-import AddIncomeModal from "@/src/modules/income/AddIncomeModal";
+import AddIncomeModal, { type Repeat } from "@/src/modules/income/AddIncomeModal";
 import EditIncomeModal from "@/src/modules/income/EditIncomeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
@@ -107,7 +103,7 @@ function IncomeEmptyState({
         // The pay card above invites setting up a pay; here just say what will show
         return (
             <Text style={[typography.footnote, { color: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)", textAlign: "center", marginTop: 18, paddingHorizontal: 24 }]}>
-                Money you've received shows here, newest first. Add one-off money with the + button.
+                Money you've received shows here, newest first. Add money or set up your pay with the + button.
             </Text>
         );
     }
@@ -341,9 +337,8 @@ export default function IncomeScreen() {
     const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
 
     const [filtersOpen, setFiltersOpen] = useState(false);
-    const [addOpen, setAddOpen] = useState(false);
-    // Pay sheet: undefined = closed, null = set up a new one
-    const [payOpen, setPayOpen] = useState<Pay | null | undefined>(undefined);
+    // Add income sheet: undefined = closed, otherwise what Repeats starts on
+    const [addRepeat, setAddRepeat] = useState<Repeat | undefined>(undefined);
     const [different, setDifferent] = useState<WaitingIncome | null>(null);
     const [paysOpen, setPaysOpen] = useState(false);
     const T = useTokens(isDark);
@@ -530,21 +525,9 @@ export default function IncomeScreen() {
         }
     }
 
+    /** + : one "Add income" form; Repeats says whether it's one-off money or a pay */
     function openAdd() {
-        const options = ["Set up a regular pay", "Add one-off money", "Cancel"];
-        const pick = (i: number) => {
-            if (i === 0) setPayOpen(null);
-            if (i === 1) setAddOpen(true);
-        };
-        if (Platform.OS === "ios") {
-            ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: 2, title: "Add income" }, pick);
-        } else {
-            Alert.alert("Add income", undefined, [
-                { text: options[0], onPress: () => pick(0) },
-                { text: options[1], onPress: () => pick(1) },
-                { text: "Cancel", style: "cancel" },
-            ]);
-        }
+        setAddRepeat("never");
     }
 
     function onEndReached() {
@@ -643,7 +626,7 @@ export default function IncomeScreen() {
                                 T={T}
                                 isDark={isDark}
                                 onDifferent={setDifferent}
-                                onSetUpPay={() => setPayOpen(null)}
+                                onSetUpPay={() => setAddRepeat("fortnightly")}
                                 onOpenPays={() => setPaysOpen(true)}
                                 showReceivedHeading={rows.length > 0 || filtersActive}
                             />
@@ -718,8 +701,7 @@ export default function IncomeScreen() {
                 />
 
                 {/* keep your modals same as cost pattern */}
-                <AddIncomeModal open={addOpen} onClose={() => setAddOpen(false)} />
-                <PayModal open={payOpen !== undefined} pay={payOpen ?? null} onClose={() => setPayOpen(undefined)} />
+                <AddIncomeModal open={addRepeat !== undefined} initialRepeat={addRepeat} onClose={() => setAddRepeat(undefined)} />
                 <PaysSheet open={paysOpen} data={overview.data} onClose={() => setPaysOpen(false)} />
                 <ConfirmIncomeModal item={different} onClose={() => setDifferent(null)} />
                 <EditIncomeModal incomeId={editingId} open={!!editingId} onClose={() => setEditingId(null)} />

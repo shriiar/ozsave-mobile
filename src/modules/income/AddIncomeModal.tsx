@@ -1,10 +1,12 @@
 // src/modules/income/AddIncomeModal.tsx
 //
-// Add one-off money (a tax refund, a gift, a one-off job), in the same iOS "grouped" layout as Add Cost:
-//   name, amount   ·   date   ·   notes
-// The date says whether it's here: today or before = received; a day ahead = still to come,
-// and it gets a "did it arrive?" card on that day, like a payday.
-// Regular pay is set up once in PayModal instead.
+// Add income: one form for everything, in the same iOS "grouped" layout as Add Cost:
+//   name, amount   ·   repeats (Never / Weekly / Fortnightly / Monthly)   ·   date   ·   notes
+// Repeats works like Calendar's "Repeat":
+//   Never        one-off money (a tax refund, a gift). Today or before = received; a day ahead =
+//                still to come, with a "did it arrive?" card on that day.
+//   Weekly/...   wages: sets up a pay, the date is the next payday, and each payday asks if it arrived.
+// Changing or stopping a pay is in PayModal.
 import React, { useMemo, useRef, useState } from "react";
 import {
     Modal,
@@ -24,8 +26,8 @@ import { GlassView } from "expo-glass-effect";
 
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
-import { useAddIncome } from "./hooks/useIncomeApi";
-import type { AddIncomePayload } from "./api";
+import { useAddIncome, useAddPay } from "./hooks/useIncomeApi";
+import type { AddIncomePayload, PayFrequency } from "./api";
 import {
     DateRow,
     FieldError,
@@ -37,14 +39,36 @@ import {
     ymdToday,
 } from "../cost/AddCostModal";
 
-type Props = { open: boolean; onClose: () => void };
+export type Repeat = "never" | PayFrequency;
+
+type Props = {
+    open: boolean;
+    onClose: () => void;
+    /** What Repeats starts on ("Set up your pay" opens it on Fortnightly); Never by default */
+    initialRepeat?: Repeat;
+};
 
 type FormState = {
     name: string;
     amount: string;
-    date: string; // YYYY-MM-DD
+    repeat: Repeat;
+    date: string; // YYYY-MM-DD; the next payday when it repeats
     notes: string;
 };
+
+const REPEATS: { value: Repeat; label: string }[] = [
+    { value: "never", label: "Never" },
+    { value: "weekly", label: "Weekly" },
+    { value: "fortnightly", label: "Fortnightly" },
+    { value: "monthly", label: "Monthly" },
+];
+const EVERY_WORD: Record<PayFrequency, string> = { weekly: "week", fortnightly: "fortnight", monthly: "month" };
+
+/** "Thu 18 Dec" */
+function shortDay(ymd: string) {
+    const [y, m, d] = ymd.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+}
 
 type Errors = { name?: string; amount?: string };
 
@@ -240,16 +264,17 @@ export function ErrorCard({ title = "Can’t save", message, T }: { title?: stri
     );
 }
 
-export default function AddIncomeModal({ open, onClose }: Props) {
+export default function AddIncomeModal({ open, onClose, initialRepeat = "never" }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
 
     const add = useAddIncome();
-    const saving = add.isPending;
+    const addPay = useAddPay();
+    const saving = add.isPending || addPay.isPending;
 
     const emptyForm = useMemo<FormState>(
-        () => ({ name: "", amount: "", date: ymdToday(), notes: "" }),
+        () => ({ name: "", amount: "", repeat: initialRepeat, date: ymdToday(), notes: "" }),
         // a fresh "today" each time the sheet opens
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [open]
@@ -276,7 +301,14 @@ export default function AddIncomeModal({ open, onClose }: Props) {
 
     const errors = validateIncome(form);
     const shown: Errors = showErrors ? errors : {};
-    const ahead = form.date > ymdToday();
+    const today = ymdToday();
+    const ahead = form.date > today;
+    const repeating = form.repeat !== "never";
+
+    function setRepeat(r: Repeat) {
+        // a pay's next payday can't be in the past
+        setForm((prev) => ({ ...prev, repeat: r, date: r !== "never" && prev.date < today ? today : prev.date }));
+    }
 
     function requestClose() {
         if (saving) return;
@@ -284,7 +316,7 @@ export default function AddIncomeModal({ open, onClose }: Props) {
             onClose();
             return;
         }
-        Alert.alert("Discard this money?", "What you've entered will be lost.", [
+        Alert.alert("Discard this income?", "What you've entered will be lost.", [
             { text: "Keep editing", style: "cancel" },
             { text: "Discard", style: "destructive", onPress: onClose },
         ]);
@@ -298,6 +330,14 @@ export default function AddIncomeModal({ open, onClose }: Props) {
             scrollRef.current?.scrollTo({ y: 0, animated: true });
             return;
         }
+        const fail = (err: any) => setError(err?.response?.data?.message || err?.message || "Couldn't add it. Try again.");
+        if (form.repeat !== "never") {
+            addPay.mutate(
+                { name: form.name.trim(), amount: Number(form.amount), frequency: form.repeat, nextPayday: form.date, notes: form.notes.trim() || null },
+                { onSuccess: () => onClose(), onError: fail }
+            );
+            return;
+        }
         const payload: AddIncomePayload = {
             name: form.name.trim(),
             amount: Number(form.amount),
@@ -306,7 +346,7 @@ export default function AddIncomeModal({ open, onClose }: Props) {
         };
         add.mutate(payload, {
             onSuccess: () => onClose(),
-            onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Couldn't add it. Try again."),
+            onError: fail,
         });
     }
 
@@ -314,7 +354,7 @@ export default function AddIncomeModal({ open, onClose }: Props) {
         <Modal visible={open} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={!dirty && !saving} onRequestClose={requestClose}>
             <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
                 <View style={[styles.modal, { backgroundColor: T.page }]}>
-                    <SheetHeader title="One-off money" onClose={requestClose} onSave={handleSave} saving={saving} isDark={isDark} T={T} />
+                    <SheetHeader title="Add income" onClose={requestClose} onSave={handleSave} saving={saving} isDark={isDark} T={T} />
 
                     <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
                         <SectionHeader title="MONEY" T={T} />
@@ -323,24 +363,45 @@ export default function AddIncomeModal({ open, onClose }: Props) {
                             amount={form.amount}
                             onName={(v) => set("name", v)}
                             onAmount={(v) => set("amount", v)}
-                            namePlaceholder="Name, like Tax refund"
+                            namePlaceholder={repeating ? "Name, like Woolworths" : "Name, like Tax refund"}
+                            amountLabel={repeating ? "About how much" : "Amount"}
                             errors={shown}
                             disabled={saving}
                             T={T}
                         />
 
-                        <SectionHeader title="WHEN" T={T} />
+                        <SectionHeader title="REPEATS" T={T} />
                         <View style={[styles.card, { backgroundColor: T.card }]}>
-                            <DateRow label="Date" valueYmd={form.date} onChangeYmd={(v) => set("date", v)} disabled={saving} isDark={isDark} T={T} />
+                            <View style={incomeFormStyles.switchWrap}>
+                                <Segmented value={form.repeat} options={REPEATS} onChange={setRepeat} disabled={saving} isDark={isDark} T={T} />
+                            </View>
+                            <Separator T={T} />
+                            <DateRow
+                                label={repeating ? "Next payday" : "Date"}
+                                valueYmd={form.date}
+                                onChangeYmd={(v) => set("date", v)}
+                                minimumYmd={repeating ? today : undefined}
+                                disabled={saving}
+                                isDark={isDark}
+                                T={T}
+                            />
                         </View>
                         <Text style={[typography.footnote, incomeFormStyles.footnote, { color: T.muted }]}>
-                            {ahead
-                                ? "Still to come. On that day you'll be asked if it arrived."
-                                : "You've got it. For pay that comes regularly, set up a pay instead."}
+                            {repeating
+                                ? `Paid every ${EVERY_WORD[form.repeat as PayFrequency]}, from ${shortDay(form.date)}. On each payday we'll ask if it arrived, so you never add it again.`
+                                : ahead
+                                  ? "Still to come. On that day we'll ask if it arrived."
+                                  : "Money you've got. Wages? Pick how often you're paid and we'll ask on each payday."}
                         </Text>
 
                         <SectionHeader title="NOTES" T={T} />
-                        <NotesCard value={form.notes} onChange={(v) => set("notes", v)} disabled={saving} T={T} placeholder="Like Birthday money from Mum (optional)" />
+                        <NotesCard
+                            value={form.notes}
+                            onChange={(v) => set("notes", v)}
+                            disabled={saving}
+                            T={T}
+                            placeholder={repeating ? "Like Casual, rate goes up in March (optional)" : "Like Birthday money from Mum (optional)"}
+                        />
 
                         <ErrorCard message={error} T={T} />
                     </ScrollView>

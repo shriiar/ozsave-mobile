@@ -43,6 +43,8 @@ import { typography } from "../../theme/typography";
 import { accentAlpha, accentColor } from "../../theme/accent";
 import type { ParsedReceipt } from "../receipt/api";
 import { useReceiptScan, ReceiptScanSource } from "../receipt/useReceiptScan";
+import { PLAN_QUERY_KEY, useMyPlan } from "../plan/api";
+import { useQueryClient } from "@tanstack/react-query";
 
 /** `left`: on an old cost but no longer in the house (shown as "Ben (left)"). */
 type Member = { _id: string; name: string; email: string; left?: boolean };
@@ -648,6 +650,11 @@ export default function AddCostModal({ open, onClose }: Props) {
     const add = useAddCost();
     const saving = add.isPending;
     const receiptScan = useReceiptScan();
+    // Receipt scans left today (Free plan: 3 a day). Unknown until it loads: the card works as before.
+    const queryClient = useQueryClient();
+    const { data: myPlan } = useMyPlan(open);
+    const scansLeft = myPlan?.receiptScans.leftToday;
+    const outOfScans = scansLeft === 0;
     const scanning = receiptScan.busy;
     /** Scanned cards are added one at a time, like the cost list loading. Save waits until they're all in. */
     const revealTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -807,6 +814,7 @@ export default function AddCostModal({ open, onClose }: Props) {
         setError(null);
         try {
             const parsed = await receiptScan.scan(source);
+            queryClient.invalidateQueries({ queryKey: PLAN_QUERY_KEY });
             if (!parsed) return; // cancelled
             if (!parsed.items.length) {
                 setError({
@@ -818,6 +826,7 @@ export default function AddCostModal({ open, onClose }: Props) {
             scrollRef.current?.scrollTo({ y: 0, animated: false });
             fillFromReceipt(parsed);
         } catch (e: any) {
+            queryClient.invalidateQueries({ queryKey: PLAN_QUERY_KEY });
             setError({
                 title: "Couldn’t scan receipt",
                 message: e?.response?.data?.message || e?.message || "Please try again or add the cost manually.",
@@ -993,9 +1002,14 @@ export default function AddCostModal({ open, onClose }: Props) {
                             </Animated.View>
                         ) : (
                             <Pressable
-                                disabled={busy}
+                                disabled={busy || outOfScans}
                                 onPress={openScanMenu}
-                                style={({ pressed }) => [styles.card, styles.scanCard, { backgroundColor: T.card, opacity: pressed ? 0.8 : 1 }]}
+                                accessibilityState={{ disabled: busy || outOfScans }}
+                                style={({ pressed }) => [
+                                    styles.card,
+                                    styles.scanCard,
+                                    { backgroundColor: T.card, opacity: outOfScans ? 0.55 : pressed ? 0.8 : 1 },
+                                ]}
                             >
                                 <View style={[styles.scanIcon, { backgroundColor: T.accentSoft }]}>
                                     <Ionicons name="scan" size={20} color={T.accent} />
@@ -1003,10 +1017,14 @@ export default function AddCostModal({ open, onClose }: Props) {
                                 <View style={{ flex: 1 }}>
                                     <Text style={[typography.bodyEmphasized, { color: T.text }]}>Scan receipt</Text>
                                     <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]}>
-                                        Fill in items from a photo
+                                        {outOfScans
+                                            ? `You've used today's ${myPlan?.receiptScans.perDay ?? 3} scans. More tomorrow.`
+                                            : scansLeft !== undefined
+                                              ? `From a photo · ${scansLeft} left today`
+                                              : "Fill in items from a photo"}
                                     </Text>
                                 </View>
-                                <Ionicons name="chevron-forward" size={18} color={T.placeholder} />
+                                {outOfScans ? null : <Ionicons name="chevron-forward" size={18} color={T.placeholder} />}
                             </Pressable>
                         )}
 

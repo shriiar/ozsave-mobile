@@ -36,7 +36,7 @@ import AddCostModal from "@/src/modules/cost/AddCostModal";
 import EditCostModal from "@/src/modules/cost/EditCostModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
-import { RemovableRow } from "@/src/components/RemovableRow";
+import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteCostModal from "@/src/modules/cost/DeleteCostModal";
@@ -639,6 +639,11 @@ export default function CostScreen() {
     }, [q.data]);
 
     const isInitialLoading = q.isLoading && rows.length === 0;
+    // New rows (just added) open up and push the rest down, instead of popping in
+    const appearing = useAppearingIds(
+        rows.map((r: any) => String(r._id)),
+        { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: JSON.stringify(applied), moreToLoad: !!q.hasNextPage }
+    );
     const filtersActive = !isSameFilters(applied, emptyFilters);
 
     /** Used by the filter's "Clear all filters" and the empty state's "Clear filters". */
@@ -762,7 +767,7 @@ export default function CostScreen() {
                             const isLast = !byDate || !next || dayKey(next.date) !== dayKey(item.date);
                             const payer = members.find((m: any) => String(m._id) === String(item.paidBy));
                             return (
-                            <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)}>
+                            <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
                             <CostCard
                                 item={item}
                                 isDark={isDark}

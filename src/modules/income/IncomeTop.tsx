@@ -15,6 +15,7 @@ import type { IncomeOverview, WaitingIncome } from "./api";
 import { useConfirmIncome, useMissedIncome } from "./hooks/useIncomeApi";
 import { dayName } from "./PayModal";
 import { comingLabel } from "./PaysSheet";
+import { RemovableRow, useAppearingIds } from "../../components/RemovableRow";
 import type { Tokens } from "../cost/AddCostModal";
 
 export function money(n: number) {
@@ -52,11 +53,39 @@ type Props = {
 };
 
 export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSetUpPay, onOpenPays, showReceivedHeading }: Props) {
-    const [busyId, setBusyId] = useState<string | null>(null);
     // Several waiting: show the oldest, the rest behind "Show N more"
     const [showAllCards, setShowAllCards] = useState(false);
     const confirm = useConfirmIncome();
     const missed = useMissedIncome();
+
+    // Answering a card folds it away straight away (the rest slide up), without waiting for the server.
+    // leaving: folding now. gone: folded, hidden until the refreshed list drops it. A failed save brings it back.
+    const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
+    const [gone, setGone] = useState<Set<string>>(() => new Set());
+    const without = (set: Set<string>, ids: string[]) => {
+        const next = new Set(set);
+        ids.forEach((id) => next.delete(id));
+        return next;
+    };
+    const markGone = (ids: string[]) => {
+        setGone((g) => new Set([...g, ...ids]));
+        setLeaving((l) => without(l, ids));
+    };
+    const bringBack = (id: string) => {
+        setLeaving((l) => without(l, [id]));
+        setGone((g) => without(g, [id]));
+    };
+
+    const waiting = (data?.toConfirm ?? []).filter((i) => !i._id || !gone.has(i._id));
+    const remaining = waiting.filter((i) => !i._id || !leaving.has(i._id));
+    // The last one answered: the whole "Check your pay" section folds away instead
+    const sectionLeaving = waiting.length > 0 && remaining.length === 0;
+    // One at a time: the card being answered folds while the next one opens in its place
+    const next = remaining[0];
+    const shown = showAllCards ? waiting : waiting.filter((i) => i === next || (i._id && leaving.has(i._id)));
+    const left = Math.max(remaining.length, 1); // for the counts, while the last one folds
+    // A card that slides into view (the next one up, or "Show more") opens up instead of popping in
+    const appearing = useAppearingIds(shown.map((i) => String(i._id)), { ready: !!data });
 
     if (loading && !data) {
         return (
@@ -67,18 +96,21 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
     }
     if (!data) return null;
 
-    const { toConfirm, upcoming, pays, today } = data;
+    const { upcoming, pays, today } = data;
     const activePays = pays.filter((p) => !p.stopped);
 
     function received(item: WaitingIncome) {
-        if (!item._id) return;
-        setBusyId(item._id);
+        const id = item._id;
+        if (!id) return;
+        setLeaving((l) => new Set(l).add(id));
         confirm.mutate(
-            { id: item._id },
+            { id },
             {
                 onSuccess: () => Toast.show({ type: "success", text1: "Received", text2: `${item.name} · ${money(item.amount)}`, position: "top" }),
-                onError: (err) => Toast.show({ type: "error", text1: "Couldn't save", text2: errText(err), position: "top" }),
-                onSettled: () => setBusyId(null),
+                onError: (err) => {
+                    bringBack(id);
+                    Toast.show({ type: "error", text1: "Couldn't save", text2: errText(err), position: "top" });
+                },
             }
         );
     }
@@ -91,12 +123,15 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
                 text: "Didn't get paid",
                 style: "destructive",
                 onPress: () => {
-                    setBusyId(item._id);
+                    const id = item._id!;
+                    setLeaving((l) => new Set(l).add(id));
                     missed.mutate(
-                        { id: item._id! },
+                        { id },
                         {
-                            onError: (err) => Toast.show({ type: "error", text1: "Couldn't save", text2: errText(err), position: "top" }),
-                            onSettled: () => setBusyId(null),
+                            onError: (err) => {
+                                bringBack(id);
+                                Toast.show({ type: "error", text1: "Couldn't save", text2: errText(err), position: "top" });
+                            },
                         }
                     );
                 },
@@ -110,18 +145,20 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
     return (
         <View>
             {/* ---------------- paydays to confirm ---------------- */}
-            {toConfirm.length ? (
-                <>
-                    <Heading T={T} text={toConfirm.length === 1 ? "CHECK YOUR PAY" : `CHECK YOUR PAY · ${toConfirm.length}`} />
+            {waiting.length ? (
+                <RemovableRow removing={sectionLeaving} onRemoved={() => markGone(waiting.map((i) => String(i._id)))}>
+                    <Heading T={T} text={left === 1 ? "CHECK YOUR PAY" : `CHECK YOUR PAY · ${left}`} />
                     <Text style={[typography.footnote, s.intro, { color: T.muted }]}>
-                        {toConfirm.length === 1
+                        {left === 1
                             ? "This payday has come. Did the money reach your bank? Tap Received to count it as income."
                             : "These paydays have come. Did the money reach your bank? Tap Received to count each one as income."}
                     </Text>
-                    {(showAllCards ? toConfirm : toConfirm.slice(0, 1)).map((item) => {
-                        const busy = busyId === item._id;
+                    {shown.map((item) => {
+                        const id = String(item._id);
+                        const busy = leaving.has(id);
                         return (
-                            <View key={item._id} style={[s.confirmCard, card]} accessibilityLabel={`${item.name}, ${money(item.amount)}, ${dueLabel(item.payday ?? item.date, today)}`}>
+                            <RemovableRow key={id} removing={busy && !sectionLeaving} onRemoved={() => markGone([id])} appearing={appearing.has(id)}>
+                            <View style={[s.confirmCard, card]} accessibilityLabel={`${item.name}, ${money(item.amount)}, ${dueLabel(item.payday ?? item.date, today)}`}>
                                 <View style={s.confirmTop}>
                                     <View style={[s.icon, { backgroundColor: T.accentSoft }]}>
                                         <Ionicons name={item.pay ? "briefcase-outline" : "gift-outline"} size={18} color={T.accent} />
@@ -145,14 +182,8 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
                                         accessibilityRole="button"
                                         accessibilityLabel={`${item.name} received`}
                                     >
-                                        {busy && confirm.isPending ? (
-                                            <ActivityIndicator size="small" color="#fff" />
-                                        ) : (
-                                            <>
-                                                <Ionicons name="checkmark" size={17} color="#fff" />
-                                                <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Received</Text>
-                                            </>
-                                        )}
+                                        <Ionicons name="checkmark" size={17} color="#fff" />
+                                        <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>Received</Text>
                                     </Pressable>
                                     <Pressable
                                         onPress={() => notPaid(item)}
@@ -160,28 +191,27 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
                                         style={({ pressed }) => [s.btn, { backgroundColor: softBtn, opacity: pressed ? 0.7 : 1 }]}
                                         accessibilityRole="button"
                                     >
-                                        {busy && missed.isPending ? (
-                                            <ActivityIndicator size="small" color={T.muted} />
-                                        ) : (
-                                            <Text style={[typography.subheadlineEmphasized, { color: T.text }]}>Didn't get paid</Text>
-                                        )}
+                                        <Text style={[typography.subheadlineEmphasized, { color: T.text }]}>Didn't get paid</Text>
                                     </Pressable>
                                 </View>
                                 <Pressable onPress={() => onDifferent(item)} disabled={busy} hitSlop={6} style={({ pressed }) => [s.linkRow, { opacity: pressed ? 0.5 : 1 }]} accessibilityRole="button">
                                     <Text style={[typography.footnoteEmphasized, { color: T.accent }]}>Different amount or date?</Text>
                                 </Pressable>
                             </View>
+                            </RemovableRow>
                         );
                     })}
-                    {toConfirm.length > 1 ? (
+                    {waiting.length > 1 ? (
+                        <RemovableRow removing={remaining.length <= 1 && !sectionLeaving}>
                         <Pressable onPress={() => setShowAllCards((v) => !v)} hitSlop={6} style={({ pressed }) => [s.moreRow, card, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
                             <Text style={[typography.subheadlineEmphasized, { color: T.accent }]}>
-                                {showAllCards ? "Show less" : `Show ${toConfirm.length - 1} more ${toConfirm.length - 1 === 1 ? "payday" : "paydays"} to check`}
+                                {showAllCards ? "Show less" : `Show ${Math.max(left - 1, 1)} more ${left - 1 <= 1 ? "payday" : "paydays"} to check`}
                             </Text>
                             <Ionicons name={showAllCards ? "chevron-up" : "chevron-down"} size={15} color={T.accent} />
                         </Pressable>
+                        </RemovableRow>
                     ) : null}
-                </>
+                </RemovableRow>
             ) : null}
 
             {/* ---------------- your pays: one row; the list and what's coming up open in a sheet ---------------- */}

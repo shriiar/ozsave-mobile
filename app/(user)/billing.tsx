@@ -27,7 +27,7 @@ import AddBillingModal from "@/src/modules/billing/AddBillingModal";
 import EditBillingModal from "@/src/modules/billing/EditBillingModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
-import { RemovableRow } from "@/src/components/RemovableRow";
+import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteBillingModal from "@/src/modules/billing/DeleteBillingModal";
@@ -613,6 +613,11 @@ export default function BillingScreen() {
     }, [all]);
 
     const isInitialLoading = q.isLoading && rows.length === 0;
+    // New rows (just added) open up and push the rest down, instead of popping in
+    const appearing = useAppearingIds(
+        rows.map((r: any) => String(r._id)),
+        { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: "", moreToLoad: !!q.hasNextPage }
+    );
 
     // The spinner shows only while you pull to refresh. Background refreshes update quietly; showing
     // the spinner for them could leave the list pushed down under the header on iOS.
@@ -691,7 +696,7 @@ export default function BillingScreen() {
                             const isFirst = !prev || (hasEnded(prev) ? "ended" : "running") !== group;
                             const isLast = !next || (hasEnded(next) ? "ended" : "running") !== group;
                             return (
-                                <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)}>
+                                <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
                                 <BillCard
                                     item={item}
                                     isDark={isDark}

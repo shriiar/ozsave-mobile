@@ -1,55 +1,124 @@
 // src/components/RemovableRow.tsx
-// A list row that folds away when it's deleted, like iOS: it fades and collapses to nothing, and the rows
-// below slide up into its place. The list only drops the item once the row has no height left, so
-// nothing jumps.
-import React, { useEffect } from "react";
-import { type LayoutChangeEvent } from "react-native";
-import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+// A list row that comes and goes smoothly, like iOS:
+//   - removed: it fades and folds to nothing, and the rows below slide up into its place. The list only
+//     drops the item once the row has no height left, so nothing jumps.
+//   - added (`appearing`): it opens up its space, pushing the rows below down, and fades in.
+import React, { useEffect, useState } from "react";
+import { View, type LayoutChangeEvent } from "react-native";
+import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
 const DURATION = 280;
+const EASE = Easing.inOut(Easing.cubic);
+/** About how long a sheet takes to slide away: new list rows wait for it, so the add is seen happening */
+export const APPEAR_AFTER_SHEET = 380;
 
 export function RemovableRow({
     removing,
     onRemoved,
+    appearing = false,
+    appearDelay = 0,
     children,
 }: {
-    /** Start folding away (the server has confirmed the delete) */
+    /** Start folding away */
     removing: boolean;
     /** Called once the row has fully collapsed: drop the item from the list now */
-    onRemoved: () => void;
+    onRemoved?: () => void;
+    /** It's new: open up from nothing when it first shows (read on mount only) */
+    appearing?: boolean;
+    /** Wait this long before opening, e.g. for the add sheet to slide away so you see it happen */
+    appearDelay?: number;
     children: React.ReactNode;
 }) {
-    const height = useSharedValue(0); // the row's natural height, measured before it folds
-    const progress = useSharedValue(1); // 1 = fully shown, 0 = gone
-    const folding = useSharedValue(false);
+    const [startHidden] = useState(appearing);
+    const height = useSharedValue(0); // the row's natural height
+    const progress = useSharedValue(startHidden ? 0 : 1); // 1 = fully shown, 0 = gone
+    const animating = useSharedValue(startHidden); // only take over the height while moving
+    // Opening: the content floats (absolute) so it keeps its own height while the space around it grows
+    const [phase, setPhase] = useState<"measure" | "opening" | "done">(startHidden ? "measure" : "done");
+
+    // Hand the height back to normal layout only after the content has stopped floating
+    useEffect(() => {
+        if (phase === "done" && startHidden && !removing) animating.value = false;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [phase]);
 
     useEffect(() => {
         if (!removing) return;
-        folding.value = true;
-        progress.value = withTiming(0, { duration: DURATION, easing: Easing.inOut(Easing.cubic) }, (finished) => {
-            if (finished) scheduleOnRN(onRemoved);
+        animating.value = true;
+        progress.value = withTiming(0, { duration: DURATION, easing: EASE }, (finished) => {
+            if (finished && onRemoved) scheduleOnRN(onRemoved);
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [removing]);
 
+    // Measured on the inside, so it's the natural height even while the outside is squeezed
     function onLayout(e: LayoutChangeEvent) {
-        if (!removing) height.value = e.nativeEvent.layout.height;
+        const h = e.nativeEvent.layout.height;
+        if (removing || h <= 0) return;
+        height.value = h;
+        if (phase === "measure") {
+            setPhase("opening");
+            progress.value = withDelay(
+                appearDelay,
+                withTiming(1, { duration: DURATION, easing: EASE }, (finished) => {
+                    if (finished) scheduleOnRN(setPhase, "done");
+                })
+            );
+        }
     }
 
     const style = useAnimatedStyle(() => {
-        if (!folding.value) return {};
+        if (!animating.value) return {};
         return {
             height: height.value * progress.value,
-            // the content fades out a little ahead of the collapse, so it never looks squashed
+            // the content fades a little behind the space, so it never looks squashed
             opacity: interpolate(progress.value, [0.35, 1], [0, 1], "clamp"),
             overflow: "hidden",
         };
     });
 
     return (
-        <Animated.View onLayout={onLayout} style={style}>
-            {children}
+        <Animated.View style={style}>
+            <View onLayout={onLayout} style={phase === "done" ? undefined : { position: "absolute", left: 0, right: 0, top: 0 }}>
+                {children}
+            </View>
         </Animated.View>
     );
+}
+
+/**
+ * Which rows are new since the list last showed, so they can open up (`appearing`).
+ * Nothing animates while loading, the first time the list shows, or after `resetKey` changes (new
+ * filters). While more pages can still load, rows added after everything already seen are the next
+ * page arriving as you scroll, so they just appear.
+ */
+export function useAppearingIds(ids: string[], opts: { ready: boolean; resetKey?: string; moreToLoad?: boolean }) {
+    const { ready, resetKey = "", moreToLoad = false } = opts;
+    const known = React.useRef<Set<string> | null>(null);
+    const lastKey = React.useRef(resetKey);
+    if (lastKey.current !== resetKey) {
+        lastKey.current = resetKey;
+        known.current = null;
+    }
+
+    const appearing = new Set<string>();
+    if (known.current) {
+        let lastKnown = -1;
+        ids.forEach((id, i) => {
+            if (known.current!.has(id)) lastKnown = i;
+        });
+        ids.forEach((id, i) => {
+            if (!known.current!.has(id) && (!moreToLoad || i < lastKnown)) appearing.add(id);
+        });
+    }
+
+    useEffect(() => {
+        if (!ready) return;
+        const set = known.current ?? new Set<string>();
+        ids.forEach((id) => set.add(id));
+        known.current = set;
+    });
+
+    return appearing;
 }

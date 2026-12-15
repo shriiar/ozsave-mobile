@@ -44,7 +44,7 @@ import AddIncomeModal, { type Repeat } from "@/src/modules/income/AddIncomeModal
 import EditIncomeModal from "@/src/modules/income/EditIncomeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
-import { RemovableRow } from "@/src/components/RemovableRow";
+import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteIncomeModal from "@/src/modules/income/DeleteIncomeModal";
@@ -500,6 +500,11 @@ export default function IncomeScreen() {
     }, [q.error]);
     const rows = q.items;
     const isInitialLoading = q.isLoading && rows.length === 0;
+    // New rows (just added) open up and push the rest down, instead of popping in
+    const appearing = useAppearingIds(
+        rows.map((r: any) => String(r._id)),
+        { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: JSON.stringify(applied), moreToLoad: !!q.hasNextPage }
+    );
     const filtersActive = !isSameFilters(applied, emptyFilters);
 
     /** Used by the filter's "Clear all filters" and the empty state's "Clear filters". */
@@ -632,7 +637,7 @@ export default function IncomeScreen() {
                             const isFirst = !byDate || !prev || groupKey(prev) !== key;
                             const isLast = !byDate || !next || groupKey(next) !== key;
                             return (
-                                <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)}>
+                                <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
                                 <IncomeCard
                                     item={item}
                                     isDark={isDark}

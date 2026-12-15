@@ -2,12 +2,17 @@
 import { useCallback, useState } from "react";
 import * as ImagePicker from "expo-image-picker";
 import { readReceiptText } from "../../lib/ocr";
-import { appleAiAvailability, parseReceiptWithAppleAi, prewarmAppleAi } from "../../../modules/receipt-ai";
+import { appleAiAvailability, isAppleAiAvailable, parseReceiptWithAppleAi, prewarmAppleAi } from "../../../modules/receipt-ai";
 import { groupReceiptLines, parseReceiptLocally } from "./localParser";
 import { addsUp, dropRepeatedItems, keepItemsOnReceipt, normalizeReceipt, stripSensitiveLines } from "./normalize";
 import { ParsedReceipt } from "./types";
 
 export type ReceiptScanSource = "camera" | "library";
+
+/** Development builds only: the name of the model reading the receipt */
+export function engineLabel(engine: "apple-intelligence" | "on-device") {
+  return engine === "apple-intelligence" ? "Apple Intelligence" : "On-device reader";
+}
 export type ReceiptScanStep = "idle" | "reading" | "parsing";
 
 /** Apple Intelligence stops itself after 20s; this is the backstop so a scan can never hang. */
@@ -36,7 +41,8 @@ export async function readReceiptLines(rawLines: string[]): Promise<ParsedReceip
   const note = (r: ParsedReceipt, why: string): ParsedReceipt => {
     if (!__DEV__) return r;
     console.log(`[receipt] ${why}\n${lines.join("\n")}`);
-    return { ...r, debugNote: why };
+    // Just the model that read it; the reason stays in the console
+    return { ...r, debugNote: engineLabel(r.engine) };
   };
 
   const availability = appleAiAvailability();
@@ -57,7 +63,9 @@ export async function readReceiptLines(rawLines: string[]): Promise<ParsedReceip
       "apple-intelligence"
     );
   } catch (e: any) {
-    return note(local, `On-device parser · Apple Intelligence failed: ${e?.message ?? String(e)}`);
+    // Always the case in the Simulator: Apple Intelligence only runs on a real phone
+    if (__DEV__) console.log("[receipt] Apple Intelligence failed:", e?.message ?? String(e));
+    return note(local, "On-device parser · Apple Intelligence couldn't run here");
   }
   const secs = ((Date.now() - started) / 1000).toFixed(1);
 
@@ -74,6 +82,8 @@ export async function readReceiptLines(rawLines: string[]): Promise<ParsedReceip
  */
 export function useReceiptScan() {
   const [step, setStep] = useState<ReceiptScanStep>("idle");
+  /** The model that will find the items (it can still fall back to the on-device reader) */
+  const [model, setModel] = useState<string | null>(null);
 
   const scan = useCallback(async (source: ReceiptScanSource): Promise<ParsedReceipt | null> => {
     const perm =
@@ -110,6 +120,7 @@ export function useReceiptScan() {
         });
       }
 
+      setModel(engineLabel(isAppleAiAvailable() ? "apple-intelligence" : "on-device"));
       setStep("parsing");
       return await readReceiptLines(lines);
     } finally {
@@ -117,5 +128,5 @@ export function useReceiptScan() {
     }
   }, []);
 
-  return { scan, step, busy: step !== "idle" };
+  return { scan, step, model, busy: step !== "idle" };
 }

@@ -1226,19 +1226,27 @@ export default function AddCostModal({ open, onClose }: Props) {
                     </LayoutAnimationConfig>
                     </ScrollView>
 
-                    {/* Scanning spinner */}
+                    {/* Scanning spinner: fades in, and fades out as the items start stacking in */}
                     {scanning ? (
-                        <View style={styles.scanOverlay}>
+                        <Animated.View
+                            entering={FadeIn.duration(220).easing(EASE)}
+                            exiting={FadeOut.duration(260).easing(EASE)}
+                            style={styles.scanOverlay}
+                        >
                             <View style={[styles.scanBox, { backgroundColor: T.card }]}>
                                 <ActivityIndicator color={T.accent} size="large" />
                                 <Text style={[typography.subheadlineEmphasized, { color: T.text, marginTop: 14 }]}>
                                     {receiptScan.step === "reading" ? "Reading receipt…" : "Finding items…"}
                                 </Text>
                                 <Text style={[typography.caption1, { color: T.muted, marginTop: 4 }]}>
-                                    {receiptScan.step === "reading" ? "On your phone" : "This takes a few seconds"}
+                                    {receiptScan.step === "reading"
+                                        ? "On your phone"
+                                        : __DEV__ && receiptScan.model
+                                          ? receiptScan.model
+                                          : "This takes a few seconds"}
                                 </Text>
                             </View>
-                        </View>
+                        </Animated.View>
                     ) : null}
                 </View>
             </KeyboardAvoidingView>

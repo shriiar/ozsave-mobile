@@ -3,8 +3,9 @@
 //   - removed: it fades and folds to nothing, and the rows below slide up into its place. The list only
 //     drops the item once the row has no height left, so nothing jumps.
 //   - added (`appearing`): it opens up its space, pushing the rows below down, and fades in.
+//   - busy (`locked`, while the server deletes it): dimmed and can't be tapped or swiped.
 import React, { useEffect, useState } from "react";
-import { View, type LayoutChangeEvent } from "react-native";
+import { type LayoutChangeEvent } from "react-native";
 import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
@@ -18,6 +19,7 @@ export function RemovableRow({
     onRemoved,
     appearing = false,
     appearDelay = 0,
+    locked = false,
     children,
 }: {
     /** Start folding away */
@@ -28,6 +30,8 @@ export function RemovableRow({
     appearing?: boolean;
     /** Wait this long before opening, e.g. for the add sheet to slide away so you see it happen */
     appearDelay?: number;
+    /** Busy (being deleted): dimmed, and taps and swipes don't reach it */
+    locked?: boolean;
     children: React.ReactNode;
 }) {
     const [startHidden] = useState(appearing);
@@ -51,6 +55,13 @@ export function RemovableRow({
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [removing]);
+
+    const dim = useSharedValue(locked ? 1 : 0);
+    useEffect(() => {
+        dim.value = withTiming(locked ? 1 : 0, { duration: 160 });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [locked]);
+    const dimStyle = useAnimatedStyle(() => ({ opacity: 1 - 0.55 * dim.value }));
 
     // Measured on the inside, so it's the natural height even while the outside is squeezed
     function onLayout(e: LayoutChangeEvent) {
@@ -79,10 +90,10 @@ export function RemovableRow({
     });
 
     return (
-        <Animated.View style={style}>
-            <View onLayout={onLayout} style={phase === "done" ? undefined : { position: "absolute", left: 0, right: 0, top: 0 }}>
+        <Animated.View style={style} pointerEvents={locked ? "none" : "auto"} accessibilityState={{ disabled: locked, busy: locked }}>
+            <Animated.View onLayout={onLayout} style={[phase === "done" ? undefined : { position: "absolute", left: 0, right: 0, top: 0 }, dimStyle]}>
                 {children}
-            </View>
+            </Animated.View>
         </Animated.View>
     );
 }

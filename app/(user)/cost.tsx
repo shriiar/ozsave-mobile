@@ -513,6 +513,8 @@ export default function CostScreen() {
     // Name of what's being deleted while the server confirms, for the "Deleting …" pill
     // Set once you've dragged the list (see onScroll)
     const [deletingName, setDeletingName] = useState<string | null>(null);
+    // The row being deleted: dimmed and locked (no tap to edit, no swipe) until the server answers
+    const [lockedId, setLockedId] = useState<string | null>(null);
     const queryClient = useQueryClient();
     function finishRemove(id: string) {
         removeFromInfinite(queryClient, "costs-infinite", id);
@@ -739,7 +741,7 @@ export default function CostScreen() {
                         automaticallyAdjustContentInsets={false}
                         style={{ flex: 1 }}
                         data={rows}
-                        extraData={removingId}
+                        extraData={`${removingId}|${lockedId}`}
                         keyExtractor={(item) => item._id}
                         showsVerticalScrollIndicator={false}
                         showsHorizontalScrollIndicator={false}
@@ -767,7 +769,7 @@ export default function CostScreen() {
                             const isLast = !byDate || !next || dayKey(next.date) !== dayKey(item.date);
                             const payer = members.find((m: any) => String(m._id) === String(item.paidBy));
                             return (
-                            <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
+                            <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)} locked={item._id === lockedId || item._id === removingId} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
                             <CostCard
                                 item={item}
                                 isDark={isDark}
@@ -841,12 +843,19 @@ export default function CostScreen() {
                     costId={deleting?.id ?? null}
                     costName={deleting?.name ?? ""}
                     onClose={closeDelete}
-                    onDeleting={() => setDeletingName(deleting?.name || "")}
+                    onDeleting={() => {
+                        setDeletingName(deleting?.name || "");
+                        setLockedId(deleting?.id ?? null);
+                    }}
                     onDeleted={() => {
                         setDeletingName(null);
+                        setLockedId(null);
                         if (deleting) setRemovingId(deleting.id);
                     }}
-                    onFailed={() => setDeletingName(null)}
+                    onFailed={() => {
+                        setDeletingName(null);
+                        setLockedId(null);
+                    }}
                 />
             </View>
         </>

@@ -539,6 +539,8 @@ export default function BillingScreen() {
     // Name of what's being deleted while the server confirms, for the "Deleting …" pill
     // Set once you've dragged the list (see onScroll)
     const [deletingName, setDeletingName] = useState<string | null>(null);
+    // The row being deleted: dimmed and locked (no tap to edit, no swipe) until the server answers
+    const [lockedId, setLockedId] = useState<string | null>(null);
     const queryClient = useQueryClient();
     function finishRemove(id: string) {
         removeFromInfinite(queryClient, "billings-infinite", id);
@@ -674,7 +676,7 @@ export default function BillingScreen() {
                         automaticallyAdjustContentInsets={false}
                         style={{ flex: 1 }}
                         data={rows}
-                        extraData={removingId}
+                        extraData={`${removingId}|${lockedId}`}
                         keyExtractor={(item) => item._id}
                         showsVerticalScrollIndicator={false}
                         contentContainerStyle={{ paddingTop: topInset, paddingBottom: bottomSpace, flexGrow: 1 }}
@@ -696,7 +698,7 @@ export default function BillingScreen() {
                             const isFirst = !prev || (hasEnded(prev) ? "ended" : "running") !== group;
                             const isLast = !next || (hasEnded(next) ? "ended" : "running") !== group;
                             return (
-                                <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
+                                <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)} locked={item._id === lockedId || item._id === removingId} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
                                 <BillCard
                                     item={item}
                                     isDark={isDark}
@@ -737,12 +739,19 @@ export default function BillingScreen() {
                     billingId={deleting?.id ?? null}
                     billingName={deleting?.name ?? ""}
                     onClose={() => setDeleting(null)}
-                    onDeleting={() => setDeletingName(deleting?.name || "")}
+                    onDeleting={() => {
+                        setDeletingName(deleting?.name || "");
+                        setLockedId(deleting?.id ?? null);
+                    }}
                     onDeleted={() => {
                         setDeletingName(null);
+                        setLockedId(null);
                         if (deleting) setRemovingId(deleting.id);
                     }}
-                    onFailed={() => setDeletingName(null)}
+                    onFailed={() => {
+                        setDeletingName(null);
+                        setLockedId(null);
+                    }}
                 />
             </View>
         </>

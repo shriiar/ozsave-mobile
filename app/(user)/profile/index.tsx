@@ -21,6 +21,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "../../../src/context/AuthContext";
+import { useBlocking } from "../../../src/components/BlockingOverlay";
 import { UserApi, type LeaveCheck } from "../../../src/modules/user/api";
 import { LeaveChecklistModal } from "../../../src/modules/user/LeaveChecklistModal";
 import { AdminApi } from "../../../src/modules/admin/api";
@@ -127,6 +128,9 @@ function NavRow({
 
 export default function ProfileScreen() {
   const { user, logout, refreshUser } = useAuth();
+  // Account-level actions freeze the whole app until they're done
+  const blocking = useBlocking();
+  const errText = (err: any) => err?.response?.data?.message || err?.message || "Please try again.";
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const T = useTokens(isDark);
@@ -161,33 +165,28 @@ export default function ProfileScreen() {
   const [leaveCheck, setLeaveCheck] = useState<LeaveCheck | null>(null);
 
   async function performLeave() {
-    setLeaving(true);
     try {
-      await UserApi.leaveHouse();
-      // Re-reading the account drops the house; the old house's saved data is cleared with it
-      await refreshUser();
+      await blocking.run(`Leaving ${houseName}…`, async () => {
+        await UserApi.leaveHouse();
+        // Re-reading the account drops the house; the old house's saved data is cleared with it
+        await refreshUser();
+      });
       Toast.show({ type: "success", text1: `You left ${houseName}`, position: "top" });
     } catch (err: any) {
-      Alert.alert(
-        "You can't leave yet",
-        err?.response?.data?.message || err?.message || "Please try again.",
-      );
-    } finally {
-      setLeaving(false);
+      blocking.closeThenAlert("You can't leave yet", errText(err));
     }
   }
 
   // The admin is alone in the house: leaving deletes it and everything in it (their account stays)
   async function performDeleteHouse() {
-    setLeaving(true);
     try {
-      await AdminApi.leaveAndDeleteHouse();
-      await refreshUser();
+      await blocking.run(`Deleting ${houseName}…`, async () => {
+        await AdminApi.leaveAndDeleteHouse();
+        await refreshUser();
+      });
       Toast.show({ type: "success", text1: `${houseName} was deleted`, position: "top" });
     } catch (err: any) {
-      Alert.alert("Couldn't delete the house", err?.response?.data?.message || err?.message || "Please try again.");
-    } finally {
-      setLeaving(false);
+      blocking.closeThenAlert("Couldn't delete the house", errText(err));
     }
   }
 
@@ -238,23 +237,31 @@ export default function ProfileScreen() {
   const [deleteCheck, setDeleteCheck] = useState<LeaveCheck | null>(null);
 
   async function performDeleteAccount() {
-    setDeletingAccount(true);
-    try {
-      // Apple asks you to confirm once more; that lets the server revoke Sign in with Apple
-      let appleCode: string | undefined;
-      if (user?.appleLinked && Platform.OS === "ios") {
+    // Apple asks you to confirm once more (its own sheet, so before the app freezes); that lets the
+    // server revoke Sign in with Apple
+    let appleCode: string | undefined;
+    if (user?.appleLinked && Platform.OS === "ios") {
+      setDeletingAccount(true);
+      try {
         const code = await getAppleAuthorizationCode();
         if (!code) return; // closed Apple's sheet: nothing deleted
         appleCode = code;
+      } catch (err: any) {
+        Alert.alert("Couldn't delete your account", errText(err));
+        return;
+      } finally {
+        setDeletingAccount(false);
       }
-      await UserApi.deleteAccount(appleCode);
-      await logout();
-      router.replace("/(auth)/login" as any);
+    }
+    try {
+      await blocking.run("Deleting your account…", async () => {
+        await UserApi.deleteAccount(appleCode);
+        await logout();
+        router.replace("/(auth)/login" as any);
+      });
       Toast.show({ type: "success", text1: "Your account was deleted", position: "top" });
     } catch (err: any) {
-      Alert.alert("Couldn't delete your account", err?.response?.data?.message || err?.message || "Please try again.");
-    } finally {
-      setDeletingAccount(false);
+      blocking.closeThenAlert("Couldn't delete your account", errText(err));
     }
   }
 
@@ -300,9 +307,15 @@ export default function ProfileScreen() {
 
   async function performLogout() {
     try {
-      await logout();
-    } finally {
-      router.replace("/(auth)/login" as any);
+      await blocking.run("Logging out…", async () => {
+        try {
+          await logout();
+        } finally {
+          router.replace("/(auth)/login" as any);
+        }
+      });
+    } catch {
+      // Signed out on this phone either way
     }
   }
 

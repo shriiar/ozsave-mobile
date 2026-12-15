@@ -2,7 +2,7 @@
 //   [ Spent | Income ]  ·  readout (period total, or the tapped day)  ·  bars with a dashed average line
 // Bars are always week-sized (7 fit the card); 2 weeks and a month scroll sideways. Each bar has its
 // weekday and date underneath. Bars are calm grey; the tapped day turns orange. Income shows received
-// as a solid bar and expected as a faint outline behind it.
+// as a solid bar and not received yet (still to come or not confirmed) as a faint outline behind it.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, Pressable, ScrollView, LayoutChangeEvent } from "react-native";
 import { useTheme } from "../../../../context/ThemeContext";
@@ -150,7 +150,7 @@ export function DashboardBarChart({ data }: { data: BarPoint[] }) {
                 <Text style={[typography.footnote, { color: T.muted }]}>{readLabel}</Text>
                 <Text style={[styles.readValue, { color: T.text }]}>{money(readValue)}</Text>
                 {hasExpected ? (
-                    <Text style={[typography.footnote, { color: T.muted }]}>{money(readExpected)} expected</Text>
+                    <Text style={[typography.footnote, { color: T.muted }]}>{money(readExpected)} not received yet</Text>
                 ) : null}
             </View>
 
@@ -271,7 +271,7 @@ export function DashboardBarChart({ data }: { data: BarPoint[] }) {
                         <View style={[styles.keySwatch, { backgroundColor: T.bar }]} />
                         <Text style={[typography.caption1, { color: T.muted }]}>Received</Text>
                         <View style={[styles.keySwatch, { borderWidth: 1.5, borderColor: T.bar, marginLeft: 12 }]} />
-                        <Text style={[typography.caption1, { color: T.muted }]}>Expected</Text>
+                        <Text style={[typography.caption1, { color: T.muted }]}>Not received yet</Text>
                     </View>
                 ) : (
                     <View />

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, Animated, PanResponder } from "react-native";
+import type { SharedValue } from "react-native-reanimated";
 import { LargeTitleHeader } from "../../../../components/LargeTitleHeader";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
@@ -29,6 +30,8 @@ export function DashboardHeader(props: {
   onNext: () => void;
   /** The header's full height, for the page's top padding */
   onHeight?: (h: number) => void;
+  /** 0 = full size, 1 = smaller while you scroll down (the Week / 2 weeks / Month row folds away) */
+  compact?: SharedValue<number>;
 }) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
@@ -141,6 +144,7 @@ export function DashboardHeader(props: {
       subtitleFrom={fromRef.current}
       isDark={isDark}
       onHeight={props.onHeight}
+      compact={props.compact}
       actions={[
         { icon: "chevron-back", label: "Previous period", onPress: props.onPrev },
         { icon: "chevron-forward", label: "Next period", onPress: props.onNext, disabled: !props.canGoForward },

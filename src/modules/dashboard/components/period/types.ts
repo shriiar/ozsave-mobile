@@ -7,12 +7,13 @@ export type PeriodDashboard = {
   labels: string[];
   series: {
     cost: number[];
-    income: { manual: number[]; estimate: number[] };
+    /** manual = received; estimate = not received yet (toCome + notConfirmed) */
+    income: { manual: number[]; estimate: number[]; toCome?: number[]; notConfirmed?: number[] };
     net: number[];
   };
   summary: {
     cost: number;
-    income: { manual: number; estimate: number };
+    income: { manual: number; estimate: number; toCome?: number; notConfirmed?: number };
     netConfirmed: number;
     netProjected: number;
   };
@@ -62,6 +63,13 @@ export type PeriodDashboard = {
 
   billingSavingsPlanner?: BillingSavingsPlanner;
 
+  /** About how much income a day over the period (received + not yet) */
+  incomePerDay?: number;
+  /** Income in the period per pay (one-off money together) */
+  incomeByPay?: IncomeByPayItem[];
+  /** Paydays whose day has come but nobody confirmed, any date */
+  incomeToConfirm?: { count: number; amount: number };
+
   // -------------------- NEW: Income widgets --------------------
   incomeMetrics?: {
     coverage: { confirmedPct: number | null; projectedPct: number | null };
@@ -87,6 +95,14 @@ export type PeriodDashboard = {
     detail?: string;
     severity: "good" | "warn" | "bad";
   }>;
+};
+
+export type IncomeByPayItem = {
+  pay: string | null;
+  name: string;
+  received: number;
+  notReceived: number;
+  total: number;
 };
 
 export type DashboardEnvelope = {
@@ -224,6 +240,9 @@ export type BillingSavingsPlanner = {
   };
   budget: {
     mtdIncome: number;
+    incomeToCome?: number;
+    incomeNotConfirmed?: number;
+    monthIncome?: number;
     mtdCosts: number;
     bufferAfterUpcoming: number;
   };

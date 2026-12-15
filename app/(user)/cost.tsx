@@ -28,14 +28,15 @@ import { accentColor } from "../../src/theme/accent";
 // Kept for reference/rollback, not currently used.
 // import DashboardShell from "../../src/modules/shell/DashboardShell";
 import { useScrollToTop } from "../../src/hooks/useScrollToTop";
+import { usePullRefresh } from "../../src/hooks/usePullRefresh";
 import { useRemountOnThemeRefocus } from "../../src/hooks/useRemountOnThemeRefocus";
 
 import CostFilterModal, { CostFiltersDraft } from "@/src/modules/cost/CostFilterModal";
 import AddCostModal from "@/src/modules/cost/AddCostModal";
 import EditCostModal from "@/src/modules/cost/EditCostModal";
 import { useQueryClient } from "@tanstack/react-query";
-import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
-import { RemovableRow } from "@/src/components/RemovableRow";
+import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useSafeBottom, useHeaderFold } from "@/src/components/LargeTitleHeader";
+import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteCostModal from "@/src/modules/cost/DeleteCostModal";
@@ -430,8 +431,10 @@ export default function CostScreen() {
     const [filtersOpen, setFiltersOpen] = useState(false);
 
     const insets = useSafeAreaInsets();
+    // Right from the first frame, so the empty page's centred message doesn't jump on first visit
+    const safeBottom = useSafeBottom();
     const TOPBAR_H = 52;
-    const bottomSpace = TOPBAR_H + insets.bottom + 16;
+    const bottomSpace = TOPBAR_H + safeBottom + 16;
     // Starts at the header's real size, so the list doesn't shift when it's first measured
     const safeTop = useSafeTop();
     const [headerHeight, setHeaderHeight] = useState(() => headerHeightEstimate(safeTop));
@@ -511,8 +514,9 @@ export default function CostScreen() {
     const [removingId, setRemovingId] = useState<string | null>(null);
     // Name of what's being deleted while the server confirms, for the "Deleting …" pill
     // Set once you've dragged the list (see onScroll)
-    const touched = useRef(false);
     const [deletingName, setDeletingName] = useState<string | null>(null);
+    // The row being deleted: dimmed and locked (no tap to edit, no swipe) until the server answers
+    const [lockedId, setLockedId] = useState<string | null>(null);
     const queryClient = useQueryClient();
     function finishRemove(id: string) {
         removeFromInfinite(queryClient, "costs-infinite", id);
@@ -639,6 +643,11 @@ export default function CostScreen() {
     }, [q.data]);
 
     const isInitialLoading = q.isLoading && rows.length === 0;
+    // New rows (just added) open up and push the rest down, instead of popping in
+    const appearing = useAppearingIds(
+        rows.map((r: any) => String(r._id)),
+        { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: JSON.stringify(applied), moreToLoad: !!q.hasNextPage }
+    );
     const filtersActive = !isSameFilters(applied, emptyFilters);
 
     /** Used by the filter's "Clear all filters" and the empty state's "Clear filters". */
@@ -653,16 +662,13 @@ export default function CostScreen() {
 
     // The spinner shows only while you pull to refresh. Background refreshes update quietly; showing
     // the spinner for them could leave the list pushed down under the header on iOS.
-    const [pulling, setPulling] = useState(false);
-    async function onRefresh() {
-        setPulling(true);
-        try {
-            await refreshUser();
-            await q.refreshTop();
-        } finally {
-            setPulling(false);
-        }
-    }
+    // usePullRefresh also slides the list back if iOS leaves it short of the top (a gap under the header)
+    // The subtitle folds up while you scroll down, with a small bounce
+    const fold = useHeaderFold();
+    const { pulling, onRefresh, onScroll, onDragStart, onDragEnd, onRest } = usePullRefresh(listRef, async () => {
+        await refreshUser();
+        await q.refreshTop();
+    });
 
     function onEndReached() {
         if (q.hasNextPage && !q.isFetchingNextPage) q.fetchNextPage();
@@ -693,6 +699,7 @@ export default function CostScreen() {
                     subtitle={"Costs you paid or share in"}
                     isDark={isDark}
                     onHeight={setHeaderHeight}
+                    compact={fold.compact}
                     actions={[
                         {
                             icon: "options-outline",
@@ -739,7 +746,7 @@ export default function CostScreen() {
                         automaticallyAdjustContentInsets={false}
                         style={{ flex: 1 }}
                         data={rows}
-                        extraData={removingId}
+                        extraData={`${removingId}|${lockedId}`}
                         keyExtractor={(item) => item._id}
                         showsVerticalScrollIndicator={false}
                         showsHorizontalScrollIndicator={false}
@@ -751,15 +758,16 @@ export default function CostScreen() {
                         alwaysBounceVertical
                         bounces
                         onScrollBeginDrag={() => {
-                            touched.current = true;
+                            onDragStart();
                             closeAllSwipes();
                         }}
-                        // The first time a tab opens, iOS moves the list a status bar's height past its top, leaving a
-                        // gap under the header. Until you've touched the list, put it straight back.
                         scrollEventThrottle={16}
                         onScroll={(e) => {
-                            if (!touched.current && e.nativeEvent.contentOffset.y < -0.5) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+                            onScroll(e);
+                            fold.onScroll(e);
                         }}
+                        onScrollEndDrag={onDragEnd}
+                        onMomentumScrollEnd={onRest}
                         onMomentumScrollBegin={closeAllSwipes}
                         renderItem={({ item, index }) => {
                             // Day groups only make sense when sorted by date; otherwise rows stand alone.
@@ -769,7 +777,7 @@ export default function CostScreen() {
                             const isLast = !byDate || !next || dayKey(next.date) !== dayKey(item.date);
                             const payer = members.find((m: any) => String(m._id) === String(item.paidBy));
                             return (
-                            <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)}>
+                            <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)} locked={item._id === lockedId || item._id === removingId} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
                             <CostCard
                                 item={item}
                                 isDark={isDark}
@@ -843,12 +851,19 @@ export default function CostScreen() {
                     costId={deleting?.id ?? null}
                     costName={deleting?.name ?? ""}
                     onClose={closeDelete}
-                    onDeleting={() => setDeletingName(deleting?.name || "")}
+                    onDeleting={() => {
+                        setDeletingName(deleting?.name || "");
+                        setLockedId(deleting?.id ?? null);
+                    }}
                     onDeleted={() => {
                         setDeletingName(null);
+                        setLockedId(null);
                         if (deleting) setRemovingId(deleting.id);
                     }}
-                    onFailed={() => setDeletingName(null)}
+                    onFailed={() => {
+                        setDeletingName(null);
+                        setLockedId(null);
+                    }}
                 />
             </View>
         </>

@@ -449,10 +449,13 @@ export function DateRow({
     T,
     label = "Date",
     minimumYmd,
+    maximumYmd,
 }: {
     label?: string;
     /** Earliest date the picker allows (YYYY-MM-DD) */
     minimumYmd?: string;
+    /** Latest date the picker allows (YYYY-MM-DD) */
+    maximumYmd?: string;
     valueYmd: string;
     onChangeYmd: (v: string) => void;
     disabled: boolean;
@@ -495,6 +498,7 @@ export function DateRow({
                                     mode="date"
                                     display="inline"
                                     minimumDate={minimumYmd ? dateFromYmd(minimumYmd) : undefined}
+                                    maximumDate={maximumYmd ? dateFromYmd(maximumYmd) : undefined}
                                     accentColor={T.accent}
                                     onChange={onChange}
                                     themeVariant={isDark ? "dark" : "light"}
@@ -514,6 +518,7 @@ export function DateRow({
                         mode="date"
                         display="default"
                         minimumDate={minimumYmd ? dateFromYmd(minimumYmd) : undefined}
+                                    maximumDate={maximumYmd ? dateFromYmd(maximumYmd) : undefined}
                         onChange={onChange}
                     />
                 )

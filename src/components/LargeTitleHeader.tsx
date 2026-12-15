@@ -1,15 +1,17 @@
 // src/components/LargeTitleHeader.tsx
 // The glass header every tab shares: a large title, a subtitle, and round glass buttons. It stays the same
-// size while the page scrolls under it.
+// size while the page scrolls under it, except where a page passes `compact` (from useHeaderFold): then, as
+// you scroll down, the extra row under the title folds up (the Dashboard), or the subtitle does on pages
+// without one (Costs, Income, Bills). The top, title and buttons stay as they are.
 //
 // Glass rule: never animate opacity on anything that contains a GlassView (it breaks the glass on
 // iOS 26.1+). Only the subtitle text fades when it slides.
-import React, { useEffect } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { GlassView } from "expo-glass-effect";
 import { Ionicons } from "@expo/vector-icons";
 import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { accentColor } from "../theme/accent";
 
 /**
@@ -22,10 +24,54 @@ export function useSafeTop() {
     return Math.max(insets.top, initialWindowMetrics?.insets.top ?? 0);
 }
 
+/**
+ * The home bar's space at the bottom, the same on every frame. A tab's live bottom inset grows by the tab
+ * bar's height a frame after it first shows (34 → 83), which made a centred empty page jump up on the first
+ * visit. Pages add the tab bar's room themselves, so only the home bar is wanted here.
+ */
+export function useSafeBottom() {
+    const insets = useSafeAreaInsets();
+    return initialWindowMetrics?.insets.bottom ?? insets.bottom;
+}
+
 /** The header's height before it's measured, so the page's top space starts right instead of jumping.
  *  Title row (34 + 2 + 18), padding (6 above the title, 10 below); `extra` is a row under it plus its gap. */
 export function headerHeightEstimate(safeTop: number, extra = 0) {
     return Math.ceil(safeTop + 6 + 54 + 10 + extra);
+}
+
+/**
+ * Folds the header while you scroll down and brings it back when you scroll up or reach the top.
+ * Pass `compact` to LargeTitleHeader and call `onScroll` from the page's scroll view.
+ * The spring may overshoot a little, so the glass settles with a small bounce.
+ */
+export function useHeaderFold() {
+    const compact = useSharedValue(0);
+    const target = useRef(0);
+    const lastY = useRef(0);
+    const travel = useRef(0); // how far you've moved the same way since the last change of direction
+    const onScroll = useCallback(
+        (e: { nativeEvent: { contentOffset: { y: number } } }) => {
+            const set = (to: number) => {
+                if (target.current === to) return;
+                target.current = to;
+                compact.value = withSpring(to, { damping: 11, stiffness: 260, mass: 0.7 });
+            };
+            const y = e.nativeEvent.contentOffset.y;
+            const dy = y - lastY.current;
+            lastY.current = y;
+            if (y <= 24) {
+                travel.current = 0;
+                set(0);
+                return;
+            }
+            travel.current = Math.sign(dy) === Math.sign(travel.current) ? travel.current + dy : dy;
+            if (travel.current > 12) set(1);
+            else if (travel.current < -40) set(0);
+        },
+        [compact]
+    );
+    return { compact, onScroll };
 }
 
 export type HeaderAction = {
@@ -45,6 +91,7 @@ export function LargeTitleHeader({
     subtitleKey,
     subtitleFrom = 0,
     onHeight,
+    compact,
     children,
 }: {
     title: string;
@@ -56,7 +103,9 @@ export function LargeTitleHeader({
     subtitleFrom?: number;
     /** The header's height, for the page's top padding */
     onHeight?: (h: number) => void;
-    /** An extra row under the title (the Dashboard's period switch) */
+    /** 0 = full size, 1 = the smaller header while scrolled down. The page keeps its top space for the full size. */
+    compact?: SharedValue<number>;
+    /** An extra row under the title (the Dashboard's period switch); it folds away when compact */
     children?: React.ReactNode;
 }) {
     const safeTop = useSafeTop();
@@ -77,17 +126,44 @@ export function LargeTitleHeader({
         slideFade.value = withTiming(1, { duration: 160 });
     }, [subtitleKey, subtitleFrom, slideX, slideFade]);
 
+    // Compact: the extra row folds up, so the header's bottom edge rises and more of the page shows.
+    // The spring is allowed to overshoot a little, so the glass settles with a small bounce.
+    const extraH = useSharedValue(0);
+    // No glass inside this row, so fading it is fine
+    const extraStyle = useAnimatedStyle(() => {
+        const c = compact ? compact.value : 0;
+        if (!extraH.value) return { marginTop: 10 };
+        return {
+            height: Math.max(0, extraH.value * (1 - c)),
+            marginTop: interpolate(c, [0, 1], [10, 0], Extrapolation.EXTEND),
+            opacity: interpolate(c, [0, 0.6], [1, 0], Extrapolation.CLAMP),
+            overflow: "hidden",
+        };
+    });
+
     const subtitleStyle = useAnimatedStyle(() => ({
         opacity: slideFade.value,
         transform: [{ translateX: slideX.value }],
     }));
+
+    // Pages without an extra row fold the subtitle instead (its line plus the gap above it: 18 + 2)
+    const foldSubtitle = !!compact && !children;
+    const subtitleFoldStyle = useAnimatedStyle(() => {
+        const c = foldSubtitle && compact ? compact.value : 0;
+        return {
+            height: Math.max(0, 20 * (1 - c)),
+            opacity: interpolate(c, [0, 0.6], [1, 0], Extrapolation.CLAMP),
+            overflow: "hidden",
+        };
+    });
 
     return (
         <GlassView
             colorScheme={isDark ? "dark" : "light"}
             onLayout={(e) => {
                 const h = Math.ceil(e.nativeEvent.layout.height);
-                if (h > 0) onHeight?.(h);
+                // Only the full size sets the page's top space, so the page doesn't move while it shrinks
+                if (h > 0 && !(compact && compact.value > 0.01)) onHeight?.(h);
             }}
             style={[styles.header, { paddingTop: safeTop + 6 }]}
         >
@@ -96,9 +172,11 @@ export function LargeTitleHeader({
                     <Animated.Text numberOfLines={1} style={[styles.title, { color: textPrimary }]}>
                         {title}
                     </Animated.Text>
-                    <Animated.Text numberOfLines={1} style={[styles.subtitle, { color: textMuted }, subtitleStyle]}>
-                        {subtitle}
-                    </Animated.Text>
+                    <Animated.View style={subtitleFoldStyle}>
+                        <Animated.Text numberOfLines={1} style={[styles.subtitle, { color: textMuted }, subtitleStyle]}>
+                            {subtitle}
+                        </Animated.Text>
+                    </Animated.View>
                 </View>
 
                 {actions.map((a) => (
@@ -124,7 +202,18 @@ export function LargeTitleHeader({
                 ))}
             </View>
 
-            {children ? <View style={{ marginTop: 10 }}>{children}</View> : null}
+            {children ? (
+                <Animated.View style={extraStyle}>
+                    <View
+                        onLayout={(e) => {
+                            const h = Math.ceil(e.nativeEvent.layout.height);
+                            if (h > 0) extraH.value = h;
+                        }}
+                    >
+                        {children}
+                    </View>
+                </Animated.View>
+            ) : null}
         </GlassView>
     );
 }

@@ -10,10 +10,15 @@ import * as SplashScreen from "expo-splash-screen";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "../src/context/AuthContext";
 import { ThemeProvider, useTheme } from "../src/context/ThemeContext";
+import { BlockingProvider } from "../src/components/BlockingOverlay";
 
 import Toast from "react-native-toast-message";
 import { createToastConfig } from "../src/components/toastConfig";
 import { queryClient, initQueryPersistence } from "../src/lib/queryClient";
+import { setupReactQueryAppState } from "../src/config/reactQueryFocus";
+
+// Lets queries that ask for it (refetchOnWindowFocus) reload when the app comes back to the front
+setupReactQueryAppState();
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -74,7 +79,9 @@ export default function RootLayout() {
         <SafeAreaProvider>
           <ThemeProvider>
             <AuthProvider>
-              <AppShell />
+              <BlockingProvider>
+                <AppShell />
+              </BlockingProvider>
             </AuthProvider>
           </ThemeProvider>
         </SafeAreaProvider>

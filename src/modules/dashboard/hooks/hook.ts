@@ -25,7 +25,8 @@ export function usePeriodDashboard(range: RangeKey, anchor?: string) {
     placeholderData: (prev) => prev, // ✅ keep previous while fetching new key
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
-    refetchOnWindowFocus: false,
+    // Back in the app after a while (only when over 5 min old): paydays may have come in since
+    refetchOnWindowFocus: true,
     retry: 1,
     enabled: !!range,
   });

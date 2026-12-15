@@ -18,6 +18,7 @@ import { useTheme } from "../../src/context/ThemeContext";
 import { typography } from "../../src/theme/typography";
 import { accentColor } from "../../src/theme/accent";
 import { useScrollToTop } from "../../src/hooks/useScrollToTop";
+import { usePullRefresh } from "../../src/hooks/usePullRefresh";
 import { useRemountOnThemeRefocus } from "../../src/hooks/useRemountOnThemeRefocus";
 
 import type { BillingRow } from "../../src/modules/billing/api";
@@ -25,8 +26,8 @@ import { useInfiniteBillings } from "../../src/modules/billing/hooks/useBillingA
 import AddBillingModal from "@/src/modules/billing/AddBillingModal";
 import EditBillingModal from "@/src/modules/billing/EditBillingModal";
 import { useQueryClient } from "@tanstack/react-query";
-import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
-import { RemovableRow } from "@/src/components/RemovableRow";
+import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useSafeBottom, useHeaderFold } from "@/src/components/LargeTitleHeader";
+import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
 import DeleteBillingModal from "@/src/modules/billing/DeleteBillingModal";
@@ -519,8 +520,10 @@ export default function BillingScreen() {
     const me = (user as any)?._id as string | undefined;
 
     const insets = useSafeAreaInsets();
+    // Right from the first frame, so the empty page's centred message doesn't jump on first visit
+    const safeBottom = useSafeBottom();
     const TOPBAR_H = 52;
-    const bottomSpace = TOPBAR_H + insets.bottom + 16;
+    const bottomSpace = TOPBAR_H + safeBottom + 16;
     // Starts at the header's real size, so the list doesn't shift when it's first measured
     const safeTop = useSafeTop();
     const [headerHeight, setHeaderHeight] = useState(() => headerHeightEstimate(safeTop));
@@ -537,8 +540,9 @@ export default function BillingScreen() {
     const [removingId, setRemovingId] = useState<string | null>(null);
     // Name of what's being deleted while the server confirms, for the "Deleting …" pill
     // Set once you've dragged the list (see onScroll)
-    const touched = useRef(false);
     const [deletingName, setDeletingName] = useState<string | null>(null);
+    // The row being deleted: dimmed and locked (no tap to edit, no swipe) until the server answers
+    const [lockedId, setLockedId] = useState<string | null>(null);
     const queryClient = useQueryClient();
     function finishRemove(id: string) {
         removeFromInfinite(queryClient, "billings-infinite", id);
@@ -613,19 +617,21 @@ export default function BillingScreen() {
     }, [all]);
 
     const isInitialLoading = q.isLoading && rows.length === 0;
+    // New rows (just added) open up and push the rest down, instead of popping in
+    const appearing = useAppearingIds(
+        rows.map((r: any) => String(r._id)),
+        { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: "", moreToLoad: !!q.hasNextPage }
+    );
 
     // The spinner shows only while you pull to refresh. Background refreshes update quietly; showing
     // the spinner for them could leave the list pushed down under the header on iOS.
-    const [pulling, setPulling] = useState(false);
-    async function onRefresh() {
-        setPulling(true);
-        try {
-            await refreshUser();
-            await q.refetch();
-        } finally {
-            setPulling(false);
-        }
-    }
+    // usePullRefresh also slides the list back if iOS leaves it short of the top (a gap under the header)
+    // The subtitle folds up while you scroll down, with a small bounce
+    const fold = useHeaderFold();
+    const { pulling, onRefresh, onScroll, onDragStart, onDragEnd, onRest } = usePullRefresh(listRef, async () => {
+        await refreshUser();
+        await q.refetch();
+    });
     function onEndReached() {
         if (q.hasNextPage && !q.isFetchingNextPage) q.fetchNextPage();
     }
@@ -648,6 +654,7 @@ export default function BillingScreen() {
                     subtitle={(user as any)?.house ? "Repeating bills for your house" : "Your repeating bills"}
                     isDark={isDark}
                     onHeight={setHeaderHeight}
+                    compact={fold.compact}
                     actions={[
                         { icon: "add", label: "Add bill", primary: true, onPress: () => setAddOpen(true) },
                     ]}
@@ -674,22 +681,23 @@ export default function BillingScreen() {
                         automaticallyAdjustContentInsets={false}
                         style={{ flex: 1 }}
                         data={rows}
-                        extraData={removingId}
+                        extraData={`${removingId}|${lockedId}`}
                         keyExtractor={(item) => item._id}
                         showsVerticalScrollIndicator={false}
                         contentContainerStyle={{ paddingTop: topInset, paddingBottom: bottomSpace, flexGrow: 1 }}
                         alwaysBounceVertical
                         bounces
                         onScrollBeginDrag={() => {
-                            touched.current = true;
+                            onDragStart();
                             closeAllSwipes();
                         }}
-                        // The first time a tab opens, iOS moves the list a status bar's height past its top, leaving a
-                        // gap under the header. Until you've touched the list, put it straight back.
                         scrollEventThrottle={16}
                         onScroll={(e) => {
-                            if (!touched.current && e.nativeEvent.contentOffset.y < -0.5) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+                            onScroll(e);
+                            fold.onScroll(e);
                         }}
+                        onScrollEndDrag={onDragEnd}
+                        onMomentumScrollEnd={onRest}
                         onMomentumScrollBegin={closeAllSwipes}
                         ListHeaderComponent={rows.length ? <BillsSummary rows={rows} me={me} isDark={isDark} /> : null}
                         renderItem={({ item, index }) => {
@@ -698,7 +706,7 @@ export default function BillingScreen() {
                             const isFirst = !prev || (hasEnded(prev) ? "ended" : "running") !== group;
                             const isLast = !next || (hasEnded(next) ? "ended" : "running") !== group;
                             return (
-                                <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)}>
+                                <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)} locked={item._id === lockedId || item._id === removingId} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
                                 <BillCard
                                     item={item}
                                     isDark={isDark}
@@ -739,12 +747,19 @@ export default function BillingScreen() {
                     billingId={deleting?.id ?? null}
                     billingName={deleting?.name ?? ""}
                     onClose={() => setDeleting(null)}
-                    onDeleting={() => setDeletingName(deleting?.name || "")}
+                    onDeleting={() => {
+                        setDeletingName(deleting?.name || "");
+                        setLockedId(deleting?.id ?? null);
+                    }}
                     onDeleted={() => {
                         setDeletingName(null);
+                        setLockedId(null);
                         if (deleting) setRemovingId(deleting.id);
                     }}
-                    onFailed={() => setDeletingName(null)}
+                    onFailed={() => {
+                        setDeletingName(null);
+                        setLockedId(null);
+                    }}
                 />
             </View>
         </>

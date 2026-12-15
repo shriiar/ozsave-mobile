@@ -33,8 +33,6 @@ const TAB_PATHS = {
   profile: "/profile",
 } as const;
 
-const ADMIN_PATH = "/profile/users";
-
 export default function AppTabsLayout() {
   const { user, loading } = useAuth();
   usePushNotifications();
@@ -43,7 +41,6 @@ export default function AppTabsLayout() {
   const pathname = usePathname();
 
   const hasHouse = !!user?.house;
-  const isAdmin = user?.role === "admin";
 
   // Kept fresh every render so the tabPress listeners below (attached once,
   // not re-created per navigation) always compare against the current route.
@@ -79,18 +76,13 @@ export default function AppTabsLayout() {
     }
     // Without a house, Home (set-up), Income (it's the person's own) and Profile still work
     const openWithoutHouse =
-      pathname === ROUTES.home || pathname.startsWith(TAB_PATHS.income) || pathname.startsWith(TAB_PATHS.cost) || pathname.startsWith(TAB_PATHS.billing) || pathname === TAB_PATHS.profile;
+      pathname === ROUTES.home || pathname.startsWith(TAB_PATHS.income) || pathname.startsWith(TAB_PATHS.cost) || pathname.startsWith(TAB_PATHS.billing) || pathname.startsWith(TAB_PATHS.profile);
     if (!hasHouse && !openWithoutHouse) {
       redirect(ROUTES.home);
       return;
     }
-    // Manage members is for the house admin (also covers handing admin over while on that page)
-    if (!isAdmin && pathname.startsWith(ADMIN_PATH)) {
-      redirect(TAB_PATHS.profile);
-      return;
-    }
     lastRedirectRef.current = null;
-  }, [loading, user, hasHouse, isAdmin, pathname]);
+  }, [loading, user, hasHouse, pathname]);
 
   return (
     <>

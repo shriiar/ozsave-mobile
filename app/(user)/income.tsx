@@ -91,23 +91,20 @@ function groupKey(item: IncomeRow) {
 function IncomeEmptyState({
     isDark,
     filtered,
+    showSetUp,
     onAdd,
+    onSetUpPay,
     onClearFilters,
 }: {
     isDark: boolean;
     filtered: boolean;
+    /** No pay set up yet: offer it next to Add income */
+    showSetUp: boolean;
     onAdd: () => void;
+    onSetUpPay: () => void;
     onClearFilters: () => void;
 }) {
     const accent = accentColor(isDark);
-    if (!filtered) {
-        // The pay card above invites setting up a pay; here just say what will show
-        return (
-            <Text style={[typography.footnote, { color: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)", textAlign: "center", marginTop: 18, paddingHorizontal: 24 }]}>
-                Money you've received shows here, newest first. Add money or set up your pay with the + button.
-            </Text>
-        );
-    }
     const card = isDark ? "#1C1C1E" : "#FFFFFF";
     const bar = isDark ? "rgba(255,255,255,0.10)" : "rgba(60,60,67,0.10)";
     const barSoft = isDark ? "rgba(255,255,255,0.06)" : "rgba(60,60,67,0.06)";
@@ -146,16 +143,31 @@ function IncomeEmptyState({
             <Text style={[typography.subheadline, { color: muted, textAlign: "center", marginTop: 6, maxWidth: 280 }]}>
                 {filtered
                     ? "Nothing received in these dates. Try a wider range."
-                    : "Money you've received will show up here."}
+                    : showSetUp
+                      ? "Add money you've received, or set up your pay and we'll ask on each payday if it arrived."
+                      : "Money you've received will show up here."}
             </Text>
 
-            <Pressable
-                onPress={filtered ? onClearFilters : onAdd}
-                style={({ pressed }) => [styles.emptyBtn, { backgroundColor: accent + (isDark ? "33" : "22"), opacity: pressed ? 0.7 : 1 }]}
-            >
-                <Ionicons name={filtered ? "close-circle" : "add-circle"} size={18} color={accent} />
-                <Text style={[typography.subheadlineEmphasized, { color: accent }]}>{filtered ? "Clear filters" : "Add income"}</Text>
-            </Pressable>
+            <View style={styles.emptyBtns}>
+                <Pressable
+                    onPress={filtered ? onClearFilters : onAdd}
+                    style={({ pressed }) => [styles.emptyBtn, { backgroundColor: accent + (isDark ? "33" : "22"), opacity: pressed ? 0.7 : 1 }]}
+                    accessibilityRole="button"
+                >
+                    <Ionicons name={filtered ? "close-circle" : "add-circle"} size={18} color={accent} />
+                    <Text style={[typography.subheadlineEmphasized, { color: accent }]}>{filtered ? "Clear filters" : "Add income"}</Text>
+                </Pressable>
+                {!filtered && showSetUp ? (
+                    <Pressable
+                        onPress={onSetUpPay}
+                        style={({ pressed }) => [styles.emptyBtn, { backgroundColor: accent + (isDark ? "33" : "22"), opacity: pressed ? 0.7 : 1 }]}
+                        accessibilityRole="button"
+                    >
+                        <Ionicons name="calendar" size={17} color={accent} />
+                        <Text style={[typography.subheadlineEmphasized, { color: accent }]}>Set up your pay</Text>
+                    </Pressable>
+                ) : null}
+            </View>
         </Reanimated.View>
     );
 }
@@ -510,6 +522,9 @@ export default function IncomeScreen() {
         { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: JSON.stringify(applied), moreToLoad: !!q.hasNextPage }
     );
     const filtersActive = !isSameFilters(applied, emptyFilters);
+    // Brand new: nothing received yet. The big empty state below shows (with "Set up your pay" when there's no pay).
+    const noPaysYet = !!overview.data && overview.data.pays.length === 0 && overview.data.upcoming.length === 0;
+    const noIncomeYet = noPaysYet && rows.length === 0 && !filtersActive && !q.isFetching && !q.isError;
 
     /** Used by the filter's "Clear all filters" and the empty state's "Clear filters". */
     function clearFilters() {
@@ -637,6 +652,7 @@ export default function IncomeScreen() {
                                 onSetUpPay={() => setAddRepeat("fortnightly")}
                                 onOpenPays={() => setPaysOpen(true)}
                                 showReceivedHeading={rows.length > 0 || filtersActive}
+                                hideSetUp={noIncomeYet}
                             />
                         }
                         renderItem={({ item, index }) => {
@@ -683,7 +699,9 @@ export default function IncomeScreen() {
                                 <IncomeEmptyState
                                     isDark={isDark}
                                     filtered={filtersActive}
+                                    showSetUp={noPaysYet}
                                     onAdd={openAdd}
+                                    onSetUpPay={() => setAddRepeat("fortnightly")}
                                     onClearFilters={clearFilters}
                                 />
                             )
@@ -769,6 +787,7 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "center",
     },
+    emptyBtns: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 10 },
     emptyBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 20, paddingVertical: 10, paddingHorizontal: 18, borderRadius: 999 },
 
     // ---- income rows (grouped by day, iOS list style, like the cost list) ----

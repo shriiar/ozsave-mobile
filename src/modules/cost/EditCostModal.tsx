@@ -34,6 +34,8 @@ import {
     SectionHeader,
     Separator,
     SharedByRow,
+    ShareHint,
+    ShareSwitchRow,
     costFormStyles as styles,
     useTokens,
     ymdFromDate,
@@ -108,6 +110,9 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
     const [form, setForm] = useState<FormState>(emptyForm);
     const [initialForm, setInitialForm] = useState<FormState>(emptyForm);
     const [notesOpen, setNotesOpen] = useState(false);
+    /** "Split with housemates": on when the cost has anyone but you on it */
+    const [shared, setShared] = useState(false);
+    const [initialShared, setInitialShared] = useState(false);
     /** Field errors stay hidden until the first Save press, then update live as fields are fixed. */
     const [showErrors, setShowErrors] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -136,6 +141,8 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
         setNotesOpen(false);
         setForm(emptyForm);
         setInitialForm(emptyForm);
+        setShared(false);
+        setInitialShared(false);
     }, [open, emptyForm]);
 
     // The cost arrived: fill the form once
@@ -151,8 +158,11 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
             date: c.date ? ymdFromDate(new Date(c.date)) : ymdToday(),
             notes: c.notes ?? "",
         };
+        const isShared = !(loaded.paidBy === currentUserId && loaded.sharedBy.length === 1 && loaded.sharedBy[0] === currentUserId);
         setForm(loaded);
         setInitialForm(loaded);
+        setShared(isShared);
+        setInitialShared(isShared);
         setNotesOpen(!!loaded.notes.trim()); // existing notes start open, so they aren't hidden
         setError(null);
     }, [open, cost, currentUserId]);
@@ -183,8 +193,23 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
     }, [cost, members, currentUserId, pastHouse]);
     const chipMembers = useMemo(() => (pastHouse ? pastPeople : [...members, ...former]), [pastHouse, pastPeople, members, former]);
     const moneyLocked = pastHouse || former.length > 0;
-    // Nobody but you to pick (no house, or alone in one): it's just your cost, so the pickers are hidden
-    const solo = new Set([...chipMembers.map((m) => String(m._id)), currentUserId ?? ""]).size <= 1;
+    // Anyone but you to pick? Then "Split with housemates" is offered (no house, or alone in one: it's just yours)
+    const canShare = new Set([...chipMembers.map((m) => String(m._id)), currentUserId ?? ""]).size > 1;
+    // Just yours: the pickers are hidden
+    const solo = !canShare || !shared;
+    const me = currentUserId ?? "";
+
+    /** On: back to how it was split, or you paying and everyone sharing. Off: just you. */
+    function setSharing(on: boolean) {
+        setShared(on);
+        setForm((prev) =>
+            on
+                ? initialShared
+                    ? { ...prev, paidBy: initialForm.paidBy, sharedBy: initialForm.sharedBy }
+                    : { ...prev, paidBy: me, sharedBy: members.map((m) => m._id) }
+                : { ...prev, paidBy: me, sharedBy: me ? [me] : [] }
+        );
+    }
     const formerNames = former.map((m) => (m.name || "").split(" ")[0]).join(" and ");
 
     function set<K extends keyof FormState>(field: K, value: FormState[K]) {
@@ -234,7 +259,8 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                     name: form.name.trim(),
                     amount: Number(form.amount),
                     category: form.category,
-                    ...(solo ? {} : { paidBy: form.paidBy, sharedBy: form.sharedBy }),
+                    // Not split: just you (also takes a split cost back to being yours)
+                    ...(!canShare ? {} : shared ? { paidBy: form.paidBy, sharedBy: form.sharedBy } : { paidBy: me, sharedBy: [me] }),
                     date: new Date(form.date).toISOString(),
                     notes: form.notes.trim() || undefined,
                 },
@@ -301,8 +327,11 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                             <SectionHeader title="DETAILS" T={T} />
                             <View style={[styles.card, { backgroundColor: T.card }, shown.paidBy ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
                                 <DateRow valueYmd={form.date} onChangeYmd={(v) => set("date", v)} disabled={saving} isDark={isDark} T={T} />
-                                {solo ? null : (
+                                {canShare ? (
                                     <>
+                                        <Separator T={T} />
+                                        <ShareSwitchRow value={shared} onChange={setSharing} disabled={saving || moneyLocked} T={T} />
+                                        <Expandable open={shared}>
                                         <Separator T={T} />
                                         <PaidByRow
                                             members={chipMembers}
@@ -312,10 +341,13 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                                             disabled={saving || moneyLocked}
                                             T={T}
                                         />
+                                        </Expandable>
                                     </>
-                                )}
+                                ) : null}
                             </View>
-                            {solo ? (
+                            {canShare ? (
+                                moneyLocked ? null : <ShareHint shared={shared} what="cost" unsharing={initialShared && !shared} T={T} />
+                            ) : (
                                 <View style={styles.soloHint}>
                                     <Ionicons name="person-outline" size={14} color={T.muted} />
                                     <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
@@ -324,7 +356,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                                             : "This cost is just yours. To split costs with others, join a house with its code on the Home tab."}
                                     </Text>
                                 </View>
-                            ) : null}
+                            )}
 
                             {/* The item */}
                             <SectionHeader title="ITEM" T={T} />
@@ -361,9 +393,9 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                                 ) : null}
                                 <Separator T={T} />
 
-                                {/* Who shares it (nobody to pick when it's just you) */}
-                                {solo ? null : (
-                                    <>
+                                {/* Who shares it (opens with "Split with housemates") */}
+                                {canShare ? (
+                                    <Expandable open={shared}>
                                         <SharedByRow
                                             members={chipMembers}
                                             sharedBy={form.sharedBy}
@@ -374,8 +406,8 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                                             T={T}
                                         />
                                         <Separator T={T} />
-                                    </>
-                                )}
+                                    </Expandable>
+                                ) : null}
 
                                 {/* Category + notes toggle */}
                                 <View style={styles.itemBottom}>

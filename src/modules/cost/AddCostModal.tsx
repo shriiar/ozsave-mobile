@@ -19,6 +19,7 @@ import {
     ActivityIndicator,
     ActionSheetIOS,
     Alert,
+    Switch,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { GlassView } from "expo-glass-effect";
@@ -298,6 +299,59 @@ export function ChipSlider({ children, T, style }: { children: React.ReactNode; 
     );
 }
 
+/**
+ * "Split with housemates": off (the default) keeps a cost or bill just yours, and housemates don't see it.
+ * On opens "Paid by" and "Shared by" below it.
+ */
+export function ShareSwitchRow({
+    value,
+    onChange,
+    disabled,
+    T,
+}: {
+    value: boolean;
+    onChange: (on: boolean) => void;
+    disabled: boolean;
+    T: Tokens;
+}) {
+    return (
+        <View style={styles.row}>
+            <View style={[styles.rowValue, { flex: 1 }]}>
+                <Ionicons name="people-outline" size={18} color={value ? T.accent : T.muted} />
+                <Text style={[styles.rowLabel, { color: T.text }]}>Split with housemates</Text>
+            </View>
+            <Switch value={value} onValueChange={onChange} disabled={disabled} trackColor={{ true: T.accent, false: undefined }} />
+        </View>
+    );
+}
+
+/** The line under the share switch: what "off" means, or an example of splitting. */
+export function ShareHint({
+    shared,
+    what,
+    unsharing,
+    T,
+}: {
+    shared: boolean;
+    what: "cost" | "bill";
+    /** Editing one that's split now, with the switch turned off */
+    unsharing?: boolean;
+    T: Tokens;
+}) {
+    return (
+        <View style={styles.soloHint}>
+            <Ionicons name={shared ? "people-outline" : "lock-closed-outline"} size={14} color={unsharing ? T.danger : T.muted} />
+            <Text style={[typography.footnote, { color: unsharing ? T.danger : T.muted, flex: 1 }]}>
+                {shared
+                    ? `Pick who paid and who it’s for. Like Netflix for 4 people: it’s split 4 ways, and everyone owes the payer their share.`
+                    : unsharing
+                      ? `Saving makes this ${what} just yours: it comes off your housemates’ lists and balances.`
+                      : `Just yours. Housemates won’t see this ${what}, and it doesn’t change anyone’s balance.`}
+            </Text>
+        </View>
+    );
+}
+
 export function PaidByRow({
     members,
     paidBy,
@@ -545,13 +599,18 @@ export default function AddCostModal({ open, onClose }: Props) {
     const members: Member[] = useMemo(() => ((user as any)?.house?.members ?? []) as Member[], [user]);
     const currentUserId = (user as any)?._id as string | undefined;
     const hasHouse = !!(user as any)?.house;
+    /** Housemates to split with? Then "Split with housemates" is offered. */
+    const canShare = members.length > 1;
+    /** Off by default: most costs are just yours. On opens "Paid by" and "Shared by". */
+    const [shared, setShared] = useState(false);
     /**
-     * Nobody to split with (no house, or alone in one): every cost is just yours, so "Paid by" and
-     * "Shared by" are hidden and left out of the request (the backend fills in you).
+     * Just yours (no housemates, or not split): "Paid by" and "Shared by" are hidden and left out of the
+     * request, and the server saves it as your own cost.
      */
-    const solo = members.length <= 1;
-    /** New items are shared by just you; tap housemates in per item (or use "Everyone"). */
-    const defaultSharedBy = (): string[] => (currentUserId ? [currentUserId] : members.map((m) => m._id));
+    const solo = !canShare || !shared;
+    /** Split: new items start shared by everyone; tap people out per item. Just yours: only you. */
+    const justMe = (): string[] => (currentUserId ? [currentUserId] : []);
+    const defaultSharedBy = (): string[] => (shared || !currentUserId ? members.map((m) => m._id) : justMe());
 
     const makeItem = (patch: Partial<ItemForm> = {}): ItemForm => ({
         key: nextKey(),
@@ -595,7 +654,8 @@ export default function AddCostModal({ open, onClose }: Props) {
         if (!open) return;
         setDate(ymdToday());
         setPaidBy(currentUserId ?? "");
-        setItems([makeItem()]);
+        setShared(false);
+        setItems([makeItem({ sharedBy: justMe() })]);
         stopReveal();
         setReceipt(null);
         setError(null);
@@ -691,6 +751,13 @@ export default function AddCostModal({ open, onClose }: Props) {
                 return { ...it, sharedBy: has ? it.sharedBy.filter((id) => id !== memberId) : [...it.sharedBy, memberId] };
             })
         );
+    }
+    /** Turning the split on starts with you paying and everyone sharing; off goes back to just you. */
+    function setSharing(on: boolean) {
+        setShared(on);
+        setPaidBy(currentUserId ?? "");
+        const ids = on ? members.map((m) => m._id) : justMe();
+        setItems((prev) => prev.map((it) => ({ ...it, sharedBy: ids })));
     }
     /** Set "Shared by" on every item at once (e.g. a big shop that's all for the house). */
     function shareAllItemsWith(ids: string[]) {
@@ -937,21 +1004,27 @@ export default function AddCostModal({ open, onClose }: Props) {
                             onLayout={(ev) => (fieldY.current.details = ev.nativeEvent.layout.y)}
                         >
                             <DateRow valueYmd={date} onChangeYmd={setDate} disabled={busy} isDark={isDark} T={T} />
-                            {solo ? null : (
+                            {canShare ? (
                                 <>
                                     <Separator T={T} />
-                                    <PaidByRow
-                                        members={members}
-                                        paidBy={paidBy}
-                                        onPaidBy={setPaidBy}
-                                        error={shown.paidBy}
-                                        disabled={busy}
-                                        T={T}
-                                    />
+                                    <ShareSwitchRow value={shared} onChange={setSharing} disabled={busy} T={T} />
+                                    <Expandable open={shared}>
+                                        <Separator T={T} />
+                                        <PaidByRow
+                                            members={members}
+                                            paidBy={paidBy}
+                                            onPaidBy={setPaidBy}
+                                            error={shown.paidBy}
+                                            disabled={busy}
+                                            T={T}
+                                        />
+                                    </Expandable>
                                 </>
-                            )}
+                            ) : null}
                         </View>
-                        {solo ? (
+                        {canShare ? (
+                            <ShareHint shared={shared} what="cost" T={T} />
+                        ) : (
                             <View style={styles.soloHint}>
                                 <Ionicons name="person-outline" size={14} color={T.muted} />
                                 <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
@@ -960,7 +1033,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                                         : "This cost is just yours. To split costs with others, join a house with its code on the Home tab."}
                                 </Text>
                             </View>
-                        ) : null}
+                        )}
 
                         {/* Items heading (always shown), then after a scan each item eases in one by one */}
                         <SectionHeader
@@ -1034,9 +1107,9 @@ export default function AddCostModal({ open, onClose }: Props) {
                                 ) : null}
                                 <Separator T={T} />
 
-                                {/* Who shares this item (nobody to pick when it's just you) */}
-                                {solo ? null : (
-                                    <>
+                                {/* Who shares this item (opens with "Split with housemates") */}
+                                {canShare ? (
+                                    <Expandable open={shared}>
                                         <SharedByRow
                                             members={members}
                                             sharedBy={it.sharedBy}
@@ -1047,8 +1120,8 @@ export default function AddCostModal({ open, onClose }: Props) {
                                             T={T}
                                         />
                                         <Separator T={T} />
-                                    </>
-                                )}
+                                    </Expandable>
+                                ) : null}
 
                                 {/* Category + actions */}
                                 <View style={styles.itemBottom}>

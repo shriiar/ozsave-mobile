@@ -33,6 +33,8 @@ import {
     SectionHeader,
     Separator,
     SharedByRow,
+    ShareHint,
+    ShareSwitchRow,
     costFormStyles as styles,
     useTokens,
     ymdToday,
@@ -165,8 +167,12 @@ export default function AddBillingModal({ open, onClose }: Props) {
     const members: Member[] = useMemo(() => ((user as any)?.house?.members ?? []) as Member[], [user]);
     const currentUserId = (user as any)?._id as string | undefined;
     const hasHouse = !!(user as any)?.house;
-    /** Nobody to split with (no house, or alone in one): the bill is just yours, so "Who pays" is hidden. */
-    const solo = members.length <= 1;
+    /** Housemates to split with? Then "Split with housemates" is offered. */
+    const canShare = members.length > 1;
+    /** Off by default: most bills are just yours. On opens "Paid by" and "Shared by". */
+    const [shared, setShared] = useState(false);
+    /** Just yours: "Who pays" is left out of the request and the server saves it as your own bill. */
+    const solo = !canShare || !shared;
 
     const makeInitial = (): BillingForm => {
         const today = ymdToday();
@@ -200,6 +206,7 @@ export default function AddBillingModal({ open, onClose }: Props) {
         const f = makeInitial();
         setForm(f);
         setInitialForm(f);
+        setShared(false);
         setNotesOpen(false);
         setShowErrors(false);
         setError(null);
@@ -208,6 +215,13 @@ export default function AddBillingModal({ open, onClose }: Props) {
 
     function set<K extends keyof BillingForm>(key: K, value: BillingForm[K]) {
         setForm((prev) => ({ ...prev, [key]: value }));
+    }
+
+    /** Turning the split on starts with you paying and everyone sharing; off goes back to just you. */
+    function setSharing(on: boolean) {
+        setShared(on);
+        const me = currentUserId ?? "";
+        setForm((prev) => ({ ...prev, paidBy: me, sharedBy: on ? members.map((m) => m._id) : me ? [me] : [] }));
     }
 
     const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
@@ -357,8 +371,8 @@ export default function AddBillingModal({ open, onClose }: Props) {
                             {repeatSummary(form.frequency, form.startDate, form.hasEnd, form.endDate)}
                         </Text>
 
-                        {/* Who pays it and who shares it (nobody to pick when it's just you) */}
-                        {solo ? (
+                        {/* Who pays it and who shares it: just yours unless "Split with housemates" is on */}
+                        {!canShare ? (
                             <View style={styles.soloHint}>
                                 <Ionicons name="person-outline" size={14} color={T.muted} />
                                 <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
@@ -371,25 +385,31 @@ export default function AddBillingModal({ open, onClose }: Props) {
                             <>
                                 <SectionHeader title="WHO PAYS" T={T} />
                                 <View style={[styles.card, { backgroundColor: T.card }, shown.sharedBy ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
-                                    <PaidByRow members={members} paidBy={form.paidBy} onPaidBy={(id) => set("paidBy", id)} disabled={saving} T={T} />
-                                    <Separator T={T} />
-                                    <SharedByRow
-                                        members={members}
-                                        sharedBy={form.sharedBy}
-                                        onToggle={(id) =>
-                                            set("sharedBy", form.sharedBy.includes(id) ? form.sharedBy.filter((x) => x !== id) : [...form.sharedBy, id])
-                                        }
-                                        onEveryone={() => set("sharedBy", members.map((m) => m._id))}
-                                        error={shown.sharedBy}
-                                        disabled={saving}
-                                        T={T}
-                                    />
+                                    <ShareSwitchRow value={shared} onChange={setSharing} disabled={saving} T={T} />
+                                    <Expandable open={shared}>
+                                        <Separator T={T} />
+                                        <PaidByRow members={members} paidBy={form.paidBy} onPaidBy={(id) => set("paidBy", id)} disabled={saving} T={T} />
+                                        <Separator T={T} />
+                                        <SharedByRow
+                                            members={members}
+                                            sharedBy={form.sharedBy}
+                                            onToggle={(id) =>
+                                                set("sharedBy", form.sharedBy.includes(id) ? form.sharedBy.filter((x) => x !== id) : [...form.sharedBy, id])
+                                            }
+                                            onEveryone={() => set("sharedBy", members.map((m) => m._id))}
+                                            error={shown.sharedBy}
+                                            disabled={saving}
+                                            T={T}
+                                        />
+                                    </Expandable>
                                 </View>
-                                {perPerson != null ? (
+                                {shared && perPerson != null ? (
                                     <Text style={[typography.footnote, local.footnote, { color: T.muted }]}>
                                         {money(perPerson)} each, split {form.sharedBy.length} ways.
                                     </Text>
-                                ) : null}
+                                ) : (
+                                    <ShareHint shared={shared} what="bill" unsharing={false} T={T} />
+                                )}
                             </>
                         )}
 

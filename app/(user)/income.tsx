@@ -43,7 +43,7 @@ import IncomeFilterModal, { IncomeFiltersDraft } from "@/src/modules/income/Inco
 import AddIncomeModal, { type Repeat } from "@/src/modules/income/AddIncomeModal";
 import EditIncomeModal from "@/src/modules/income/EditIncomeModal";
 import { useQueryClient } from "@tanstack/react-query";
-import { LargeTitleHeader, headerHeightEstimate, useSafeTop } from "@/src/components/LargeTitleHeader";
+import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useHeaderFold } from "@/src/components/LargeTitleHeader";
 import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
@@ -522,6 +522,8 @@ export default function IncomeScreen() {
     // The spinner shows only while you pull to refresh. Background refreshes update quietly; showing
     // the spinner for them could leave the list pushed down under the header on iOS.
     // usePullRefresh also slides the list back if iOS leaves it short of the top (a gap under the header)
+    // The subtitle folds up while you scroll down, with a small bounce
+    const fold = useHeaderFold();
     const { pulling, onRefresh, onScroll, onDragStart, onDragEnd, onRest } = usePullRefresh(listRef, async () => {
         await refreshUser();
         await Promise.all([q.refreshTop(), overview.refetch()]);
@@ -558,6 +560,7 @@ export default function IncomeScreen() {
                     subtitle={"Your pay and other money"}
                     isDark={isDark}
                     onHeight={setHeaderHeight}
+                    compact={fold.compact}
                     actions={[
                         {
                             icon: "options-outline",
@@ -615,7 +618,10 @@ export default function IncomeScreen() {
                             closeAllSwipes();
                         }}
                         scrollEventThrottle={16}
-                        onScroll={onScroll}
+                        onScroll={(e) => {
+                            onScroll(e);
+                            fold.onScroll(e);
+                        }}
                         onScrollEndDrag={onDragEnd}
                         onMomentumScrollEnd={onRest}
                         onMomentumScrollBegin={closeAllSwipes}

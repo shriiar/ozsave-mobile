@@ -15,7 +15,7 @@ import { useTheme } from "../../../context/ThemeContext";
 import { useScrollToTop } from "../../../hooks/useScrollToTop";
 import { useRemountOnThemeRefocus } from "../../../hooks/useRemountOnThemeRefocus";
 import { DashboardHeader } from "./period/DashboardHeader";
-import { headerHeightEstimate, useSafeTop } from "../../../components/LargeTitleHeader";
+import { headerHeightEstimate, useSafeTop, useHeaderFold } from "../../../components/LargeTitleHeader";
 import { StatusPill } from "../../../components/StatusPill";
 import type { RangeKey } from "./period/DashboardHeader";
 import { DashboardBarChart } from "./period/DashboardBarChart";
@@ -38,7 +38,6 @@ import DashboardAiSummaryButton from "./period/DashboardAiSummaryButton";
 import DashboardAiSummaryModal from "./period/DashboardAiSummaryModal";
 import { BillingSavingsPlannerCard } from "./period/BillingSavingsPlannerCard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useSharedValue, withSpring } from "react-native-reanimated";
 import { typography } from "../../../theme/typography";
 import { periodBounds } from "../period";
 
@@ -321,28 +320,7 @@ export default function DashboardWithHouse({
   const topInset = headerHeight + 8;
 
   // The Week / 2 weeks / Month row folds up while you scroll down, and comes back when you scroll up or reach the top
-  const compact = useSharedValue(0);
-  const compactTarget = useRef(0);
-  const lastY = useRef(0);
-  const travel = useRef(0); // how far you've moved the same way since the last change of direction
-  function setCompact(to: number) {
-    if (compactTarget.current === to) return;
-    compactTarget.current = to;
-    compact.value = withSpring(to, { damping: 11, stiffness: 260, mass: 0.7 });
-  }
-  function onDashboardScroll(e: { nativeEvent: { contentOffset: { y: number } } }) {
-    const y = e.nativeEvent.contentOffset.y;
-    const dy = y - lastY.current;
-    lastY.current = y;
-    if (y <= 24) {
-      travel.current = 0;
-      setCompact(0);
-      return;
-    }
-    travel.current = Math.sign(dy) === Math.sign(travel.current) ? travel.current + dy : dy;
-    if (travel.current > 12) setCompact(1);
-    else if (travel.current < -40) setCompact(0);
-  }
+  const { compact, onScroll: onDashboardScroll } = useHeaderFold();
   const [summaryOpen, setSummaryOpen] = useState(false);
   const onLayout = (e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height;

@@ -1,11 +1,12 @@
 // src/components/LargeTitleHeader.tsx
 // The glass header every tab shares: a large title, a subtitle, and round glass buttons. It stays the same
-// size while the page scrolls under it, except where a page passes `compact` (the Dashboard): then the extra
-// row under the title folds up as you scroll down (the top, title and buttons stay as they are).
+// size while the page scrolls under it, except where a page passes `compact` (from useHeaderFold): then, as
+// you scroll down, the extra row under the title folds up (the Dashboard), or the subtitle does on pages
+// without one (Costs, Income, Bills). The top, title and buttons stay as they are.
 //
 // Glass rule: never animate opacity on anything that contains a GlassView (it breaks the glass on
 // iOS 26.1+). Only the subtitle text fades when it slides.
-import React, { useEffect } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { GlassView } from "expo-glass-effect";
 import { Ionicons } from "@expo/vector-icons";
@@ -27,6 +28,40 @@ export function useSafeTop() {
  *  Title row (34 + 2 + 18), padding (6 above the title, 10 below); `extra` is a row under it plus its gap. */
 export function headerHeightEstimate(safeTop: number, extra = 0) {
     return Math.ceil(safeTop + 6 + 54 + 10 + extra);
+}
+
+/**
+ * Folds the header while you scroll down and brings it back when you scroll up or reach the top.
+ * Pass `compact` to LargeTitleHeader and call `onScroll` from the page's scroll view.
+ * The spring may overshoot a little, so the glass settles with a small bounce.
+ */
+export function useHeaderFold() {
+    const compact = useSharedValue(0);
+    const target = useRef(0);
+    const lastY = useRef(0);
+    const travel = useRef(0); // how far you've moved the same way since the last change of direction
+    const onScroll = useCallback(
+        (e: { nativeEvent: { contentOffset: { y: number } } }) => {
+            const set = (to: number) => {
+                if (target.current === to) return;
+                target.current = to;
+                compact.value = withSpring(to, { damping: 11, stiffness: 260, mass: 0.7 });
+            };
+            const y = e.nativeEvent.contentOffset.y;
+            const dy = y - lastY.current;
+            lastY.current = y;
+            if (y <= 24) {
+                travel.current = 0;
+                set(0);
+                return;
+            }
+            travel.current = Math.sign(dy) === Math.sign(travel.current) ? travel.current + dy : dy;
+            if (travel.current > 12) set(1);
+            else if (travel.current < -40) set(0);
+        },
+        [compact]
+    );
+    return { compact, onScroll };
 }
 
 export type HeaderAction = {
@@ -101,6 +136,17 @@ export function LargeTitleHeader({
         transform: [{ translateX: slideX.value }],
     }));
 
+    // Pages without an extra row fold the subtitle instead (its line plus the gap above it: 18 + 2)
+    const foldSubtitle = !!compact && !children;
+    const subtitleFoldStyle = useAnimatedStyle(() => {
+        const c = foldSubtitle && compact ? compact.value : 0;
+        return {
+            height: Math.max(0, 20 * (1 - c)),
+            opacity: interpolate(c, [0, 0.6], [1, 0], Extrapolation.CLAMP),
+            overflow: "hidden",
+        };
+    });
+
     return (
         <GlassView
             colorScheme={isDark ? "dark" : "light"}
@@ -116,9 +162,11 @@ export function LargeTitleHeader({
                     <Animated.Text numberOfLines={1} style={[styles.title, { color: textPrimary }]}>
                         {title}
                     </Animated.Text>
-                    <Animated.Text numberOfLines={1} style={[styles.subtitle, { color: textMuted }, subtitleStyle]}>
-                        {subtitle}
-                    </Animated.Text>
+                    <Animated.View style={subtitleFoldStyle}>
+                        <Animated.Text numberOfLines={1} style={[styles.subtitle, { color: textMuted }, subtitleStyle]}>
+                            {subtitle}
+                        </Animated.Text>
+                    </Animated.View>
                 </View>
 
                 {actions.map((a) => (

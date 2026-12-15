@@ -21,7 +21,6 @@ export default function ProfileStackLayout() {
                 <Stack.Screen name="index" />
                 <Stack.Screen name="account" options={{ gestureEnabled: true, fullScreenGestureEnabled: true }} />
                 <Stack.Screen name="house" options={{ gestureEnabled: true, fullScreenGestureEnabled: true }} />
-                <Stack.Screen name="plan" options={{ gestureEnabled: true, fullScreenGestureEnabled: true }} />
             </Stack>
         </View>
     );

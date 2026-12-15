@@ -1,6 +1,6 @@
 // src/modules/plan/api.ts
 //
-// Your plan (everyone is on Free for now) and how many receipt scans are left today.
+// How many receipt scans are left today. The server also sends the plan; the app never shows it.
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../../lib/api";
 
@@ -34,10 +34,4 @@ export function useMyPlan(enabled = true) {
         staleTime: 0,
         refetchOnMount: "always",
     });
-}
-
-/** "2 scans left today", "1 scan left today", "No scans left today" */
-export function scansLeftText(left: number) {
-    if (left <= 0) return "No scans left today";
-    return `${left} ${left === 1 ? "scan" : "scans"} left today`;
 }

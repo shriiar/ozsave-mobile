@@ -650,7 +650,7 @@ export default function AddCostModal({ open, onClose }: Props) {
     const add = useAddCost();
     const saving = add.isPending;
     const receiptScan = useReceiptScan();
-    // Receipt scans left today (Free plan: 3 a day). Unknown until it loads: the card works as before.
+    // Receipt scans left today (the server sets the daily limit). Unknown until it loads: the card works as before.
     const queryClient = useQueryClient();
     const { data: myPlan } = useMyPlan(open);
     const scansLeft = myPlan?.receiptScans.leftToday;

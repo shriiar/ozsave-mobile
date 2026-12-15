@@ -2,7 +2,6 @@
 //
 // Profile: a short page of rows, like the iPhone's Settings. Each opens its own page:
 //   your card → Account (Delete account) · HOUSE → House (code, members, requests, Leave house)
-//   · PLAN → Plan (what Free includes, scans left today)
 //   · APPEARANCE (picker) · NOTIFICATIONS · Privacy Policy · Log out at the bottom
 import React from "react";
 import { View, Text, Image, Pressable, StyleSheet, ScrollView, ActionSheetIOS, Alert, Platform } from "react-native";
@@ -21,7 +20,6 @@ import { typography } from "../../../src/theme/typography";
 import { useScrollToTop } from "../../../src/hooks/useScrollToTop";
 import { useScreenActive } from "../../../src/hooks/useScreenActive";
 import { useRemountOnThemeRefocus } from "../../../src/hooks/useRemountOnThemeRefocus";
-import { scansLeftText, useMyPlan } from "../../../src/modules/plan/api";
 import { openPrivacyPolicy } from "../../../src/lib/legal";
 import { SectionHeader, Separator, useTokens } from "../../../src/modules/cost/AddCostModal";
 import { Avatar, DangerRow, NavRow, profileStyles, useHouseInfo } from "../../../src/modules/profile/ProfileUI";
@@ -47,8 +45,6 @@ export default function ProfileScreen() {
         refetchInterval: isActiveScreen ? 30_000 : false,
         refetchIntervalInBackground: false,
     });
-
-    const { data: plan } = useMyPlan();
 
     async function performLogout() {
         try {
@@ -152,20 +148,6 @@ export default function ProfileScreen() {
                             </Text>
                         </View>
                     )}
-                </View>
-
-                {/* Plan → Plan page */}
-                <SectionHeader title="PLAN" T={T} />
-                <View style={[profileStyles.card, { backgroundColor: T.card }]}>
-                    <NavRow
-                        icon="sparkles"
-                        tint="#AF52DE"
-                        label="Plan"
-                        detail={plan ? scansLeftText(plan.receiptScans.leftToday) : undefined}
-                        value={plan?.name ?? "Free"}
-                        onPress={() => router.push("/profile/plan" as any)}
-                        T={T}
-                    />
                 </View>
 
                 {/* Appearance */}

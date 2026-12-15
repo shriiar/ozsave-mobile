@@ -378,7 +378,7 @@ export default function AddBillingModal({ open, onClose }: Props) {
                                 <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
                                     {hasHouse
                                         ? "This bill is just yours. To split bills, share your house code from Profile."
-                                        : "This bill is just yours. To split bills with others, join a house with its code on the Home tab."}
+                                        : "This bill is just yours. To split bills with others, join or create a house in Profile."}
                                 </Text>
                             </View>
                         ) : (

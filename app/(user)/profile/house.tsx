@@ -201,7 +201,7 @@ export default function HouseScreen() {
                         <Ionicons name="home-outline" size={26} color={T.muted} />
                         <Text style={[typography.headline, { color: T.text, marginTop: 8 }]}>You're not in a house</Text>
                         <Text style={[typography.footnote, { color: T.muted, textAlign: "center", marginTop: 4 }]}>
-                            Ask someone in a house for its code, then paste it on the Home tab to ask to join.
+                            Ask someone in a house for its code, then paste it in Profile to ask to join.
                         </Text>
                     </View>
                 )}

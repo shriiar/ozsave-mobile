@@ -101,7 +101,7 @@ export function HouseCodeRow({ T, isAdmin, houseId }: { T: Tokens; isAdmin: bool
 
     function share() {
         if (!code) return;
-        Share.share({ message: `Join my house on OzSave. Paste this code on the Home tab: ${code}` });
+        Share.share({ message: `Join my house on OzSave. Paste this code in Profile: ${code}` });
     }
 
     function confirmRenew() {

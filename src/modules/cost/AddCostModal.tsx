@@ -1084,7 +1084,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                                 <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
                                     {hasHouse
                                         ? "This cost is just yours. To split costs, share your house code from Profile."
-                                        : "This cost is just yours. To split costs with others, join a house with its code on the Home tab."}
+                                        : "This cost is just yours. To split costs with others, join or create a house in Profile."}
                                 </Text>
                             </View>
                         )}

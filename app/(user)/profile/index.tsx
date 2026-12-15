@@ -16,6 +16,7 @@ import { useTheme } from "../../../src/context/ThemeContext";
 import { AppearancePicker } from "../../../src/components/AppearancePicker";
 import { NotificationsToggle } from "../../../src/modules/notifications/NotificationsToggle";
 import { HouseApi } from "../../../src/modules/house/api";
+import { JoinHouseCard } from "../../../src/modules/dashboard/components/period/JoinHouseCard";
 import { typography } from "../../../src/theme/typography";
 import { useScrollToTop } from "../../../src/hooks/useScrollToTop";
 import { useScreenActive } from "../../../src/hooks/useScreenActive";
@@ -114,8 +115,8 @@ export default function ProfileScreen() {
 
                 {/* House → House page */}
                 <SectionHeader title="HOUSE" T={T} />
-                <View style={[profileStyles.card, { backgroundColor: T.card }]}>
-                    {house ? (
+                {house ? (
+                    <View style={[profileStyles.card, { backgroundColor: T.card }]}>
                         <>
                             <NavRow
                                 icon="home"
@@ -139,16 +140,11 @@ export default function ProfileScreen() {
                                 </>
                             ) : null}
                         </>
-                    ) : (
-                        <View style={styles.noHouse}>
-                            <Ionicons name="home-outline" size={26} color={T.muted} />
-                            <Text style={[typography.headline, { color: T.text, marginTop: 8 }]}>You're not in a house yet</Text>
-                            <Text style={[typography.footnote, { color: T.muted, textAlign: "center", marginTop: 4 }]}>
-                                Ask someone in a house for its code, then paste it on the Home tab to ask to join.
-                            </Text>
-                        </View>
-                    )}
-                </View>
+                    </View>
+                ) : (
+                    // Not in a house: join with a code or start one (the dashboard's card can be closed; this can't)
+                    <JoinHouseCard />
+                )}
 
                 {/* Appearance */}
                 <SectionHeader title="APPEARANCE" T={T} />
@@ -185,7 +181,6 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
     meCard: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16 },
-    noHouse: { alignItems: "center", paddingVertical: 22, paddingHorizontal: 24 },
     row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10, minHeight: 50 },
     iconSquare: { width: 30, height: 30, borderRadius: 7, alignItems: "center", justifyContent: "center" },
 });

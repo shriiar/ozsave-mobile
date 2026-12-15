@@ -1,9 +1,11 @@
-// Top of the dashboard when you're not in a house. Costs and income work on your own; this says how to
-// split costs with others: paste a house's code to ask to join, or start your own house.
+// Top of the dashboard (and in Profile) when you're not in a house. Costs and income work on your own; this
+// says how to split costs with others: paste a house's code to ask to join, or start your own house.
+// On the dashboard it has a close button; once closed it stays hidden there (Profile always has it).
 // The server answers "Request sent" whether or not the code is real, so this never shows a house's name;
 // a request that isn't approved within 7 days (or was declined) shows "Not approved yet".
-import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { ActivityIndicator, Alert, LayoutAnimation, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "../../../../context/ThemeContext";
@@ -15,9 +17,36 @@ import { HouseApi } from "../../../house/api";
 import CreateHouseModal from "../CreateHouseModal";
 
 const CODE_LENGTH = 6;
+const HIDDEN_KEY = "ozsave_join_house_card_hidden";
+
+/**
+ * Whether this person closed the card on the dashboard (remembered per account, on this phone).
+ * null while it's being read, so the card doesn't flash in and out.
+ */
+export function useJoinCardHidden() {
+    const { user } = useAuth();
+    const key = `${HIDDEN_KEY}:${(user as any)?._id ?? "anon"}`;
+    const [hidden, setHidden] = useState<boolean | null>(null);
+    useEffect(() => {
+        let alive = true;
+        AsyncStorage.getItem(key)
+            .then((v) => alive && setHidden(v === "1"))
+            .catch(() => alive && setHidden(false));
+        return () => {
+            alive = false;
+        };
+    }, [key]);
+    const hide = useCallback(() => {
+        // The card fades away and the cards below glide up into its place
+        LayoutAnimation.configureNext(LayoutAnimation.create(320, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity));
+        setHidden(true);
+        AsyncStorage.setItem(key, "1").catch(() => {});
+    }, [key]);
+    return { hidden, hide };
+}
 const cleanCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-export function JoinHouseCard() {
+export function JoinHouseCard({ onClose }: { onClose?: () => void } = {}) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const { refreshUser } = useAuth();
@@ -60,6 +89,13 @@ export function JoinHouseCard() {
     const cleaned = cleanCode(code);
     const canSend = cleaned.length === CODE_LENGTH && !send.isPending;
 
+    function confirmClose() {
+        Alert.alert("Hide this?", "You can join or create a house any time in Profile.", [
+            { text: "Keep it", style: "cancel" },
+            { text: "Hide", onPress: onClose },
+        ]);
+    }
+
     function confirmCancel() {
         Alert.alert("Cancel your request?", "You can send a new one any time.", [
             { text: "Keep request", style: "cancel" },
@@ -92,6 +128,17 @@ export function JoinHouseCard() {
                         start your own.
                     </Text>
                 </View>
+                {onClose ? (
+                    <Pressable
+                        onPress={confirmClose}
+                        hitSlop={10}
+                        style={({ pressed }) => [styles.close, { backgroundColor: T.soft, opacity: pressed ? 0.6 : 1 }]}
+                        accessibilityRole="button"
+                        accessibilityLabel="Hide"
+                    >
+                        <Ionicons name="close" size={14} color={T.muted} />
+                    </Pressable>
+                ) : null}
             </View>
 
             <View style={[styles.sep, { backgroundColor: T.sep }]} />
@@ -195,6 +242,7 @@ const styles = StyleSheet.create({
     card: { borderRadius: 16, paddingHorizontal: 16, overflow: "hidden" },
     head: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 14 },
     sep: { height: StyleSheet.hairlineWidth },
+    close: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
     statusRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
     codeRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
     codeInput: { flex: 1, paddingVertical: 8 },

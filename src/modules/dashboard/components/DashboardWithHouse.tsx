@@ -28,7 +28,7 @@ import {
 import { IncomeBreakdownCard } from "./period/IncomeBreakdownCard";
 import { PeriodSummaryCards } from "./period/PeriodSummaryCards";
 import DashboardBalancesCard from "./period/DashboardBalancesCard";
-import { JoinHouseCard } from "./period/JoinHouseCard";
+import { JoinHouseCard, useJoinCardHidden } from "./period/JoinHouseCard";
 import { TrendVsPreviousCard } from "./period/TrendVsPreviousCard";
 import { WidgetStack } from "./period/WidgetStack";
 import { SmartAlertsCard } from "./period/SmartAlertsCard";
@@ -216,6 +216,7 @@ export default function DashboardWithHouse({
 }: Props) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
+  const joinCard = useJoinCardHidden();
 
   const scrollRef = useScrollToTop<ScrollView>("/dashboard");
   const remountKey = useRemountOnThemeRefocus();
@@ -427,10 +428,11 @@ export default function DashboardWithHouse({
           <DashboardAiSummaryButton onPress={() => setSummaryOpen(true)} />
         </AnimatedCard> */}
 
-        {/* Not in a house: how to split costs with others (join with a house code, or start a house) */}
-        {!house ? (
+        {/* Not in a house: how to split costs with others (join with a house code, or start a house).
+            It can be closed; Profile always has it. */}
+        {!house && joinCard.hidden === false ? (
           <AnimatedCard delay={0} revision={revision}>
-            <JoinHouseCard />
+            <JoinHouseCard onClose={joinCard.hide} />
           </AnimatedCard>
         ) : null}
 

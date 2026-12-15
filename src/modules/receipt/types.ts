@@ -26,6 +26,8 @@ export type ParsedReceipt = {
   total: number | null;
   warnings: string[];
   engine: ReceiptEngine;
+  /** Development builds only: which reader ran and why (shown under the receipt header). */
+  debugNote?: string;
 };
 
 /** What a reader returns before it's checked and tidied (normalizeReceipt). */

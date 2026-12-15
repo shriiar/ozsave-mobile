@@ -80,7 +80,10 @@ export function RemovableRow({
     }
 
     const style = useAnimatedStyle(() => {
-        if (!animating.value) return {};
+        // Reset explicitly when still: a style key that's simply left out keeps its last animated value on
+        // the native view, which would pin the row at its old height (cutting it off when it later grows,
+        // e.g. when it takes over a deleted row's day heading).
+        if (!animating.value) return { height: "auto", opacity: 1, overflow: "visible" };
         return {
             height: height.value * progress.value,
             // the content fades a little behind the space, so it never looks squashed

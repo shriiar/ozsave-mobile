@@ -1,5 +1,4 @@
 // app/income.tsx
-import { GlassView } from "../../src/components/Glass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
 import { loadErrorDetail } from "../../src/lib/loadError";
@@ -42,11 +41,11 @@ import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 import IncomeFilterModal, { IncomeFiltersDraft } from "@/src/modules/income/IncomeFilterModal";
 import AddIncomeModal, { type Repeat } from "@/src/modules/income/AddIncomeModal";
 import EditIncomeModal from "@/src/modules/income/EditIncomeModal";
-import { useQueryClient } from "@tanstack/react-query";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useSafeBottom, useHeaderFold } from "@/src/components/LargeTitleHeader";
 import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
-import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
+import { neighbours } from "@/src/lib/removeFromInfinite";
+import { useRowRemoval } from "@/src/lib/useRowRemoval";
 import DeleteIncomeModal from "@/src/modules/income/DeleteIncomeModal";
 
 const PAGE_SIZE = 10;
@@ -244,14 +243,9 @@ function IncomeCard({
                         hitSlop={6}
                         accessibilityLabel={`Delete ${item.name}`}
                     >
-                        <GlassView
-                            isInteractive
-                            tintColor="rgba(239,68,68,0.95)"
-                            colorScheme={isDark ? "dark" : "light"}
-                            style={styles.deleteBtn}
-                        >
+                        <View style={[styles.deleteBtn, { backgroundColor: "#FF3B30" }]}>
                             <Ionicons name="trash-outline" size={18} color="#fff" />
-                        </GlassView>
+                        </View>
                     </Pressable>
                 </Animated.View>
             </View>
@@ -367,17 +361,8 @@ export default function IncomeScreen() {
     const [editingId, setEditingId] = useState<string | null>(null);
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
     // A deleted row folds away first; once it has, it's dropped from the list
-    const [removingId, setRemovingId] = useState<string | null>(null);
-    // Name of what's being deleted while the server confirms, for the "Deleting …" pill
-    // Set once you've dragged the list (see onScroll)
-    const [deletingName, setDeletingName] = useState<string | null>(null);
-    // The row being deleted: dimmed and locked (no tap to edit, no swipe) until the server answers
-    const [lockedId, setLockedId] = useState<string | null>(null);
-    const queryClient = useQueryClient();
-    function finishRemove(id: string) {
-        removeFromInfinite(queryClient, "incomes-infinite", id);
-        setRemovingId(null);
-    }
+    // Rows being deleted (any number at once): locked while the server works, then folding away
+    const removal = useRowRemoval("incomes-infinite");
 
     // The dashboard links here with `from`/`to` so the list lands on the period being viewed.
     const params = useLocalSearchParams<{ from?: string; to?: string }>();
@@ -592,8 +577,8 @@ export default function IncomeScreen() {
                     ]}
                 />
 
-                {deletingName !== null ? (
-                    <StatusPill text={deletingName ? `Deleting ${deletingName}…` : "Deleting…"} isDark={isDark} top={topInset} />
+                {removal.pillText !== null ? (
+                    <StatusPill text={removal.pillText} isDark={isDark} top={topInset} />
                 ) : null}
 
                 {isInitialLoading ? (
@@ -619,7 +604,7 @@ export default function IncomeScreen() {
                         automaticallyAdjustContentInsets={false}
                         style={{ flex: 1 }}
                         data={rows}
-                        extraData={`${removingId}|${lockedId}`}
+                        extraData={removal.stateKey}
                         keyExtractor={(item) => item._id}
                         showsVerticalScrollIndicator={false}
                         showsHorizontalScrollIndicator={false}
@@ -658,12 +643,12 @@ export default function IncomeScreen() {
                         renderItem={({ item, index }) => {
                             // Day groups only make sense when sorted by date; otherwise rows stand alone.
                             const byDate = applied.sortBy === "date";
-                            const [prev, next] = neighbours(rows, index, removingId);
+                            const [prev, next] = neighbours(rows, index, removal.removingIds);
                             const key = groupKey(item);
                             const isFirst = !byDate || !prev || groupKey(prev) !== key;
                             const isLast = !byDate || !next || groupKey(next) !== key;
                             return (
-                                <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)} locked={item._id === lockedId || item._id === removingId} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
+                                <RemovableRow removing={removal.isRemoving(item._id)} onRemoved={() => removal.finishRemove(item._id)} locked={removal.isLocked(item._id)} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
                                 <IncomeCard
                                     item={item}
                                     isDark={isDark}
@@ -736,19 +721,9 @@ export default function IncomeScreen() {
                     incomeId={deleting?.id ?? null}
                     incomeName={deleting?.name ?? ""}
                     onClose={() => setDeleting(null)}
-                    onDeleting={() => {
-                        setDeletingName(deleting?.name || "");
-                        setLockedId(deleting?.id ?? null);
-                    }}
-                    onDeleted={() => {
-                        setDeletingName(null);
-                        setLockedId(null);
-                        if (deleting) setRemovingId(deleting.id);
-                    }}
-                    onFailed={() => {
-                        setDeletingName(null);
-                        setLockedId(null);
-                    }}
+                    onDeleting={(id) => removal.onDeleting(id, deleting?.id === id ? deleting.name : "")}
+                    onDeleted={removal.onDeleted}
+                    onFailed={removal.onFailed}
                 />
             </View>
         </>

@@ -18,6 +18,8 @@ type Entry = {
   amount: number | null;
   kind: Kind;
   qty: Qty | null;
+  /** The quantity part as printed ("2 @ $5.60 EACH"). */
+  qtyText: string | null;
   /** Line number, to keep items in receipt order. */
   line: number;
 };
@@ -49,7 +51,7 @@ const PRICE_AT_END =
   /(^|[\s:=])(-\s?)?\$?\s?(\d{1,5}(?:,\d{3})*[.,]\d{2})(\s?-|\s?CR)?(?:\s*(?:[*#^~]{1,2}|[A-Z]{1,2}|GST|TAX))?\s*$/i;
 
 const QTY_LINE =
-  /(?:^|\s)(?:QTY\s*)?(\d+(?:[.,]\d+)?)\s*(KG|G|L|EA)?\s*(?:NET\s*)?(?:@|X|×|\*)\s*\$?\s?(\d+[.,]\d{2,3})\s*(?:\/\s*(?:KG|EA|EACH|G|L)|EACH|EA|PER\s*KG)?/i;
+  /(?:^|[\s(])(?:QTY\s*)?(\d+(?:[.,]\d+)?)\s*(KG|G|L|EA)?\s*(?:NET\s*)?(?:@|X|×|\*)\s*\$?\s?(\d+[.,]\d{2,3})\s*(?:\/\s*(?:KG|EA|EACH|G|L)|EACH|EA|PER\s*KG)?/i;
 
 /* ---------- line kinds ---------- */
 
@@ -94,11 +96,15 @@ function parseLine(raw: string, index: number): Entry {
   const line = fixOcrInMoney(raw.replace(/\s+/g, " ").trim());
 
   let qty: Qty | null = null;
+  let qtyText: string | null = null;
   const q = line.match(QTY_LINE);
   if (q) {
     const count = Number(q[1].replace(",", "."));
     const unit = parseMoney(q[3]);
-    if (count > 0 && count < 1000 && unit !== null && unit > 0) qty = { count, unit };
+    if (count > 0 && count < 1000 && unit !== null && unit > 0) {
+      qty = { count, unit };
+      qtyText = q[0].trim();
+    }
   }
 
   let amount: number | null = null;
@@ -115,11 +121,73 @@ function parseLine(raw: string, index: number): Entry {
   }
 
   // The quantity part isn't part of the name
-  if (qty) text = text.replace(QTY_LINE, " ").trim();
+  if (qty) text = text.replace(QTY_LINE, " ").replace(/[()]/g, " ").trim();
   text = text.replace(/[.\-_=:]{2,}/g, " ").replace(/\s+/g, " ").trim();
 
   const kind: Kind = text ? classify(text) : "product";
-  return { text, amount, kind, qty, line: index };
+  return { text, amount, kind, qty, qtyText, line: index };
+}
+
+/* ---------- product blocks ---------- */
+
+const money2 = (n: number) => n.toFixed(2);
+
+/**
+ * One product, one amount. A quantity or weight line ("2 @ $5.60 EACH", "0.946 kg @ $3.50/kg") is never a
+ * product of its own: it joins the product it belongs to, and the block keeps exactly one line total —
+ * wherever the receipt printed it (name line, quantity line, or both), or count × unit price if neither.
+ *
+ *   COLES FREE RANGE EGGS 12PK          COLES FREE RANGE EGGS 12PK   11.20
+ *     2 @ $5.60 EACH   11.20      or      2 @ $5.60 EACH
+ *   -> "COLES FREE RANGE EGGS 12PK (2 @ $5.60 EACH)   11.20"
+ *
+ * Without a price anywhere (names and prices read as separate columns) the row keeps no price, and the
+ * price column pairs with it later. Safe to run twice.
+ */
+export function groupReceiptLines(lines: string[]): string[] {
+  const entries = lines.map((line, i) => parseLine(line, i));
+  const isDetail = (e: Entry) => e.qty !== null && letters(e.text) < 3;
+  const isProduct = (e: Entry | undefined): e is Entry =>
+    !!e && e.qty === null && e.kind === "product" && letters(e.text) >= 3 && (e.amount === null || e.amount > 0);
+  const used = new Set<number>();
+  const merged = new Map<number, string>(); // product line -> merged row
+
+  const merge = (p: Entry, d: Entry, amount: number | null) => {
+    merged.set(p.line, `${p.text} (${d.qtyText})${amount !== null ? `   ${money2(amount)}` : ""}`);
+    used.add(p.line);
+    used.add(d.line);
+  };
+
+  entries.forEach((d, i) => {
+    if (!isDetail(d) || !d.qty) return;
+    const lineTotal = d.amount !== null && d.amount > 0 ? d.amount : null;
+    const computed = round2(d.qty.count * d.qty.unit);
+    const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 0.005;
+
+    const prev = entries[i - 1];
+    if (isProduct(prev) && !used.has(prev.line)) {
+      if (prev.amount === null) return merge(prev, d, lineTotal); // total on the quantity line (or in a price column)
+      if (lineTotal === null) {
+        // total on the name line; "Milk 2.75" + "2 @ 2.75" means the name line showed the unit price
+        return merge(prev, d, near(prev.amount, d.qty.unit) && d.qty.count !== 1 ? computed : prev.amount);
+      }
+      if (near(prev.amount, lineTotal) || near(prev.amount, d.qty.unit)) return merge(prev, d, lineTotal);
+    }
+
+    // Quantity printed above its product
+    const next = entries[i + 1];
+    if (isProduct(next) && !used.has(next.line)) {
+      const total = lineTotal ?? computed;
+      if (next.amount === null || near(next.amount, total)) return merge(next, d, next.amount ?? lineTotal);
+    }
+  });
+
+  const out: string[] = [];
+  entries.forEach((e, i) => {
+    if (merged.has(e.line)) out.push(merged.get(e.line)!);
+    else if (!used.has(e.line)) out.push(lines[i]);
+  });
+  return out;
 }
 
 /* ---------- names ---------- */
@@ -360,7 +428,8 @@ export function guessCategory(name: string, storeCategory: string | null): strin
 
 /* ---------- the parser ---------- */
 
-export function parseReceiptLocally(lines: string[]): RawReceipt {
+export function parseReceiptLocally(rawLines: string[]): RawReceipt {
+  const lines = groupReceiptLines(rawLines);
   const entries = lines.map((line, i) => parseLine(line, i));
   const { store, category: storeCategory } = findStore(lines);
 
@@ -432,6 +501,7 @@ export function parseReceiptLocally(lines: string[]): RawReceipt {
       const lineTotal = e.amount !== null && e.amount > 0 ? e.amount : round2(e.qty.count * e.qty.unit);
       if (letters(e.text) >= 3 && e.kind === "product") {
         take(e, lineTotal);
+        if (e.amount === null) skipAmount = lineTotal;
       } else {
         const idx = [...pending].reverse().findIndex((p) => p.kind === "product");
         if (idx >= 0) {

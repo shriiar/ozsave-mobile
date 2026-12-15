@@ -2,13 +2,26 @@
 import { useCallback, useState } from "react";
 import * as ImagePicker from "expo-image-picker";
 import { readReceiptText } from "../../lib/ocr";
-import { isAppleAiAvailable, parseReceiptWithAppleAi, prewarmAppleAi } from "../../../modules/receipt-ai";
-import { parseReceiptLocally } from "./localParser";
-import { addsUp, normalizeReceipt, stripSensitiveLines } from "./normalize";
+import { appleAiAvailability, parseReceiptWithAppleAi, prewarmAppleAi } from "../../../modules/receipt-ai";
+import { groupReceiptLines, parseReceiptLocally } from "./localParser";
+import { addsUp, dropRepeatedItems, normalizeReceipt, stripSensitiveLines } from "./normalize";
 import { ParsedReceipt } from "./types";
 
 export type ReceiptScanSource = "camera" | "library";
 export type ReceiptScanStep = "idle" | "reading" | "parsing";
+
+/** Apple Intelligence stops itself after 20s; this is the backstop so a scan can never hang. */
+const AI_TIMEOUT_MS = 25_000;
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`no answer after ${ms / 1000}s`)), ms);
+    p.then(
+      (v) => { clearTimeout(t); resolve(v); },
+      (e) => { clearTimeout(t); reject(e); }
+    );
+  });
+}
 
 /**
  * Reads the lines with Apple Intelligence when the phone has it, and with the app's own parser always.
@@ -16,32 +29,43 @@ export type ReceiptScanStep = "idle" | "reading" | "parsing";
  * Gaps in one (store, date, total) are filled from the other.
  */
 export async function readReceiptLines(rawLines: string[]): Promise<ParsedReceipt> {
-  const lines = stripSensitiveLines(rawLines);
+  // One row per product (quantity / weight lines joined to their product), for both readers
+  const lines = groupReceiptLines(stripSensitiveLines(rawLines));
   const localRaw = parseReceiptLocally(lines);
   const local = normalizeReceipt(localRaw, "on-device");
+  const note = (r: ParsedReceipt, why: string): ParsedReceipt => {
+    if (!__DEV__) return r;
+    console.log(`[receipt] ${why}\n${lines.join("\n")}`);
+    return { ...r, debugNote: why };
+  };
 
-  if (!isAppleAiAvailable()) return local;
+  const availability = appleAiAvailability();
+  if (availability !== "available") return note(local, `On-device parser · Apple Intelligence: ${availability}`);
 
   let ai: ParsedReceipt;
+  const started = Date.now();
   try {
-    const aiRaw = await parseReceiptWithAppleAi(lines);
+    const aiRaw = await withTimeout(parseReceiptWithAppleAi(lines), AI_TIMEOUT_MS);
     ai = normalizeReceipt(
       {
         ...aiRaw,
+        items: dropRepeatedItems(aiRaw.items ?? [], lines),
         store: aiRaw.store || localRaw.store,
         date: aiRaw.date || localRaw.date,
         total: aiRaw.total || localRaw.total,
       },
       "apple-intelligence"
     );
-  } catch (e) {
-    if (__DEV__) console.warn("[receipt] Apple Intelligence failed, using the on-device parser", e);
-    return local;
+  } catch (e: any) {
+    return note(local, `On-device parser · Apple Intelligence failed: ${e?.message ?? String(e)}`);
   }
+  const secs = ((Date.now() - started) / 1000).toFixed(1);
 
-  if (!ai.items.length) return local;
-  if (!addsUp(ai) && addsUp(local)) return local;
-  return ai;
+  if (!ai.items.length) return note(local, `On-device parser · Apple Intelligence found no items (${secs}s)`);
+  if (!addsUp(ai) && addsUp(local)) {
+    return note(local, `On-device parser · Apple Intelligence didn't add up (${ai.calculatedTotal} vs ${ai.total}, ${secs}s)`);
+  }
+  return note(ai, `Apple Intelligence (${secs}s)`);
 }
 
 /**

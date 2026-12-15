@@ -109,10 +109,10 @@ struct AIReceipt {
   @Guide(description: "Purchase date as YYYY-MM-DD, or an empty string if not printed. Australian receipts write dates as DD/MM/YYYY.")
   var date: String
 
-  @Guide(description: "Every purchased product, in receipt order")
+  @Guide(description: "Every purchased product, in receipt order, each one once", .maximumCount(60))
   var items: [AIReceiptItem]
 
-  @Guide(description: "Discounts, surcharges, delivery or tips. Not products.")
+  @Guide(description: "Discounts, surcharges, delivery or tips. Not products.", .maximumCount(10))
   var adjustments: [AIReceiptAdjustment]
 
   @Guide(description: "Final amount paid as printed (TOTAL / AMOUNT DUE), not the subtotal. 0 if not printed.")
@@ -124,17 +124,21 @@ enum ReceiptAiParser {
   static let instructions = """
   You turn OCR text from a shopping receipt into structured data for a shared-expenses app in Australia.
 
-  The text is one line per row, top to bottom. Text in columns is often split apart: item names may appear \
-  first as a block and their prices later as a separate block, in the same order. Pair each item with its \
-  price by that order.
+  The text is one row per product, top to bottom, usually "NAME (QUANTITY)   PRICE", e.g. \
+  "COLES EGGS 12PK (2 @ $5.60 EACH)   11.20" or "BANANAS (0.946 kg @ $3.50/kg)   3.31". \
+  The price at the end of the row is that product's line total; the price inside the brackets is \
+  only the unit price. Each row is one product: list it once, with the line total.
 
   Rules:
-  - One item per purchased product. The amount is the line total ("2 @ 2.75 Tomato Tin" is 5.50).
-  - Weighed items ("0.456 kg @ $3.90/kg") use the printed line total.
+  - One item per product row. The amount is the line total at the end of the row, never the unit price.
+  - If a row has no price at the end, the amount is quantity × unit price ("2 @ 2.75" is 5.50).
   - Ignore subtotal, GST, payment method, card, EFTPOS, change, cash, rounding and loyalty lines.
   - Discounts and savings are adjustments with negative amounts, not items.
-  - Never invent items or prices that are not in the text.
+  - Never invent items or prices that are not in the text. List each product once.
   """
+
+  /// The model can get stuck repeating itself; never let a scan wait longer than this.
+  static let timeoutSeconds: UInt64 = 20
 
   static func availability() -> String {
     switch SystemLanguageModel.default.availability {
@@ -161,14 +165,28 @@ enum ReceiptAiParser {
       throw ReceiptAiUnavailableException()
     }
 
-    let session = LanguageModelSession(instructions: instructions)
+    let prompt = "Receipt text:\n\(text)"
     let receipt: AIReceipt
     do {
-      receipt = try await session.respond(
-        to: "Receipt text:\n\(text)",
-        generating: AIReceipt.self,
-        options: GenerationOptions(sampling: .greedy)
-      ).content
+      receipt = try await withThrowingTaskGroup(of: AIReceipt.self) { group in
+        group.addTask {
+          let session = LanguageModelSession(instructions: instructions)
+          return try await session.respond(
+            to: prompt,
+            generating: AIReceipt.self,
+            options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 1800)
+          ).content
+        }
+        group.addTask {
+          try await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
+          throw ReceiptAiTimeoutError()
+        }
+        defer { group.cancelAll() }
+        guard let first = try await group.next() else { throw ReceiptAiTimeoutError() }
+        return first
+      }
+    } catch is ReceiptAiTimeoutError {
+      throw ReceiptAiFailedException("took longer than \(timeoutSeconds)s")
     } catch {
       throw ReceiptAiFailedException(String(describing: error))
     }
@@ -184,6 +202,8 @@ enum ReceiptAiParser {
     return String(decoding: data, as: UTF8.self)
   }
 }
+
+struct ReceiptAiTimeoutError: Error {}
 
 #endif
 

@@ -962,6 +962,9 @@ export default function AddCostModal({ open, onClose }: Props) {
                                             {items.length} item{items.length === 1 ? "" : "s"}
                                             {receipt.total !== null ? ` · receipt total ${money(receipt.total)}` : ""}
                                         </Text>
+                                        {__DEV__ && receipt.debugNote ? (
+                                            <Text style={[typography.caption1, { color: T.muted, marginTop: 4 }]}>{receipt.debugNote}</Text>
+                                        ) : null}
                                     </View>
                                     <Pressable disabled={busy} onPress={openScanMenu} hitSlop={8}>
                                         <Text style={[typography.subheadlineEmphasized, { color: T.accent }]}>Rescan</Text>

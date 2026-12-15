@@ -121,3 +121,35 @@ export function normalizeReceipt(raw: RawReceipt, engine: ReceiptEngine): Parsed
 export function addsUp(r: ParsedReceipt): boolean {
   return r.total !== null && r.items.length > 0 && Math.abs(r.calculatedTotal - r.total) <= TOTAL_TOLERANCE;
 }
+
+/** How often each price appears at the end of a row ("... 11.20"). */
+function rowPriceCounts(lines: string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const line of lines) {
+    const m = line.match(/(\d+[.,]\d{2})\s*[A-Z^#*]{0,3}\s*$/i);
+    if (!m) continue;
+    const key = Number(m[1].replace(",", ".")).toFixed(2);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * The on-device model sometimes lists a product twice. Drop a repeat (same price as the item before it)
+ * when the receipt doesn't print that price that many times.
+ */
+export function dropRepeatedItems<T extends { amount?: number }>(items: T[], lines: string[]): T[] {
+  const printed = rowPriceCounts(lines);
+  const kept: T[] = [];
+  const keptCount = new Map<string, number>();
+  for (const item of items) {
+    const amount = Number(item.amount);
+    const key = Number.isFinite(amount) ? amount.toFixed(2) : "";
+    const prev = kept[kept.length - 1];
+    const repeat = prev !== undefined && key !== "" && Number(prev.amount).toFixed(2) === key;
+    if (repeat && (keptCount.get(key) ?? 0) >= (printed.get(key) ?? 0)) continue;
+    kept.push(item);
+    keptCount.set(key, (keptCount.get(key) ?? 0) + 1);
+  }
+  return kept;
+}

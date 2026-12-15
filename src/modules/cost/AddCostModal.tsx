@@ -43,6 +43,7 @@ import { typography } from "../../theme/typography";
 import { accentAlpha, accentColor } from "../../theme/accent";
 import type { ParsedReceipt } from "../receipt/types";
 import { useReceiptScan, ReceiptScanSource } from "../receipt/useReceiptScan";
+import { useShowScanModel } from "../receipt/useShowScanModel";
 
 /** `left`: on an old cost but no longer in the house (shown as "Ben (left)"). */
 type Member = { _id: string; name: string; email: string; left?: boolean };
@@ -648,6 +649,8 @@ export default function AddCostModal({ open, onClose }: Props) {
     const add = useAddCost();
     const saving = add.isPending;
     const receiptScan = useReceiptScan();
+    /** Test builds: name the model that read the receipt */
+    const showModel = useShowScanModel();
     const scanning = receiptScan.busy;
     /** Scanned cards are added one at a time, like the cost list loading. Save waits until they're all in. */
     const revealTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -962,7 +965,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                                             {items.length} item{items.length === 1 ? "" : "s"}
                                             {receipt.total !== null ? ` · receipt total ${money(receipt.total)}` : ""}
                                         </Text>
-                                        {__DEV__ && receipt.debugNote ? (
+                                        {showModel && receipt.debugNote ? (
                                             <Text style={[typography.caption1, { color: T.muted, marginTop: 4 }]}>{receipt.debugNote}</Text>
                                         ) : null}
                                     </View>
@@ -1241,7 +1244,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                                 <Text style={[typography.caption1, { color: T.muted, marginTop: 4 }]}>
                                     {receiptScan.step === "reading"
                                         ? "On your phone"
-                                        : __DEV__ && receiptScan.model
+                                        : showModel && receiptScan.model
                                           ? receiptScan.model
                                           : "This takes a few seconds"}
                                 </Text>

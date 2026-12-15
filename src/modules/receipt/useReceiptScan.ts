@@ -9,7 +9,7 @@ import { ParsedReceipt } from "./types";
 
 export type ReceiptScanSource = "camera" | "library";
 
-/** Development builds only: the name of the model reading the receipt */
+/** The name of the model reading the receipt (shown only in test builds: see useShowScanModel) */
 export function engineLabel(engine: "apple-intelligence" | "on-device") {
   return engine === "apple-intelligence" ? "Apple Intelligence" : "On-device reader";
 }
@@ -39,8 +39,7 @@ export async function readReceiptLines(rawLines: string[]): Promise<ParsedReceip
   const localRaw = parseReceiptLocally(lines);
   const local = normalizeReceipt(localRaw, "on-device");
   const note = (r: ParsedReceipt, why: string): ParsedReceipt => {
-    if (!__DEV__) return r;
-    console.log(`[receipt] ${why}\n${lines.join("\n")}`);
+    if (__DEV__) console.log(`[receipt] ${why}\n${lines.join("\n")}`);
     // Just the model that read it; the reason stays in the console
     return { ...r, debugNote: engineLabel(r.engine) };
   };

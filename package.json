@@ -23,6 +23,7 @@
     "@tanstack/react-query-persist-client": "^5.90.24",
     "expo": "^55.0.4",
     "expo-apple-authentication": "~55.0.17",
+    "expo-application": "~55.0.19",
     "expo-blur": "~55.0.8",
     "expo-build-properties": "~55.0.18",
     "expo-clipboard": "~55.0.17",

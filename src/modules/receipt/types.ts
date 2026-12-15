@@ -26,7 +26,7 @@ export type ParsedReceipt = {
   total: number | null;
   warnings: string[];
   engine: ReceiptEngine;
-  /** Development builds only: which reader ran and why (shown under the receipt header). */
+  /** Which model read it, e.g. "Apple Intelligence" (shown under the receipt header in test builds only). */
   debugNote?: string;
 };
 

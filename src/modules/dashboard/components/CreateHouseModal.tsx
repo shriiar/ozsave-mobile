@@ -14,7 +14,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { GlassView } from "expo-glass-effect";
+import { GlassView } from "../../../components/Glass";
 import { useMutation } from "@tanstack/react-query";
 
 import { HouseApi } from "../../house/api";

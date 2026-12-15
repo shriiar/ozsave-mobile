@@ -4,7 +4,7 @@
 //   PAID BY chips · CATEGORY row (opens a list) · DATE row (opens a calendar) · SORT segments
 import React, { useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View, StyleSheet } from "react-native";
-import { GlassView } from "expo-glass-effect";
+import { GlassView } from "../../components/Glass";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/src/context/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";

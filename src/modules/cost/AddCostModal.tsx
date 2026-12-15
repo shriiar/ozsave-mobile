@@ -22,7 +22,7 @@ import {
     Switch,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { GlassView } from "expo-glass-effect";
+import { GlassView } from "../../components/Glass";
 import { LinearGradient } from "expo-linear-gradient";
 import Animated, {
     Easing,
@@ -41,11 +41,8 @@ import { useAuth } from "../../context/AuthContext";
 import { useAddCost } from "./hooks/useCostApi";
 import { typography } from "../../theme/typography";
 import { accentAlpha, accentColor } from "../../theme/accent";
-import type { ParsedReceipt } from "../receipt/api";
+import type { ParsedReceipt } from "../receipt/types";
 import { useReceiptScan, ReceiptScanSource } from "../receipt/useReceiptScan";
-import { ensureReceiptAiConsent } from "../receipt/aiConsent";
-import { PLAN_QUERY_KEY, useMyPlan } from "../plan/api";
-import { useQueryClient } from "@tanstack/react-query";
 
 /** `left`: on an old cost but no longer in the house (shown as "Ben (left)"). */
 type Member = { _id: string; name: string; email: string; left?: boolean };
@@ -651,11 +648,6 @@ export default function AddCostModal({ open, onClose }: Props) {
     const add = useAddCost();
     const saving = add.isPending;
     const receiptScan = useReceiptScan();
-    // Receipt scans left today (the server sets the daily limit). Unknown until it loads: the card works as before.
-    const queryClient = useQueryClient();
-    const { data: myPlan } = useMyPlan(open);
-    const scansLeft = myPlan?.receiptScans.leftToday;
-    const outOfScans = scansLeft === 0;
     const scanning = receiptScan.busy;
     /** Scanned cards are added one at a time, like the cost list loading. Save waits until they're all in. */
     const revealTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -685,7 +677,7 @@ export default function AddCostModal({ open, onClose }: Props) {
 
     const total = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
 
-    /** Anything typed, picked or scanned? Then closing needs a confirm (a rescan costs AI tokens). */
+    /** Anything typed, picked or scanned? Then closing needs a confirm (they'd need to scan again). */
     const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
     const dirty =
         !!receipt ||
@@ -815,7 +807,6 @@ export default function AddCostModal({ open, onClose }: Props) {
         setError(null);
         try {
             const parsed = await receiptScan.scan(source);
-            queryClient.invalidateQueries({ queryKey: PLAN_QUERY_KEY });
             if (!parsed) return; // cancelled
             if (!parsed.items.length) {
                 setError({
@@ -827,7 +818,6 @@ export default function AddCostModal({ open, onClose }: Props) {
             scrollRef.current?.scrollTo({ y: 0, animated: false });
             fillFromReceipt(parsed);
         } catch (e: any) {
-            queryClient.invalidateQueries({ queryKey: PLAN_QUERY_KEY });
             setError({
                 title: "Couldn’t scan receipt",
                 message: e?.response?.data?.message || e?.message || "Please try again or add the cost manually.",
@@ -836,8 +826,6 @@ export default function AddCostModal({ open, onClose }: Props) {
     }
 
     async function openScanMenu() {
-        // Once per account: OK to send the receipt's text to DeepSeek? (Apple asks apps to ask first)
-        if (currentUserId && !(await ensureReceiptAiConsent(currentUserId))) return;
         if (Platform.OS === "ios") {
             ActionSheetIOS.showActionSheetWithOptions(
                 { title: "Scan receipt", options: ["Take photo", "Choose from gallery", "Cancel"], cancelButtonIndex: 2 },
@@ -1005,13 +993,13 @@ export default function AddCostModal({ open, onClose }: Props) {
                             </Animated.View>
                         ) : (
                             <Pressable
-                                disabled={busy || outOfScans}
+                                disabled={busy}
                                 onPress={openScanMenu}
-                                accessibilityState={{ disabled: busy || outOfScans }}
+                                accessibilityState={{ disabled: busy }}
                                 style={({ pressed }) => [
                                     styles.card,
                                     styles.scanCard,
-                                    { backgroundColor: T.card, opacity: outOfScans ? 0.55 : pressed ? 0.8 : 1 },
+                                    { backgroundColor: T.card, opacity: pressed ? 0.8 : 1 },
                                 ]}
                             >
                                 <View style={[styles.scanIcon, { backgroundColor: T.accentSoft }]}>
@@ -1020,14 +1008,10 @@ export default function AddCostModal({ open, onClose }: Props) {
                                 <View style={{ flex: 1 }}>
                                     <Text style={[typography.bodyEmphasized, { color: T.text }]}>Scan receipt</Text>
                                     <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]}>
-                                        {outOfScans
-                                            ? `You've used today's ${myPlan?.receiptScans.perDay ?? 3} scans. More tomorrow.`
-                                            : scansLeft !== undefined
-                                              ? `From a photo · ${scansLeft} left today`
-                                              : "Fill in items from a photo"}
+                                        Fill in items from a photo
                                     </Text>
                                 </View>
-                                {outOfScans ? null : <Ionicons name="chevron-forward" size={18} color={T.placeholder} />}
+                                <Ionicons name="chevron-forward" size={18} color={T.placeholder} />
                             </Pressable>
                         )}
 

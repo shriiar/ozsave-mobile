@@ -6,7 +6,7 @@ import React, { useMemo } from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { GlassView } from "expo-glass-effect";
+import { GlassView } from "../../components/Glass";
 import { useSafeTop } from "../../components/LargeTitleHeader";
 import { accentColor } from "../../theme/accent";
 

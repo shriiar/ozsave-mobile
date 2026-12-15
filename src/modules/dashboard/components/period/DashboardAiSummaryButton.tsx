@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { GlassView } from "expo-glass-effect";
+import { GlassView } from "../../../../components/Glass";
 import { useTheme } from "@/src/context/ThemeContext";
 
 type Props = {

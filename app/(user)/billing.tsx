@@ -2,7 +2,7 @@
 //
 // Bills list in the same iOS grouped-list style as Costs and Income:
 //   a summary card (about $X a month), then "Coming up" (soonest first) and "Ended" groups.
-import { GlassView } from "expo-glass-effect";
+import { GlassView } from "../../src/components/Glass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
 import { loadErrorDetail } from "../../src/lib/loadError";

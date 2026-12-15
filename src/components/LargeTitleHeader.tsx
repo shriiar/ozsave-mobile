@@ -8,7 +8,7 @@
 // iOS 26.1+). Only the subtitle text fades when it slides.
 import React, { useCallback, useEffect, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { GlassView } from "expo-glass-effect";
+import { GlassView } from "./Glass";
 import { Ionicons } from "@expo/vector-icons";
 import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";

@@ -1,6 +1,6 @@
 // app/cost.tsx
 import { BlurView } from "expo-blur";
-import { GlassView } from "expo-glass-effect";
+import { GlassView } from "../../src/components/Glass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
 import { loadErrorDetail } from "../../src/lib/loadError";

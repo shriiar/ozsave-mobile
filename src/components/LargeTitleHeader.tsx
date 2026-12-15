@@ -1,6 +1,7 @@
 // src/components/LargeTitleHeader.tsx
 // The glass header every tab shares: a large title, a subtitle, and round glass buttons. It stays the same
-// size while the page scrolls under it.
+// size while the page scrolls under it, except where a page passes `compact` (the Dashboard): then the extra
+// row under the title folds up as you scroll down (the top, title and buttons stay as they are).
 //
 // Glass rule: never animate opacity on anything that contains a GlassView (it breaks the glass on
 // iOS 26.1+). Only the subtitle text fades when it slides.
@@ -9,7 +10,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { GlassView } from "expo-glass-effect";
 import { Ionicons } from "@expo/vector-icons";
 import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { accentColor } from "../theme/accent";
 
 /**
@@ -45,6 +46,7 @@ export function LargeTitleHeader({
     subtitleKey,
     subtitleFrom = 0,
     onHeight,
+    compact,
     children,
 }: {
     title: string;
@@ -56,7 +58,9 @@ export function LargeTitleHeader({
     subtitleFrom?: number;
     /** The header's height, for the page's top padding */
     onHeight?: (h: number) => void;
-    /** An extra row under the title (the Dashboard's period switch) */
+    /** 0 = full size, 1 = the smaller header while scrolled down. The page keeps its top space for the full size. */
+    compact?: SharedValue<number>;
+    /** An extra row under the title (the Dashboard's period switch); it folds away when compact */
     children?: React.ReactNode;
 }) {
     const safeTop = useSafeTop();
@@ -77,6 +81,21 @@ export function LargeTitleHeader({
         slideFade.value = withTiming(1, { duration: 160 });
     }, [subtitleKey, subtitleFrom, slideX, slideFade]);
 
+    // Compact: the extra row folds up, so the header's bottom edge rises and more of the page shows.
+    // The spring is allowed to overshoot a little, so the glass settles with a small bounce.
+    const extraH = useSharedValue(0);
+    // No glass inside this row, so fading it is fine
+    const extraStyle = useAnimatedStyle(() => {
+        const c = compact ? compact.value : 0;
+        if (!extraH.value) return { marginTop: 10 };
+        return {
+            height: Math.max(0, extraH.value * (1 - c)),
+            marginTop: interpolate(c, [0, 1], [10, 0], Extrapolation.EXTEND),
+            opacity: interpolate(c, [0, 0.6], [1, 0], Extrapolation.CLAMP),
+            overflow: "hidden",
+        };
+    });
+
     const subtitleStyle = useAnimatedStyle(() => ({
         opacity: slideFade.value,
         transform: [{ translateX: slideX.value }],
@@ -87,7 +106,8 @@ export function LargeTitleHeader({
             colorScheme={isDark ? "dark" : "light"}
             onLayout={(e) => {
                 const h = Math.ceil(e.nativeEvent.layout.height);
-                if (h > 0) onHeight?.(h);
+                // Only the full size sets the page's top space, so the page doesn't move while it shrinks
+                if (h > 0 && !(compact && compact.value > 0.01)) onHeight?.(h);
             }}
             style={[styles.header, { paddingTop: safeTop + 6 }]}
         >
@@ -124,7 +144,18 @@ export function LargeTitleHeader({
                 ))}
             </View>
 
-            {children ? <View style={{ marginTop: 10 }}>{children}</View> : null}
+            {children ? (
+                <Animated.View style={extraStyle}>
+                    <View
+                        onLayout={(e) => {
+                            const h = Math.ceil(e.nativeEvent.layout.height);
+                            if (h > 0) extraH.value = h;
+                        }}
+                    >
+                        {children}
+                    </View>
+                </Animated.View>
+            ) : null}
         </GlassView>
     );
 }

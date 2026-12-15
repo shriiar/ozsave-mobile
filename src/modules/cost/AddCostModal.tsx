@@ -210,7 +210,7 @@ export function FieldError({ message, T, style }: { message?: string; T: Tokens;
 }
 
 type ItemErrors = { name?: string; amount?: string; category?: string; sharedBy?: string };
-type FormErrors = { paidBy?: string; items: Record<string, ItemErrors>; count: number };
+type FormErrors = { paidBy?: string; sharedBy?: string; items: Record<string, ItemErrors>; count: number };
 
 /** Gap between each part of the form appearing after a scan. Slow on purpose for now, to judge the effect. */
 const REVEAL_STEP_MS = 450;
@@ -608,9 +608,14 @@ export default function AddCostModal({ open, onClose }: Props) {
      * request, and the server saves it as your own cost.
      */
     const solo = !canShare || !shared;
-    /** Split: new items start shared by everyone; tap people out per item. Just yours: only you. */
     const justMe = (): string[] => (currentUserId ? [currentUserId] : []);
-    const defaultSharedBy = (): string[] => (shared || !currentUserId ? members.map((m) => m._id) : justMe());
+    const everyone = (): string[] => members.map((m) => m._id);
+    /** Who shares every item (the "Shared by" under WHO PAYS) */
+    const [sharedAll, setSharedAll] = useState<string[]>(everyone);
+    /** A receipt split item by item: each item card gets its own "Shared by" */
+    const [perItem, setPerItem] = useState(false);
+    /** New items: shared like the rest when split, else just you */
+    const defaultSharedBy = (): string[] => (shared ? sharedAll : justMe());
 
     const makeItem = (patch: Partial<ItemForm> = {}): ItemForm => ({
         key: nextKey(),
@@ -655,6 +660,8 @@ export default function AddCostModal({ open, onClose }: Props) {
         setDate(ymdToday());
         setPaidBy(currentUserId ?? "");
         setShared(false);
+        setSharedAll(everyone());
+        setPerItem(false);
         setItems([makeItem({ sharedBy: justMe() })]);
         stopReveal();
         setReceipt(null);
@@ -666,21 +673,14 @@ export default function AddCostModal({ open, onClose }: Props) {
     const total = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
 
     /** Anything typed, picked or scanned? Then closing needs a confirm (a rescan costs AI tokens). */
-    const defaultIds = defaultSharedBy();
+    const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
     const dirty =
         !!receipt ||
         items.length > 1 ||
         date !== ymdToday() ||
         paidBy !== (currentUserId ?? "") ||
-        items.some(
-            (it) =>
-                !!it.name.trim() ||
-                !!it.amount ||
-                !!it.category ||
-                !!it.notes.trim() ||
-                it.sharedBy.length !== defaultIds.length ||
-                !defaultIds.every((id) => it.sharedBy.includes(id))
-        );
+        (shared && (perItem || !sameIds(sharedAll, everyone()))) ||
+        items.some((it) => !!it.name.trim() || !!it.amount || !!it.category || !!it.notes.trim());
 
     /** X button, swipe down (when dirty) and Android back all come through here. */
     function requestClose() {
@@ -756,12 +756,16 @@ export default function AddCostModal({ open, onClose }: Props) {
     function setSharing(on: boolean) {
         setShared(on);
         setPaidBy(currentUserId ?? "");
-        const ids = on ? members.map((m) => m._id) : justMe();
-        setItems((prev) => prev.map((it) => ({ ...it, sharedBy: ids })));
+        setSharedAll(everyone());
+        setPerItem(false);
     }
-    /** Set "Shared by" on every item at once (e.g. a big shop that's all for the house). */
-    function shareAllItemsWith(ids: string[]) {
-        setItems((prev) => prev.map((it) => ({ ...it, sharedBy: ids })));
+    function toggleSharedAll(memberId: string) {
+        setSharedAll((prev) => (prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]));
+    }
+    /** Item by item starts from the shared-by everyone already has, then each item can change */
+    function setSplitPerItem(on: boolean) {
+        setPerItem(on);
+        if (on) setItems((prev) => prev.map((it) => ({ ...it, sharedBy: sharedAll })));
     }
 
     /* ---- receipt scanning ---- */
@@ -841,6 +845,10 @@ export default function AddCostModal({ open, onClose }: Props) {
             result.paidBy = "Choose who paid.";
             result.count++;
         }
+        if (!solo && !perItem && !sharedAll.length) {
+            result.sharedBy = "Choose at least 1 person.";
+            result.count++;
+        }
         for (const it of items) {
             const e: ItemErrors = {};
             const name = it.name.trim();
@@ -850,7 +858,7 @@ export default function AddCostModal({ open, onClose }: Props) {
             if (!it.amount) e.amount = "Amount is required.";
             else if (!(Number(it.amount) > 0)) e.amount = "Amount must be more than $0.";
             if (!it.category) e.category = "Choose a category.";
-            if (!solo && !it.sharedBy.length) e.sharedBy = "Choose at least 1 person.";
+            if (!solo && perItem && !it.sharedBy.length) e.sharedBy = "Choose at least 1 person.";
             const n = Object.keys(e).length;
             if (n) {
                 result.items[it.key] = e;
@@ -865,7 +873,7 @@ export default function AddCostModal({ open, onClose }: Props) {
 
     /** Bring the first problem into view (matters on long receipts). */
     function scrollToFirstError(e: FormErrors) {
-        const key = e.paidBy ? "details" : items.find((it) => e.items[it.key])?.key;
+        const key = e.paidBy || e.sharedBy ? "split" : items.find((it) => e.items[it.key])?.key;
         const y = key ? fieldY.current[key] : undefined;
         if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 40), animated: true });
     }
@@ -876,7 +884,7 @@ export default function AddCostModal({ open, onClose }: Props) {
             name: it.name.trim(),
             amount: Number(it.amount),
             category: it.category,
-            ...(solo ? {} : { paidBy, sharedBy: it.sharedBy }),
+            ...(solo ? {} : { paidBy, sharedBy: perItem ? it.sharedBy : sharedAll }),
             date: new Date(date).toISOString(),
             notes: it.notes.trim() || undefined,
         }));
@@ -997,33 +1005,66 @@ export default function AddCostModal({ open, onClose }: Props) {
                             </Pressable>
                         )}
 
-                        {/* Whole receipt: date + who paid (always shown; a scan just fills it in) */}
+                        {/* Whole receipt: the date (a scan fills it in) */}
                         <SectionHeader title={receipt ? "RECEIPT" : "DETAILS"} T={T} />
-                        <View
-                            style={[styles.card, { backgroundColor: T.card }]}
-                            onLayout={(ev) => (fieldY.current.details = ev.nativeEvent.layout.y)}
-                        >
+                        <View style={[styles.card, { backgroundColor: T.card }]}>
                             <DateRow valueYmd={date} onChangeYmd={setDate} disabled={busy} isDark={isDark} T={T} />
-                            {canShare ? (
-                                <>
-                                    <Separator T={T} />
+                        </View>
+
+                        {/* Who pays and who shares: just yours unless "Split with housemates" is on */}
+                        {canShare ? (
+                            <>
+                                <SectionHeader title="WHO PAYS" T={T} />
+                                <View
+                                    style={[
+                                        styles.card,
+                                        { backgroundColor: T.card },
+                                        shown.paidBy || shown.sharedBy ? { borderWidth: 1, borderColor: T.dangerSoft } : null,
+                                    ]}
+                                    onLayout={(ev) => (fieldY.current.split = ev.nativeEvent.layout.y)}
+                                >
                                     <ShareSwitchRow value={shared} onChange={setSharing} disabled={busy} T={T} />
                                     <Expandable open={shared}>
                                         <Separator T={T} />
-                                        <PaidByRow
-                                            members={members}
-                                            paidBy={paidBy}
-                                            onPaidBy={setPaidBy}
-                                            error={shown.paidBy}
-                                            disabled={busy}
-                                            T={T}
-                                        />
+                                        <PaidByRow members={members} paidBy={paidBy} onPaidBy={setPaidBy} error={shown.paidBy} disabled={busy} T={T} />
+                                        <Expandable open={!perItem}>
+                                            <Separator T={T} />
+                                            <SharedByRow
+                                                members={members}
+                                                sharedBy={sharedAll}
+                                                onToggle={toggleSharedAll}
+                                                onEveryone={() => setSharedAll(everyone())}
+                                                error={shown.sharedBy}
+                                                disabled={busy}
+                                                T={T}
+                                            />
+                                        </Expandable>
+                                        {/* A receipt with several items: let each item have its own people */}
+                                        <Expandable open={items.length > 1}>
+                                            <Separator T={T} />
+                                            <View style={styles.row}>
+                                                <Text style={[styles.rowLabel, { color: T.text, flex: 1 }]}>Split each item differently</Text>
+                                                <Switch
+                                                    value={perItem}
+                                                    onValueChange={setSplitPerItem}
+                                                    disabled={busy}
+                                                    trackColor={{ true: T.accent, false: undefined }}
+                                                />
+                                            </View>
+                                        </Expandable>
                                     </Expandable>
-                                </>
-                            ) : null}
-                        </View>
-                        {canShare ? (
-                            <ShareHint shared={shared} what="cost" T={T} />
+                                </View>
+                                {shared && perItem ? (
+                                    <View style={styles.soloHint}>
+                                        <Ionicons name="list-outline" size={14} color={T.muted} />
+                                        <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
+                                            Choose who shares each item below.
+                                        </Text>
+                                    </View>
+                                ) : (
+                                    <ShareHint shared={shared} what="cost" T={T} />
+                                )}
+                            </>
                         ) : (
                             <View style={styles.soloHint}>
                                 <Ionicons name="person-outline" size={14} color={T.muted} />
@@ -1041,19 +1082,6 @@ export default function AddCostModal({ open, onClose }: Props) {
                             right={<Text style={[typography.footnoteEmphasized, { color: T.text }]}>{money(total)}</Text>}
                             T={T}
                         />
-                        {items.length > 1 && !solo ? (
-                            <View style={styles.bulkRow}>
-                                <Text style={[typography.footnote, { color: T.muted }]}>Share all items with</Text>
-                                <Pressable disabled={busy} onPress={() => shareAllItemsWith(members.map((m) => m._id))} hitSlop={8}>
-                                    <Text style={[typography.footnoteEmphasized, { color: T.accent }]}>Everyone</Text>
-                                </Pressable>
-                                {currentUserId ? (
-                                    <Pressable disabled={busy} onPress={() => shareAllItemsWith([currentUserId])} hitSlop={8}>
-                                        <Text style={[typography.footnoteEmphasized, { color: T.accent }]}>Just me</Text>
-                                    </Pressable>
-                                ) : null}
-                            </View>
-                        ) : null}
                         {items.map((it, index) => {
                             if (!showsStep(1 + Math.min(index, ITEMS_ONE_BY_ONE - 1))) return null;
                             const itErr = shown.items[it.key] ?? {};
@@ -1107,9 +1135,9 @@ export default function AddCostModal({ open, onClose }: Props) {
                                 ) : null}
                                 <Separator T={T} />
 
-                                {/* Who shares this item (opens with "Split with housemates") */}
+                                {/* Who shares this item (only when splitting item by item) */}
                                 {canShare ? (
-                                    <Expandable open={shared}>
+                                    <Expandable open={shared && perItem}>
                                         <SharedByRow
                                             members={members}
                                             sharedBy={it.sharedBy}
@@ -1285,7 +1313,6 @@ const styles = StyleSheet.create({
     sliderFade: { position: "absolute", top: 0, bottom: 0, width: 28 },
     sliderFadeRight: { right: 0, width: 52, alignItems: "flex-end", justifyContent: "center", paddingRight: 10 },
     chipSliderContent: { flexDirection: "row", gap: 8, paddingHorizontal: 16 },
-    bulkRow: { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 16, marginTop: -4 },
     soloHint: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingHorizontal: 16, marginTop: 8 },
     iconBtn: { height: 32, width: 32, alignItems: "center", justifyContent: "center" },
 

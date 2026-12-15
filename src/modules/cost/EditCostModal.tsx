@@ -249,7 +249,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
         const e = validate(form, solo);
         if (Object.keys(e).length) {
             setShowErrors(true);
-            if (e.paidBy) scrollRef.current?.scrollTo({ y: 0, animated: true });
+            if (e.paidBy || e.sharedBy) scrollRef.current?.scrollTo({ y: 0, animated: true });
             return;
         }
         update.mutate(
@@ -272,7 +272,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
         );
     }
 
-    const itemHasError = !!(shown.name || shown.amount || shown.category || shown.sharedBy);
+    const itemHasError = !!(shown.name || shown.amount || shown.category);
     const busy = saving || loading;
 
     // "Added by Nav · edited by Omar" under the form
@@ -325,28 +325,46 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                         <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
                             {/* Details */}
                             <SectionHeader title="DETAILS" T={T} />
-                            <View style={[styles.card, { backgroundColor: T.card }, shown.paidBy ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
+                            <View style={[styles.card, { backgroundColor: T.card }]}>
                                 <DateRow valueYmd={form.date} onChangeYmd={(v) => set("date", v)} disabled={saving} isDark={isDark} T={T} />
-                                {canShare ? (
-                                    <>
-                                        <Separator T={T} />
+                            </View>
+
+                            {/* Who pays and who shares: just yours unless "Split with housemates" is on */}
+                            {canShare ? (
+                                <>
+                                    <SectionHeader title="WHO PAYS" T={T} />
+                                    <View
+                                        style={[
+                                            styles.card,
+                                            { backgroundColor: T.card },
+                                            shown.paidBy || shown.sharedBy ? { borderWidth: 1, borderColor: T.dangerSoft } : null,
+                                        ]}
+                                    >
                                         <ShareSwitchRow value={shared} onChange={setSharing} disabled={saving || moneyLocked} T={T} />
                                         <Expandable open={shared}>
-                                        <Separator T={T} />
-                                        <PaidByRow
-                                            members={chipMembers}
-                                            paidBy={form.paidBy}
-                                            onPaidBy={(id) => set("paidBy", id)}
-                                            error={shown.paidBy}
-                                            disabled={saving || moneyLocked}
-                                            T={T}
-                                        />
+                                            <Separator T={T} />
+                                            <PaidByRow
+                                                members={chipMembers}
+                                                paidBy={form.paidBy}
+                                                onPaidBy={(id) => set("paidBy", id)}
+                                                error={shown.paidBy}
+                                                disabled={saving || moneyLocked}
+                                                T={T}
+                                            />
+                                            <Separator T={T} />
+                                            <SharedByRow
+                                                members={chipMembers}
+                                                sharedBy={form.sharedBy}
+                                                onToggle={toggleShared}
+                                                onEveryone={() => set("sharedBy", members.map((m) => m._id))}
+                                                error={shown.sharedBy}
+                                                disabled={saving || moneyLocked}
+                                                T={T}
+                                            />
                                         </Expandable>
-                                    </>
-                                ) : null}
-                            </View>
-                            {canShare ? (
-                                moneyLocked ? null : <ShareHint shared={shared} what="cost" unsharing={initialShared && !shared} T={T} />
+                                    </View>
+                                    {moneyLocked ? null : <ShareHint shared={shared} what="cost" unsharing={initialShared && !shared} T={T} />}
+                                </>
                             ) : (
                                 <View style={styles.soloHint}>
                                     <Ionicons name="person-outline" size={14} color={T.muted} />
@@ -392,22 +410,6 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                                     </View>
                                 ) : null}
                                 <Separator T={T} />
-
-                                {/* Who shares it (opens with "Split with housemates") */}
-                                {canShare ? (
-                                    <Expandable open={shared}>
-                                        <SharedByRow
-                                            members={chipMembers}
-                                            sharedBy={form.sharedBy}
-                                            onToggle={toggleShared}
-                                            onEveryone={() => set("sharedBy", members.map((m) => m._id))}
-                                            error={shown.sharedBy}
-                                            disabled={saving || moneyLocked}
-                                            T={T}
-                                        />
-                                        <Separator T={T} />
-                                    </Expandable>
-                                ) : null}
 
                                 {/* Category + notes toggle */}
                                 <View style={styles.itemBottom}>

@@ -43,6 +43,7 @@ import { typography } from "../../theme/typography";
 import { accentAlpha, accentColor } from "../../theme/accent";
 import type { ParsedReceipt } from "../receipt/api";
 import { useReceiptScan, ReceiptScanSource } from "../receipt/useReceiptScan";
+import { ensureReceiptAiConsent } from "../receipt/aiConsent";
 import { PLAN_QUERY_KEY, useMyPlan } from "../plan/api";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -834,7 +835,9 @@ export default function AddCostModal({ open, onClose }: Props) {
         }
     }
 
-    function openScanMenu() {
+    async function openScanMenu() {
+        // Once per account: OK to send the receipt's text to DeepSeek? (Apple asks apps to ask first)
+        if (currentUserId && !(await ensureReceiptAiConsent(currentUserId))) return;
         if (Platform.OS === "ios") {
             ActionSheetIOS.showActionSheetWithOptions(
                 { title: "Scan receipt", options: ["Take photo", "Choose from gallery", "Cancel"], cancelButtonIndex: 2 },

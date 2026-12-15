@@ -50,9 +50,11 @@ type Props = {
     onSetUpPay: () => void;
     onOpenPays: () => void;
     showReceivedHeading: boolean;
+    /** No income at all: the empty state below the list offers "Set up your pay", so this card stays away */
+    hideSetUp?: boolean;
 };
 
-export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSetUpPay, onOpenPays, showReceivedHeading }: Props) {
+export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSetUpPay, onOpenPays, showReceivedHeading, hideSetUp }: Props) {
     // Several waiting: show the oldest, the rest behind "Show N more"
     const [showAllCards, setShowAllCards] = useState(false);
     const confirm = useConfirmIncome();
@@ -216,6 +218,7 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
 
             {/* ---------------- your pays: one row; the list and what's coming up open in a sheet ---------------- */}
             {pays.length === 0 && upcoming.length === 0 ? (
+                hideSetUp ? null : (
                 <Pressable onPress={onSetUpPay} style={({ pressed }) => [s.setupCard, card, { opacity: pressed ? 0.8 : 1 }]} accessibilityRole="button">
                     <View style={[s.setupIcon, { backgroundColor: T.accentSoft }]}>
                         <Ionicons name="calendar-outline" size={22} color={T.accent} />
@@ -228,6 +231,7 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
                     </View>
                     <Ionicons name="chevron-forward" size={16} color={T.placeholder} />
                 </Pressable>
+                )
             ) : (
                 <Pressable
                     onPress={onOpenPays}

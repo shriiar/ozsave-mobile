@@ -6,15 +6,28 @@
 // on iOS 26 this automatically gets the system's Liquid Glass look with no
 // custom styling needed here.
 import React, { useEffect, useRef } from "react";
-import { DynamicColorIOS } from "react-native";
+import { DynamicColorIOS, Platform } from "react-native";
 import { StatusBar } from "expo-status-bar";
-import { router, usePathname } from "expo-router";
+import { router, Tabs, usePathname } from "expo-router";
+import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { fireScrollToTop } from "../../lib/scrollToTop";
 import { usePushNotifications } from "../notifications/usePushNotifications";
+import { FloatingTabBar, FLOATING_TABS } from "./FloatingTabBar";
+
+// iPhones before iOS 26 have no liquid glass: there the native tab bar is the old flat, full-width one.
+// Those get our floating rounded blur bar instead, so every iPhone sees the same shape.
+const USE_FLOATING_BAR = (() => {
+  if (Platform.OS !== "ios") return false;
+  try {
+    return !isLiquidGlassAvailable();
+  } catch {
+    return true;
+  }
+})();
 
 const ROUTES = {
   home: "/dashboard",
@@ -83,6 +96,24 @@ export default function AppTabsLayout() {
     }
     lastRedirectRef.current = null;
   }, [loading, user, hasHouse, pathname]);
+
+  if (USE_FLOATING_BAR) {
+    return (
+      <>
+        <StatusBar style={isDark ? "light" : "dark"} translucent backgroundColor="transparent" />
+        <Tabs
+          screenOptions={{ headerShown: false }}
+          tabBar={(props) => (
+            <FloatingTabBar {...props} isDark={isDark} onReselect={(name) => fireScrollToTop(`/${name}`)} />
+          )}
+        >
+          {Object.entries(FLOATING_TABS).map(([name, tab]) => (
+            <Tabs.Screen key={name} name={name} options={{ title: tab.label }} />
+          ))}
+        </Tabs>
+      </>
+    );
+  }
 
   return (
     <>

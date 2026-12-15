@@ -200,7 +200,8 @@ export function SheetHeader({
 }: {
     title: string;
     onClose: () => void;
-    onSave: () => void;
+    /** Leave out for a sheet that only shows things (no Save button) */
+    onSave?: () => void;
     saving: boolean;
     saveDisabled?: boolean;
     saveLabel?: string;
@@ -215,11 +216,16 @@ export function SheetHeader({
                 </GlassView>
             </Pressable>
             <Text style={[typography.headline, { color: T.text }]}>{title}</Text>
-            <Pressable onPress={onSave} disabled={saving || saveDisabled} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
-                <GlassView isInteractive={!saving} tintColor={T.accent} colorScheme={isDark ? "dark" : "light"} style={styles.saveBtn}>
-                    {saving ? <ActivityIndicator color="#fff" size="small" /> : <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>{saveLabel}</Text>}
-                </GlassView>
-            </Pressable>
+            {onSave ? (
+                <Pressable onPress={onSave} disabled={saving || saveDisabled} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}>
+                    <GlassView isInteractive={!saving} tintColor={T.accent} colorScheme={isDark ? "dark" : "light"} style={styles.saveBtn}>
+                        {saving ? <ActivityIndicator color="#fff" size="small" /> : <Text style={[typography.subheadlineEmphasized, { color: "#fff" }]}>{saveLabel}</Text>}
+                    </GlassView>
+                </Pressable>
+            ) : (
+                // keeps the title centred
+                <View style={styles.closeBtn} />
+            )}
         </View>
     );
 }

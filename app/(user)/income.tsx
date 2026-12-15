@@ -37,6 +37,7 @@ import type { IncomeRow, Pay, WaitingIncome } from "@/src/modules/income/api";
 import { useIncomeOverview, useInfiniteIncomes } from "@/src/modules/income/hooks/useIncomeApi";
 import IncomeTop from "@/src/modules/income/IncomeTop";
 import PayModal from "@/src/modules/income/PayModal";
+import PaysSheet from "@/src/modules/income/PaysSheet";
 import ConfirmIncomeModal from "@/src/modules/income/ConfirmIncomeModal";
 import { useTokens } from "@/src/modules/cost/AddCostModal";
 import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
@@ -344,6 +345,7 @@ export default function IncomeScreen() {
     // Pay sheet: undefined = closed, null = set up a new one
     const [payOpen, setPayOpen] = useState<Pay | null | undefined>(undefined);
     const [different, setDifferent] = useState<WaitingIncome | null>(null);
+    const [paysOpen, setPaysOpen] = useState(false);
     const T = useTokens(isDark);
     const overview = useIncomeOverview();
     // Coming back to the tab: pick up paydays made since (only if the last look is over 30s old)
@@ -641,8 +643,8 @@ export default function IncomeScreen() {
                                 T={T}
                                 isDark={isDark}
                                 onDifferent={setDifferent}
-                                onOpenPay={(p) => setPayOpen(p)}
-                                onOpenIncome={openEdit}
+                                onSetUpPay={() => setPayOpen(null)}
+                                onOpenPays={() => setPaysOpen(true)}
                                 showReceivedHeading={rows.length > 0 || filtersActive}
                             />
                         }
@@ -718,6 +720,7 @@ export default function IncomeScreen() {
                 {/* keep your modals same as cost pattern */}
                 <AddIncomeModal open={addOpen} onClose={() => setAddOpen(false)} />
                 <PayModal open={payOpen !== undefined} pay={payOpen ?? null} onClose={() => setPayOpen(undefined)} />
+                <PaysSheet open={paysOpen} data={overview.data} onClose={() => setPaysOpen(false)} />
                 <ConfirmIncomeModal item={different} onClose={() => setDifferent(null)} />
                 <EditIncomeModal incomeId={editingId} open={!!editingId} onClose={() => setEditingId(null)} />
                 <DeleteIncomeModal

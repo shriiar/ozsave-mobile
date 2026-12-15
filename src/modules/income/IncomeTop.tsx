@@ -3,17 +3,18 @@
 // Top of the Income tab, above the list of money received:
 //   DID THESE ARRIVE?  one card per payday (or one-off money) whose day has come:
 //                      Received · Didn't get paid · "Different amount or date?"
-//   YOUR PAY           the pays you've set up (or a card to set one up)
-//   COMING UP          the next paydays and money dated ahead
+//   Your pays          one row ("Next: Uber Eats, Thu 17 Dec"); the pays and what's coming up open
+//                      in a sheet. With nothing set up yet, a card to set up your pay instead.
 import React, { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import Toast from "react-native-toast-message";
 
 import { typography } from "../../theme/typography";
-import type { IncomeOverview, Pay, WaitingIncome } from "./api";
+import type { IncomeOverview, WaitingIncome } from "./api";
 import { useConfirmIncome, useMissedIncome } from "./hooks/useIncomeApi";
-import { PER, dayName } from "./PayModal";
+import { dayName } from "./PayModal";
+import { comingLabel } from "./PaysSheet";
 import type { Tokens } from "../cost/AddCostModal";
 
 export function money(n: number) {
@@ -39,26 +40,18 @@ function dueLabel(ymd: string, today: string) {
     return `Due ${dayName(ymd)}`;
 }
 
-function comingLabel(ymd: string, today: string) {
-    const days = Math.round((Date.parse(ymd) - Date.parse(today)) / 86_400_000);
-    if (days === 1) return "Tomorrow";
-    if (days > 1 && days < 7) return `${dayName(ymd)} · in ${days} days`;
-    return dayName(ymd);
-}
-
 type Props = {
     data: IncomeOverview | undefined;
     loading: boolean;
     T: Tokens;
     isDark: boolean;
     onDifferent: (item: WaitingIncome) => void;
-    onOpenPay: (pay: Pay | null) => void;
-    onOpenIncome: (id: string) => void;
+    onSetUpPay: () => void;
+    onOpenPays: () => void;
     showReceivedHeading: boolean;
 };
 
-export default function IncomeTop({ data, loading, T, isDark, onDifferent, onOpenPay, onOpenIncome, showReceivedHeading }: Props) {
-    const [showAllComing, setShowAllComing] = useState(false);
+export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSetUpPay, onOpenPays, showReceivedHeading }: Props) {
     const [busyId, setBusyId] = useState<string | null>(null);
     const confirm = useConfirmIncome();
     const missed = useMissedIncome();
@@ -74,7 +67,6 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onOpe
 
     const { toConfirm, upcoming, pays, today } = data;
     const activePays = pays.filter((p) => !p.stopped);
-    const coming = showAllComing ? upcoming : upcoming.slice(0, 4);
 
     function received(item: WaitingIncome) {
         if (!item._id) return;
@@ -177,10 +169,9 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onOpe
                 </>
             ) : null}
 
-            {/* ---------------- your pay ---------------- */}
-            <Heading T={T} text={pays.length > 1 ? "YOUR PAYS" : "YOUR PAY"} />
-            {pays.length === 0 ? (
-                <Pressable onPress={() => onOpenPay(null)} style={({ pressed }) => [s.setupCard, card, { opacity: pressed ? 0.8 : 1 }]} accessibilityRole="button">
+            {/* ---------------- your pays: one row; the list and what's coming up open in a sheet ---------------- */}
+            {pays.length === 0 && upcoming.length === 0 ? (
+                <Pressable onPress={onSetUpPay} style={({ pressed }) => [s.setupCard, card, { opacity: pressed ? 0.8 : 1 }]} accessibilityRole="button">
                     <View style={[s.setupIcon, { backgroundColor: T.accentSoft }]}>
                         <Ionicons name="calendar-outline" size={22} color={T.accent} />
                     </View>
@@ -193,77 +184,25 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onOpe
                     <Ionicons name="chevron-forward" size={16} color={T.placeholder} />
                 </Pressable>
             ) : (
-                <View style={[s.group, card]}>
-                    {pays.map((p, i) => (
-                        <Pressable key={p._id} onPress={() => onOpenPay(p)} style={({ pressed }) => [s.row, pressed ? { backgroundColor: isDark ? "#2C2C2E" : "#E5E5EA" } : null]} accessibilityRole="button">
-                            {i > 0 ? <View style={[s.sep, { backgroundColor: T.separator }]} /> : null}
-                            <View style={[s.icon, { backgroundColor: p.stopped ? softBtn : T.accentSoft }]}>
-                                <Ionicons name="briefcase-outline" size={18} color={p.stopped ? T.muted : T.accent} />
-                            </View>
-                            <View style={{ flex: 1, minWidth: 0 }}>
-                                <Text style={[typography.body, { color: p.stopped ? T.muted : T.text, fontWeight: "500" }]} numberOfLines={1}>
-                                    {p.name}
-                                </Text>
-                                <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]} numberOfLines={1}>
-                                    {p.stopped
-                                        ? `Stopped · was ${moneyShort(p.amount)} ${PER[p.frequency]}`
-                                        : `${moneyShort(p.amount)} ${PER[p.frequency]}${p.nextPayday ? ` · next ${dayName(p.nextPayday)}` : ""}`}
-                                </Text>
-                            </View>
-                            <Ionicons name="chevron-forward" size={16} color={T.placeholder} />
-                        </Pressable>
-                    ))}
-                    <Pressable onPress={() => onOpenPay(null)} style={({ pressed }) => [s.row, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
-                        <View style={[s.sep, { backgroundColor: T.separator }]} />
-                        <View style={[s.icon, { backgroundColor: "transparent" }]}>
-                            <Ionicons name="add-circle" size={22} color={T.accent} />
-                        </View>
-                        <Text style={[typography.body, { color: T.accent, flex: 1 }]}>{activePays.length ? "Add another pay" : "Set up a pay"}</Text>
-                    </Pressable>
-                </View>
-            )}
-
-            {/* ---------------- coming up ---------------- */}
-            {upcoming.length ? (
-                <>
-                    <Heading T={T} text="COMING UP" />
-                    <View style={[s.group, card]}>
-                        {coming.map((u, i) => {
-                            const pay = u.pay ? pays.find((p) => p._id === u.pay) ?? null : null;
-                            return (
-                                <Pressable
-                                    key={`${u._id ?? u.pay}-${u.date}`}
-                                    onPress={() => (u._id ? onOpenIncome(u._id) : pay ? onOpenPay(pay) : undefined)}
-                                    style={({ pressed }) => [s.row, pressed ? { backgroundColor: isDark ? "#2C2C2E" : "#E5E5EA" } : null]}
-                                    accessibilityRole="button"
-                                >
-                                    {i > 0 ? <View style={[s.sep, { backgroundColor: T.separator }]} /> : null}
-                                    <View style={[s.icon, { backgroundColor: softBtn }]}>
-                                        <Ionicons name={u.pay ? "time-outline" : "gift-outline"} size={17} color={T.muted} />
-                                    </View>
-                                    <View style={{ flex: 1, minWidth: 0 }}>
-                                        <Text style={[typography.body, { color: T.text }]} numberOfLines={1}>
-                                            {u.name}
-                                        </Text>
-                                        <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]} numberOfLines={1}>
-                                            {comingLabel(u.date, today)}
-                                        </Text>
-                                    </View>
-                                    <Text style={[typography.body, { color: T.muted, fontVariant: ["tabular-nums"] }]}>{money(u.amount)}</Text>
-                                </Pressable>
-                            );
-                        })}
-                        {upcoming.length > 4 ? (
-                            <Pressable onPress={() => setShowAllComing((v) => !v)} style={({ pressed }) => [s.row, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
-                                <View style={[s.sep, { backgroundColor: T.separator }]} />
-                                <Text style={[typography.body, { color: T.accent, flex: 1, textAlign: "center" }]}>
-                                    {showAllComing ? "Show less" : `Show all ${upcoming.length}`}
-                                </Text>
-                            </Pressable>
-                        ) : null}
+                <Pressable
+                    onPress={onOpenPays}
+                    style={({ pressed }) => [s.group, s.row, card, pressed ? { backgroundColor: isDark ? "#2C2C2E" : "#E5E5EA" } : null]}
+                    accessibilityRole="button"
+                >
+                    <View style={[s.icon, { backgroundColor: T.accentSoft }]}>
+                        <Ionicons name="briefcase-outline" size={18} color={T.accent} />
                     </View>
-                </>
-            ) : null}
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={[typography.body, { color: T.text, fontWeight: "500" }]} numberOfLines={1}>
+                            {pays.length === 0 ? "Coming up" : activePays.length === 1 && pays.length === 1 ? "Your pay" : `Your pays (${pays.length})`}
+                        </Text>
+                        <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]} numberOfLines={1}>
+                            {upcoming[0] ? `Next: ${upcoming[0].name}, ${comingLabel(upcoming[0].date, today)}` : "Nothing coming up"}
+                        </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={16} color={T.placeholder} />
+                </Pressable>
+            )}
 
             {showReceivedHeading ? <Heading T={T} text="RECEIVED" /> : null}
         </View>

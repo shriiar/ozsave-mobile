@@ -1,16 +1,19 @@
 // app/(user)/profile/index.tsx
 //
 // Profile: a short page of rows, like the iPhone's Settings. Each opens its own page:
-//   your card → Account (Log out, Delete account) · HOUSE → House (code, members, requests, Leave house)
-//   · SETTINGS: Appearance → its page, Notifications (switch), Privacy Policy
+//   your card → Account (Delete account) · HOUSE → House (code, members, requests, Leave house)
+//   · APPEARANCE (picker) · NOTIFICATIONS · Privacy Policy · Log out at the bottom
 import React from "react";
-import { View, Text, Image, Pressable, StyleSheet, ScrollView } from "react-native";
+import { View, Text, Image, Pressable, StyleSheet, ScrollView, ActionSheetIOS, Alert, Platform } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 
+import { useAuth } from "../../../src/context/AuthContext";
+import { useBlocking } from "../../../src/components/BlockingOverlay";
 import { useTheme } from "../../../src/context/ThemeContext";
+import { AppearancePicker } from "../../../src/components/AppearancePicker";
 import { NotificationsToggle } from "../../../src/modules/notifications/NotificationsToggle";
 import { HouseApi } from "../../../src/modules/house/api";
 import { typography } from "../../../src/theme/typography";
@@ -19,19 +22,20 @@ import { useScreenActive } from "../../../src/hooks/useScreenActive";
 import { useRemountOnThemeRefocus } from "../../../src/hooks/useRemountOnThemeRefocus";
 import { openPrivacyPolicy } from "../../../src/lib/legal";
 import { SectionHeader, Separator, useTokens } from "../../../src/modules/cost/AddCostModal";
-import { Avatar, NavRow, profileStyles, useHouseInfo } from "../../../src/modules/profile/ProfileUI";
-
-const LOOK_LABEL = { system: "Automatic", light: "Light", dark: "Dark" } as const;
+import { Avatar, DangerRow, NavRow, profileStyles, useHouseInfo } from "../../../src/modules/profile/ProfileUI";
 
 export default function ProfileScreen() {
     const { user, house, isAdmin, members } = useHouseInfo();
-    const { theme, resolvedTheme } = useTheme();
+    const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
     const insets = useSafeAreaInsets();
     const scrollRef = useScrollToTop<ScrollView>("/profile");
     const remountKey = useRemountOnThemeRefocus();
     const { isActiveScreen } = useScreenActive();
+    const { logout } = useAuth();
+    // Logging out freezes the whole app until it's done
+    const blocking = useBlocking();
 
     // People asking to join (admin only): shown here as a count so they aren't missed
     const { data: requests = [] } = useQuery({
@@ -41,6 +45,38 @@ export default function ProfileScreen() {
         refetchInterval: isActiveScreen ? 30_000 : false,
         refetchIntervalInBackground: false,
     });
+
+    async function performLogout() {
+        try {
+            await blocking.run("Logging out…", async () => {
+                try {
+                    await logout();
+                } finally {
+                    router.replace("/(auth)/login" as any);
+                }
+            });
+        } catch {
+            // Signed out on this phone either way
+        }
+    }
+
+    function handleLogout() {
+        const title = "Log out";
+        const message = "Are you sure you want to log out?";
+        if (Platform.OS === "ios") {
+            ActionSheetIOS.showActionSheetWithOptions(
+                { title, message, options: ["Log out", "Cancel"], destructiveButtonIndex: 0, cancelButtonIndex: 1 },
+                (i) => {
+                    if (i === 0) performLogout();
+                }
+            );
+        } else {
+            Alert.alert(title, message, [
+                { text: "Cancel", style: "cancel" },
+                { text: "Log out", style: "destructive", onPress: () => performLogout() },
+            ]);
+        }
+    }
 
     if (!user) return null;
 
@@ -114,18 +150,13 @@ export default function ProfileScreen() {
                     )}
                 </View>
 
-                {/* Settings */}
-                <SectionHeader title="SETTINGS" T={T} />
+                {/* Appearance */}
+                <SectionHeader title="APPEARANCE" T={T} />
+                <AppearancePicker />
+
+                {/* Notifications */}
+                <SectionHeader title="NOTIFICATIONS" T={T} />
                 <View style={[profileStyles.card, { backgroundColor: T.card }]}>
-                    <NavRow
-                        icon="contrast"
-                        tint="#5856D6"
-                        label="Appearance"
-                        value={LOOK_LABEL[theme as keyof typeof LOOK_LABEL] ?? undefined}
-                        onPress={() => router.push("/profile/appearance" as any)}
-                        T={T}
-                    />
-                    <Separator T={T} inset={58} />
                     <View style={styles.row}>
                         <View style={[styles.iconSquare, { backgroundColor: "#FF3B30" }]}>
                             <Ionicons name="notifications" size={15} color="#FFFFFF" />
@@ -133,12 +164,20 @@ export default function ProfileScreen() {
                         <Text style={[typography.body, { color: T.text, flex: 1 }]}>Notifications</Text>
                         <NotificationsToggle />
                     </View>
-                    <Separator T={T} inset={58} />
-                    <NavRow icon="hand-left" tint="#8E8E93" label="Privacy Policy" onPress={openPrivacyPolicy} T={T} />
                 </View>
                 <Text style={[typography.footnote, { color: T.muted }, profileStyles.footnote]}>
-                    Notifications: when someone adds, changes or deletes a cost or bill you're on, for payments to confirm, and for house requests.
+                    When someone adds, changes or deletes a cost or bill you're on, for payments to confirm, and for house requests.
                 </Text>
+
+                {/* Privacy policy */}
+                <View style={[profileStyles.card, { backgroundColor: T.card, marginTop: 12 }]}>
+                    <NavRow icon="hand-left" tint="#8E8E93" label="Privacy Policy" onPress={openPrivacyPolicy} T={T} />
+                </View>
+
+                {/* Log out: at the bottom of the page */}
+                <View style={[profileStyles.card, { backgroundColor: T.card, marginTop: 12 }]}>
+                    <DangerRow label="Log out" onPress={handleLogout} T={T} />
+                </View>
             </ScrollView>
         </View>
     );

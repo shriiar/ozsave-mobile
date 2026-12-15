@@ -1,10 +1,10 @@
 // app/(user)/profile/account.tsx
 //
-// Account, opened by tapping your card on Profile: who you are, Log out, and Delete account.
-// Logging out and deleting the account freeze the whole app until they're done.
+// Account, opened by tapping your card on Profile: who you are, and Delete account.
+// Deleting the account freezes the whole app until it's done. (Log out is at the bottom of Profile.)
 import React, { useState } from "react";
 import Toast from "react-native-toast-message";
-import { View, Text, Image, ScrollView, ActionSheetIOS, Alert, Platform } from "react-native";
+import { View, Text, Image, ScrollView, Alert, Platform } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -101,39 +101,6 @@ export default function AccountScreen() {
         ]);
     }
 
-    // ---- Log out ----
-    async function performLogout() {
-        try {
-            await blocking.run("Logging out…", async () => {
-                try {
-                    await logout();
-                } finally {
-                    router.replace("/(auth)/login" as any);
-                }
-            });
-        } catch {
-            // Signed out on this phone either way
-        }
-    }
-
-    function handleLogout() {
-        const title = "Log out";
-        const message = "Are you sure you want to log out?";
-        if (Platform.OS === "ios") {
-            ActionSheetIOS.showActionSheetWithOptions(
-                { title, message, options: ["Log out", "Cancel"], destructiveButtonIndex: 0, cancelButtonIndex: 1 },
-                (i) => {
-                    if (i === 0) performLogout();
-                }
-            );
-        } else {
-            Alert.alert(title, message, [
-                { text: "Cancel", style: "cancel" },
-                { text: "Log out", style: "destructive", onPress: () => performLogout() },
-            ]);
-        }
-    }
-
     if (!user) return null;
 
     return (
@@ -163,10 +130,6 @@ export default function AccountScreen() {
                             <Text style={[typography.caption1, { color: T.accent, fontWeight: "600" }]}>Admin of {houseName}</Text>
                         </View>
                     ) : null}
-                </View>
-
-                <View style={[profileStyles.card, { backgroundColor: T.card, marginTop: 12 }]}>
-                    <DangerRow label="Log out" onPress={handleLogout} T={T} />
                 </View>
 
                 <SectionHeader title="DELETE ACCOUNT" T={T} />

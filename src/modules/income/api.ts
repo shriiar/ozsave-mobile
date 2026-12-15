@@ -14,6 +14,9 @@ export type IncomeRow = {
   source: IncomeSource;
   incomeType?: IncomeType;
   tags: string[];
+  pay?: string | null;
+  payday?: string | null;
+  notes?: string | null;
 };
 
 export type IncomesCursorResponse = {
@@ -28,6 +31,7 @@ export type IncomesCursorResponse = {
 export type GetIncomesCursorParams = {
   cursor?: string;
   limit?: number;
+  status?: "received" | "pending" | "missed" | "all";
 
   source?: IncomeSource;
   incomeType?: IncomeType;
@@ -65,6 +69,8 @@ export type FullIncome = {
   incomeType?: IncomeType;
   tags: string[];
   notes?: string | null;
+  pay?: string | null;
+  payday?: string | null;
 
   addedBy: { _id: string; name: string; email: string };
   updatedBy: { _id: string; name: string; email: string };
@@ -146,5 +152,77 @@ export const IncomeApi = {
 
   deleteIncome(id: string) {
     return apiRequest("DELETE", `/income/delete/${id}`);
+  },
+};
+/* ---------------- pays that repeat, and confirming paydays ---------------- */
+
+export type PayFrequency = "weekly" | "fortnightly" | "monthly";
+
+export type Pay = {
+  _id: string;
+  name: string;
+  amount: number;
+  frequency: PayFrequency;
+  notes: string | null;
+  stopped: boolean;
+  stoppedOn: string | null;
+  nextPayday: string | null; // YYYY-MM-DD
+};
+
+/** A payday or one-off money that isn't received yet */
+export type WaitingIncome = {
+  _id: string | null; // null = a payday worked out ahead, not made yet
+  name: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  payday: string | null;
+  pay: string | null;
+  notes: string | null;
+  status: IncomeStatus;
+  projected?: boolean;
+};
+
+export type IncomeOverview = {
+  today: string;
+  toConfirm: WaitingIncome[];
+  toConfirmTotal: number;
+  upcoming: WaitingIncome[];
+  pays: Pay[];
+};
+
+export type PayPayload = {
+  name: string;
+  amount: number;
+  frequency: PayFrequency;
+  nextPayday: string;
+  notes?: string | null;
+};
+
+export const PayApi = {
+  overview() {
+    return apiRequest<ApiEnvelope<IncomeOverview>>("GET", "/income/overview").then((r) => r.data);
+  },
+  addPay(payload: PayPayload) {
+    return apiRequest<ApiEnvelope<Pay>>("POST", "/income/pays", payload).then((r) => r.data);
+  },
+  editPay(id: string, payload: Partial<PayPayload>) {
+    return apiRequest<ApiEnvelope<Pay>>("PUT", `/income/pays/${id}`, payload).then((r) => r.data);
+  },
+  stopPay(id: string) {
+    return apiRequest<ApiEnvelope<Pay>>("POST", `/income/pays/${id}/stop`).then((r) => r.data);
+  },
+  resumePay(id: string, nextPayday: string) {
+    return apiRequest<ApiEnvelope<Pay>>("POST", `/income/pays/${id}/resume`, { nextPayday }).then((r) => r.data);
+  },
+  deletePay(id: string) {
+    return apiRequest("DELETE", `/income/pays/${id}`);
+  },
+  /** It arrived (optionally another amount, date or a note) */
+  confirm(id: string, payload: { amount?: number; date?: string; notes?: string | null } = {}) {
+    return apiRequest("POST", `/income/confirm/${id}`, payload);
+  },
+  /** Didn't get paid */
+  missed(id: string, payload: { notes?: string | null } = {}) {
+    return apiRequest("POST", `/income/missed/${id}`, payload);
   },
 };

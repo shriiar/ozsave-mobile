@@ -1,7 +1,7 @@
 // src/modules/income/IncomeFilterModal.tsx
 //
 // Income filters in the same grouped style as the cost filter (built from the same pieces):
-//   SHOW: Received / Expected, type chips, date range · SORT segments
+//   SHOW: date range · SORT segments (the list is income you've received)
 import React from "react";
 import { Modal, Pressable, ScrollView, Text, View, StyleSheet } from "react-native";
 import { GlassView } from "expo-glass-effect";
@@ -10,15 +10,11 @@ import { useTheme } from "@/src/context/ThemeContext";
 import { DateRangePicker } from "@/src/components/DateRangePicker";
 import { typography } from "@/src/theme/typography";
 import { Expandable, SectionHeader, Separator, costFormStyles, useTokens } from "../cost/AddCostModal";
-import { TypeChips, incomeFormStyles } from "./AddIncomeModal";
-import type { IncomeSource, IncomeType } from "./api";
 
 export type SortBy = "date" | "amount" | "name";
 export type SortOrder = 1 | -1;
 
 export type IncomeFiltersDraft = {
-    source: IncomeSource | "all";
-    incomeType: IncomeType | "all";
     from: string; // YYYY-MM-DD
     to: string; // YYYY-MM-DD
     sortBy: SortBy;
@@ -33,13 +29,6 @@ type Props = {
     onClear: () => void;
     onClose: () => void;
 };
-
-// "Received" is what the API calls manual; "Expected" is estimate
-const KIND_OPTIONS: { key: IncomeSource | "all"; label: string }[] = [
-    { key: "all", label: "All" },
-    { key: "manual", label: "Received" },
-    { key: "estimate", label: "Expected" },
-];
 
 const SORT_OPTIONS: { key: SortBy; label: string }[] = [
     { key: "date", label: "Date" },
@@ -78,8 +67,6 @@ export default function IncomeFilterModal({ open, draft, setDraft, onApply, onCl
     }, [open]);
 
     const anythingSet =
-        draft.source !== "all" ||
-        draft.incomeType !== "all" ||
         !!draft.from ||
         draft.sortBy !== "date" ||
         draft.sortOrder !== -1;
@@ -113,38 +100,9 @@ export default function IncomeFilterModal({ open, draft, setDraft, onApply, onCl
 
                 <ScrollView style={{ flex: 1 }} contentContainerStyle={costFormStyles.body} keyboardShouldPersistTaps="handled">
 
-                    {/* Received or expected, type, date */}
+                    {/* Date */}
                     <SectionHeader title="SHOW" T={T} />
                     <View style={[costFormStyles.card, { backgroundColor: T.card }]}>
-                        <View style={styles.segmentRow}>
-                            <View style={[styles.segment, { backgroundColor: T.chip }]}>
-                                {KIND_OPTIONS.map((o) => {
-                                    const active = draft.source === o.key;
-                                    return (
-                                        <Pressable
-                                            key={o.key}
-                                            onPress={() => set({ source: o.key })}
-                                            style={[styles.segmentItem, active ? { backgroundColor: T.accentSoft } : null]}
-                                        >
-                                            <Text style={[typography.footnoteEmphasized, { color: active ? T.accent : T.text }]}>{o.label}</Text>
-                                        </Pressable>
-                                    );
-                                })}
-                            </View>
-                        </View>
-                        <Separator T={T} />
-                        <View style={incomeFormStyles.typeBlock}>
-                            <Text style={[costFormStyles.rowLabel, { color: T.text }]}>Type</Text>
-                            <TypeChips<IncomeType | "all">
-                                value={draft.incomeType}
-                                onChange={(t) => set({ incomeType: t })}
-                                disabled={false}
-                                isDark={isDark}
-                                T={T}
-                                allLabel="Any"
-                            />
-                        </View>
-                        <Separator T={T} />
                         <Pressable
                             onPress={() => setCalendarOpen((v) => !v)}
                             style={({ pressed }) => [costFormStyles.row, { opacity: pressed ? 0.6 : 1 }]}

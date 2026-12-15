@@ -17,41 +17,24 @@ export function IncomeInsightsCard({ data }: Props) {
   const points: Insight[] = useMemo(() => {
     if (!m) return [];
 
+    // Plain words; no "log your income every day" nudges: paydays come by themselves now.
     const out: Insight[] = [];
     const covC = m?.coverage?.confirmedPct;
     const covP = m?.coverage?.projectedPct;
-    const rel = m?.reliability?.confirmedRatioPct;
-    const missing = Number(m?.missingManualDays ?? 0);
-
-    if (rel !== null && rel !== undefined) {
-      out.push({
-        title: "Income reliability",
-        detail: `${rel}% manual vs estimate.`,
-        severity: rel >= 70 ? "good" : rel >= 40 ? "warn" : "bad",
-      });
-    }
 
     if (covC !== null && covC !== undefined) {
       out.push({
-        title: "Confirmed coverage",
-        detail: `Manual income covers ${covC}% of costs.`,
+        title: "Income vs spending",
+        detail: `What you've received covers ${covC}% of what you spent.`,
         severity: covC >= 100 ? "good" : covC >= 80 ? "warn" : "bad",
       });
     }
 
-    if (covP !== null && covP !== undefined) {
+    if (covP !== null && covP !== undefined && covP !== covC) {
       out.push({
-        title: "Projected coverage",
-        detail: `Manual+estimate covers ${covP}% of costs.`,
+        title: "With pay still to come",
+        detail: `Counting pay not in yet, it covers ${covP}%.`,
         severity: covP >= 100 ? "good" : covP >= 80 ? "warn" : "bad",
-      });
-    }
-
-    if (missing > 0) {
-      out.push({
-        title: "Missing manual income logs",
-        detail: `${missing} day(s) had 0 manual income.`,
-        severity: missing >= 5 ? "bad" : "warn",
       });
     }
 

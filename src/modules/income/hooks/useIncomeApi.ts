@@ -11,6 +11,8 @@ import {
   GetIncomesCursorParams,
   GetIncomesParams,
   IncomeApi,
+  PayApi,
+  type PayPayload,
 } from "../api";
 
 /** keep your existing useIncomes/useIncome if you still want them */
@@ -21,6 +23,7 @@ export function useInfiniteIncomes(params: Omit<GetIncomesCursorParams, "cursor"
   const keyParams = useMemo(
     () => ({
       limit: params.limit ?? 10,
+      status: params.status,
       source: params.source,
       incomeType: params.incomeType,
       from: params.from,
@@ -30,6 +33,7 @@ export function useInfiniteIncomes(params: Omit<GetIncomesCursorParams, "cursor"
     }),
     [
       params.limit,
+      params.status,
       params.source,
       params.incomeType,
       params.from,
@@ -145,6 +149,7 @@ export function useAddIncome() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["incomes"], exact: false }),
         queryClient.invalidateQueries({ queryKey: ["incomes-infinite"], exact: false }),
+        queryClient.invalidateQueries({ queryKey: ["income-overview"] }),
         invalidateDashboard(queryClient),
       ]);
     },
@@ -162,6 +167,7 @@ export function useUpdateIncome() {
         queryClient.invalidateQueries({ queryKey: ["incomes"], exact: false }),
         queryClient.invalidateQueries({ queryKey: ["incomes-infinite"], exact: false }),
         queryClient.invalidateQueries({ queryKey: ["income", vars.id], exact: true }),
+        queryClient.invalidateQueries({ queryKey: ["income-overview"] }),
         invalidateDashboard(queryClient),
       ]);
     },
@@ -178,9 +184,49 @@ export function useDeleteIncome() {
         queryClient.invalidateQueries({ queryKey: ["incomes"], exact: false }),
         // No reload here: the list folds the row away, then drops it from the cache itself
         queryClient.invalidateQueries({ queryKey: ["incomes-infinite"], exact: false, refetchType: "none" }),
+        queryClient.invalidateQueries({ queryKey: ["income-overview"] }),
         invalidateDashboard(queryClient),
         queryClient.removeQueries({ queryKey: ["income", id], exact: true }),
       ]);
     },
   });
 }
+
+/* ---------------- pays and paydays ---------------- */
+
+/** Top of the Income tab: paydays to confirm, what's still to come, and the person's pays */
+export function useIncomeOverview() {
+  return useQuery({
+    queryKey: ["income-overview"],
+    queryFn: () => PayApi.overview(),
+    staleTime: 30_000,
+    // Paydays are made on the server (hourly), so look again whenever the app comes back to the front
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** Anything that changes pays or paydays refreshes the Income tab and the dashboard */
+function usePayMutation<V>(fn: (v: V) => Promise<unknown>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["income-overview"] }),
+        queryClient.invalidateQueries({ queryKey: ["incomes-infinite"], exact: false }),
+        invalidateDashboard(queryClient),
+      ]);
+    },
+  });
+}
+
+export const useAddPay = () => usePayMutation((p: PayPayload) => PayApi.addPay(p));
+export const useEditPay = () => usePayMutation((v: { id: string; payload: Partial<PayPayload> }) => PayApi.editPay(v.id, v.payload));
+export const useStopPay = () => usePayMutation((id: string) => PayApi.stopPay(id));
+export const useResumePay = () => usePayMutation((v: { id: string; nextPayday: string }) => PayApi.resumePay(v.id, v.nextPayday));
+export const useDeletePay = () => usePayMutation((id: string) => PayApi.deletePay(id));
+export const useConfirmIncome = () =>
+  usePayMutation((v: { id: string; amount?: number; date?: string; notes?: string | null }) =>
+    PayApi.confirm(v.id, { amount: v.amount, date: v.date, notes: v.notes })
+  );
+export const useMissedIncome = () => usePayMutation((v: { id: string; notes?: string | null }) => PayApi.missed(v.id, { notes: v.notes }));

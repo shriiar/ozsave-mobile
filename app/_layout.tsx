@@ -14,6 +14,10 @@ import { ThemeProvider, useTheme } from "../src/context/ThemeContext";
 import Toast from "react-native-toast-message";
 import { createToastConfig } from "../src/components/toastConfig";
 import { queryClient, initQueryPersistence } from "../src/lib/queryClient";
+import { setupReactQueryAppState } from "../src/config/reactQueryFocus";
+
+// Lets queries that ask for it (refetchOnWindowFocus) reload when the app comes back to the front
+setupReactQueryAppState();
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 

@@ -240,7 +240,7 @@ export const BillingSavingsPlannerCard = memo(function BillingSavingsPlannerCard
                                 <View style={{ flex: 1 }}>
                                     <Text style={[typography.body, { color: T.text }]}>After bills</Text>
                                     <Text style={[typography.caption1, { color: T.muted }]}>
-                                        Income, minus spending and bills left
+                                        This month's pay (including pay still to come), minus spending and bills left
                                     </Text>
                                 </View>
                                 <Text style={[typography.bodyEmphasized, styles.num, { color: buffer < 0 ? T.red : T.green }]}>

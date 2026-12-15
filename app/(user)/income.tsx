@@ -4,8 +4,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
 import { loadErrorDetail } from "../../src/lib/loadError";
 import {
+    ActionSheetIOS,
     ActivityIndicator,
+    Alert,
     Animated,
+    Platform,
     FlatList,
     Pressable,
     RefreshControl,
@@ -30,8 +33,12 @@ import { useAuth } from "@/src/context/AuthContext";
 import { typography } from "@/src/theme/typography";
 import { accentColor } from "@/src/theme/accent";
 
-import type { IncomeRow, IncomeSource, IncomeType } from "@/src/modules/income/api";
-import { useInfiniteIncomes, useUpdateIncome } from "@/src/modules/income/hooks/useIncomeApi";
+import type { IncomeRow, Pay, WaitingIncome } from "@/src/modules/income/api";
+import { useIncomeOverview, useInfiniteIncomes } from "@/src/modules/income/hooks/useIncomeApi";
+import IncomeTop from "@/src/modules/income/IncomeTop";
+import PayModal from "@/src/modules/income/PayModal";
+import ConfirmIncomeModal from "@/src/modules/income/ConfirmIncomeModal";
+import { useTokens } from "@/src/modules/cost/AddCostModal";
 import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
 import IncomeFilterModal, { IncomeFiltersDraft } from "@/src/modules/income/IncomeFilterModal";
@@ -50,12 +57,6 @@ function money(n: number) {
     if (!Number.isFinite(n)) return "$0.00";
     return `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
-
-const TYPE_STYLE: Record<IncomeType, { label: string; light: string; dark: string }> = {
-    tfn: { label: "TFN", light: "#D63384", dark: "#F0559E" },
-    abn: { label: "ABN", light: "#7C3AED", dark: "#9D6BFF" },
-    cash: { label: "Cash", light: "#30B0C7", dark: "#40C8E0" },
-};
 
 /** Local calendar day, for grouping rows under day headings. */
 function dayKey(iso: string) {
@@ -80,18 +81,9 @@ function dayLabel(iso: string) {
 function shortDate(iso: string) {
     return new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
 }
-function endOfToday() {
-    const d = new Date();
-    d.setHours(23, 59, 59, 999);
-    return d.getTime();
-}
-/** Expected income dated after today goes in one "Upcoming" group instead of under future days. */
-function isUpcoming(item: IncomeRow) {
-    return item.source === "estimate" && new Date(item.date).getTime() > endOfToday();
-}
-/** Which heading group a row belongs to when the list is sorted by date. */
+/** Which day heading a row belongs under when the list is sorted by date. */
 function groupKey(item: IncomeRow) {
-    return isUpcoming(item) ? "upcoming" : dayKey(item.date);
+    return dayKey(item.date);
 }
 
 /**
@@ -110,12 +102,19 @@ function IncomeEmptyState({
     onClearFilters: () => void;
 }) {
     const accent = accentColor(isDark);
+    if (!filtered) {
+        // The pay card above invites setting up a pay; here just say what will show
+        return (
+            <Text style={[typography.footnote, { color: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)", textAlign: "center", marginTop: 18, paddingHorizontal: 24 }]}>
+                Money you've received shows here, newest first. Add one-off money with the + button.
+            </Text>
+        );
+    }
     const card = isDark ? "#1C1C1E" : "#FFFFFF";
     const bar = isDark ? "rgba(255,255,255,0.10)" : "rgba(60,60,67,0.10)";
     const barSoft = isDark ? "rgba(255,255,255,0.06)" : "rgba(60,60,67,0.06)";
     const text = isDark ? "#FFFFFF" : "#000000";
     const muted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
-    // Placeholder rows tinted with the TFN, ABN and Cash colours
     const ghostRows = [
         { tint: "#D63384", name: 104, sub: 64, amt: 44 },
         { tint: "#7C3AED", name: 80, sub: 88, amt: 36 },
@@ -144,12 +143,12 @@ function IncomeEmptyState({
             </View>
 
             <Text style={[typography.title3, { color: text, fontWeight: "600", textAlign: "center" }]}>
-                {filtered ? "No matching income" : "No income yet"}
+                {filtered ? "Nothing in these dates" : "No income yet"}
             </Text>
             <Text style={[typography.subheadline, { color: muted, textAlign: "center", marginTop: 6, maxWidth: 280 }]}>
                 {filtered
-                    ? "Nothing fits these filters. Try a wider date range or another type."
-                    : "Pay you've received or expect will show up here."}
+                    ? "Nothing received in these dates. Try a wider range."
+                    : "Money you've received will show up here."}
             </Text>
 
             <Pressable
@@ -172,7 +171,6 @@ function IncomeCard({
     showDate,
     onPress,
     onDelete,
-    onMarkReceived,
     onSwipeStart,
     onSwipeOpen,
     onSwipeClose,
@@ -188,7 +186,6 @@ function IncomeCard({
     showDate: boolean;
     onPress: (id: string) => void;
     onDelete: (id: string, name: string) => void;
-    onMarkReceived: (item: IncomeRow) => void;
     onSwipeStart: (id: string) => void;
     onSwipeOpen: (id: string, closeFn: () => void) => void;
     onSwipeClose: (id: string) => void;
@@ -211,11 +208,10 @@ function IncomeCard({
         [isDark]
     );
 
-    const expected = item.source === "estimate";
-    const type = item.incomeType ? TYPE_STYLE[item.incomeType] : null;
-    const typeColor = type ? (isDark ? type.dark : type.light) : isDark ? "#8E8E93" : "#8E8E93";
-    const kind = expected ? "Expected" : item.source === "import" ? "Imported" : "Received";
-    const second = [kind, showDate ? shortDate(item.date) : "", item.tags?.length ? item.tags.join(", ") : ""].filter(Boolean).join(" · ");
+    const fromPay = !!item.pay;
+    const iconBg = isDark ? "rgba(48,209,88,0.22)" : "rgba(52,199,89,0.16)";
+    const iconFg = isDark ? "#30D158" : "#248A3D";
+    const second = [fromPay ? "Pay" : "One-off", showDate ? shortDate(item.date) : "", item.notes ?? ""].filter(Boolean).join(" · ");
 
     function renderRightActions(progress: Animated.AnimatedInterpolation<number>, _dragX: Animated.AnimatedInterpolation<number>) {
         // Only transform (scale/translateX) — never opacity here. Opacity on
@@ -225,29 +221,7 @@ function IncomeCard({
         const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [18, 0], extrapolate: "clamp" });
 
         return (
-            <View style={[styles.swipeActionsWrap, expected ? { width: 128 } : null]}>
-                {expected ? (
-                    <Animated.View style={[styles.deleteAction, { transform: [{ translateX }, { scale }] }]}>
-                        <Pressable
-                            onPress={() => {
-                                closeSelf();
-                                onMarkReceived(item);
-                            }}
-                            style={({ pressed }) => [{ opacity: pressed ? 0.86 : 1 }]}
-                            hitSlop={6}
-                            accessibilityLabel={`Mark ${item.name} as received`}
-                        >
-                            <GlassView
-                                isInteractive
-                                tintColor="rgba(52,199,89,0.95)"
-                                colorScheme={isDark ? "dark" : "light"}
-                                style={styles.deleteBtn}
-                            >
-                                <Ionicons name="checkmark" size={20} color="#fff" />
-                            </GlassView>
-                        </Pressable>
-                    </Animated.View>
-                ) : null}
+            <View style={styles.swipeActionsWrap}>
                 <Animated.View style={[styles.deleteAction, { transform: [{ translateX }, { scale }] }]}>
                     <Pressable
                         onPress={() => {
@@ -319,14 +293,8 @@ function IncomeCard({
                     {/* hairline between rows of the same group, inset past the icon like iOS lists */}
                     {!isFirst ? <View style={[styles.rowSeparator, { backgroundColor: T.separator }]} /> : null}
 
-                    <View style={[styles.typeIcon, { backgroundColor: typeColor }]}>
-                        {item.incomeType === "cash" ? (
-                            <Ionicons name="cash-outline" size={18} color="#FFFFFF" />
-                        ) : type ? (
-                            <Text style={styles.typeIconText}>{type.label}</Text>
-                        ) : (
-                            <Ionicons name="help" size={16} color="#FFFFFF" />
-                        )}
+                    <View style={[styles.typeIcon, { backgroundColor: iconBg }]}>
+                        <Ionicons name={fromPay ? "briefcase-outline" : "gift-outline"} size={17} color={iconFg} />
                     </View>
 
                     <View style={styles.mid}>
@@ -334,7 +302,6 @@ function IncomeCard({
                             {item.name}
                         </Text>
                         <View style={styles.secondRow}>
-                            {expected ? <Ionicons name="time-outline" size={12} color={T.muted} /> : null}
                             <Text style={[styles.incomeSub, { color: T.muted }]} numberOfLines={1}>
                                 {second}
                             </Text>
@@ -342,8 +309,7 @@ function IncomeCard({
                     </View>
 
                     <View style={styles.right}>
-                        <Text style={[styles.incomeAmount, { color: expected ? T.muted : T.text }]}>{money(item.amount)}</Text>
-                        {expected ? <Text style={[styles.incomeLine, { color: T.muted }]}>expected</Text> : null}
+                        <Text style={[styles.incomeAmount, { color: T.text }]}>{money(item.amount)}</Text>
                     </View>
                 </Pressable>
             </Swipeable>
@@ -375,6 +341,16 @@ export default function IncomeScreen() {
 
     const [filtersOpen, setFiltersOpen] = useState(false);
     const [addOpen, setAddOpen] = useState(false);
+    // Pay sheet: undefined = closed, null = set up a new one
+    const [payOpen, setPayOpen] = useState<Pay | null | undefined>(undefined);
+    const [different, setDifferent] = useState<WaitingIncome | null>(null);
+    const T = useTokens(isDark);
+    const overview = useIncomeOverview();
+    // Coming back to the tab: pick up paydays made since (only if the last look is over 30s old)
+    useEffect(() => {
+        if (isFocused && overview.isStale) overview.refetch();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isFocused]);
 
     const [editingId, setEditingId] = useState<string | null>(null);
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
@@ -390,22 +366,12 @@ export default function IncomeScreen() {
         setRemovingId(null);
     }
 
-    // The dashboard's Actual/Estimate summary tiles and income-type breakdown
-    // rows link here with `source`/`incomeType`/`from`/`to` params so the
-    // list lands pre-filtered to what was tapped and the period being viewed.
-    const params = useLocalSearchParams<{ source?: string; incomeType?: string; from?: string; to?: string }>();
-    const initialSource: IncomeFiltersDraft["source"] =
-        params.source === "manual" || params.source === "estimate" ? params.source : "all";
-    const initialIncomeType: IncomeFiltersDraft["incomeType"] =
-        params.incomeType === "tfn" || params.incomeType === "abn" || params.incomeType === "cash"
-            ? params.incomeType
-            : "all";
+    // The dashboard links here with `from`/`to` so the list lands on the period being viewed.
+    const params = useLocalSearchParams<{ from?: string; to?: string }>();
     const initialFrom = typeof params.from === "string" ? params.from : "";
     const initialTo = typeof params.to === "string" ? params.to : "";
 
     const [draft, setDraft] = useState<IncomeFiltersDraft>({
-        source: initialSource,
-        incomeType: initialIncomeType,
         from: initialFrom,
         to: initialTo,
         sortBy: "date",
@@ -413,8 +379,6 @@ export default function IncomeScreen() {
     });
 
     const [applied, setApplied] = useState<IncomeFiltersDraft>({
-        source: initialSource,
-        incomeType: initialIncomeType,
         from: initialFrom,
         to: initialTo,
         sortBy: "date",
@@ -422,8 +386,6 @@ export default function IncomeScreen() {
     });
 
     const emptyFilters: IncomeFiltersDraft = {
-        source: "all",
-        incomeType: "all",
         from: "",
         to: "",
         sortBy: "date",
@@ -432,8 +394,6 @@ export default function IncomeScreen() {
 
     function isSameFilters(a: IncomeFiltersDraft, b: IncomeFiltersDraft) {
         return (
-            a.source === b.source &&
-            a.incomeType === b.incomeType &&
             a.from === b.from &&
             a.to === b.to &&
             a.sortBy === b.sortBy &&
@@ -492,8 +452,7 @@ export default function IncomeScreen() {
     // ✅ infinite query (like cost)
     const q = useInfiniteIncomes({
         limit: PAGE_SIZE,
-        source: applied.source === "all" ? undefined : (applied.source as IncomeSource),
-        incomeType: applied.incomeType === "all" ? undefined : (applied.incomeType as IncomeType),
+        status: "received",
         from: applied.from || undefined,
         to: applied.to || undefined,
         sortBy: applied.sortBy,
@@ -507,23 +466,18 @@ export default function IncomeScreen() {
     // they actually change, so a second visit with a different period or
     // type isn't silently ignored.
     useEffect(() => {
-        const hasIncoming = !!(params.source || params.incomeType || params.from || params.to);
+        const hasIncoming = !!(params.from || params.to);
         if (!hasIncoming) return;
 
         const next = (prev: IncomeFiltersDraft): IncomeFiltersDraft => ({
             ...prev,
-            source: params.source === "manual" || params.source === "estimate" ? params.source : prev.source,
-            incomeType:
-                params.incomeType === "tfn" || params.incomeType === "abn" || params.incomeType === "cash"
-                    ? params.incomeType
-                    : prev.incomeType,
             from: typeof params.from === "string" && params.from ? params.from : prev.from,
             to: typeof params.to === "string" && params.to ? params.to : prev.to,
         });
 
         setDraft(next);
         setApplied(next);
-    }, [params.source, params.incomeType, params.from, params.to]);
+    }, [params.from, params.to]);
 
     useEffect(() => {
         const rawError = q.error as any;
@@ -561,27 +515,6 @@ export default function IncomeScreen() {
         if (shouldRefetch) q.refreshTop();
     }
 
-    // Swipe action on expected rows: turns it into received income in one go.
-    // A future date moves to today (it can't have been received yet); a past date stays.
-    const update = useUpdateIncome();
-    function markReceived(item: IncomeRow) {
-        const future = new Date(item.date).getTime() > endOfToday();
-        update.mutate(
-            { id: item._id, payload: { source: "manual", ...(future ? { date: new Date().toISOString() } : {}) } },
-            {
-                onSuccess: () =>
-                    Toast.show({ type: "success", text1: "Marked as received", text2: `${item.name} · ${money(item.amount)}`, position: "top" }),
-                onError: (err: any) =>
-                    Toast.show({
-                        type: "error",
-                        text1: "Couldn't update",
-                        text2: err?.response?.data?.message || err?.message || "Try again.",
-                        position: "top",
-                    }),
-            }
-        );
-    }
-
     // The spinner shows only while you pull to refresh. Background refreshes update quietly; showing
     // the spinner for them could leave the list pushed down under the header on iOS.
     const [pulling, setPulling] = useState(false);
@@ -589,9 +522,26 @@ export default function IncomeScreen() {
         setPulling(true);
         try {
             await refreshUser();
-            await q.refreshTop();
+            await Promise.all([q.refreshTop(), overview.refetch()]);
         } finally {
             setPulling(false);
+        }
+    }
+
+    function openAdd() {
+        const options = ["Set up a regular pay", "Add one-off money", "Cancel"];
+        const pick = (i: number) => {
+            if (i === 0) setPayOpen(null);
+            if (i === 1) setAddOpen(true);
+        };
+        if (Platform.OS === "ios") {
+            ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: 2, title: "Add income" }, pick);
+        } else {
+            Alert.alert("Add income", undefined, [
+                { text: options[0], onPress: () => pick(0) },
+                { text: options[1], onPress: () => pick(1) },
+                { text: "Cancel", style: "cancel" },
+            ]);
         }
     }
 
@@ -618,7 +568,7 @@ export default function IncomeScreen() {
             <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
                 <LargeTitleHeader
                     title="Income"
-                    subtitle={"Money you've received or expect"}
+                    subtitle={"Your pay and other money"}
                     isDark={isDark}
                     onHeight={setHeaderHeight}
                     actions={[
@@ -631,7 +581,7 @@ export default function IncomeScreen() {
                                 setFiltersOpen(true);
                             },
                         },
-                        { icon: "add", label: "Add income", primary: true, onPress: () => setAddOpen(true) },
+                        { icon: "add", label: "Add income", primary: true, onPress: openAdd },
                     ]}
                 />
 
@@ -684,6 +634,18 @@ export default function IncomeScreen() {
                             if (!touched.current && e.nativeEvent.contentOffset.y < -0.5) listRef.current?.scrollToOffset({ offset: 0, animated: false });
                         }}
                         onMomentumScrollBegin={closeAllSwipes}
+                        ListHeaderComponent={
+                            <IncomeTop
+                                data={overview.data}
+                                loading={overview.isLoading}
+                                T={T}
+                                isDark={isDark}
+                                onDifferent={setDifferent}
+                                onOpenPay={(p) => setPayOpen(p)}
+                                onOpenIncome={openEdit}
+                                showReceivedHeading={rows.length > 0 || filtersActive}
+                            />
+                        }
                         renderItem={({ item, index }) => {
                             // Day groups only make sense when sorted by date; otherwise rows stand alone.
                             const byDate = applied.sortBy === "date";
@@ -691,19 +653,17 @@ export default function IncomeScreen() {
                             const key = groupKey(item);
                             const isFirst = !byDate || !prev || groupKey(prev) !== key;
                             const isLast = !byDate || !next || groupKey(next) !== key;
-                            const upcoming = key === "upcoming";
                             return (
                                 <RemovableRow removing={item._id === removingId} onRemoved={() => finishRemove(item._id)}>
                                 <IncomeCard
                                     item={item}
                                     isDark={isDark}
-                                    heading={byDate && isFirst ? (upcoming ? "Upcoming" : dayLabel(item.date)) : null}
+                                    heading={byDate && isFirst ? dayLabel(item.date) : null}
                                     isFirst={isFirst}
                                     isLast={isLast}
-                                    showDate={!byDate || upcoming}
+                                    showDate={!byDate}
                                     onPress={openEdit}
                                     onDelete={openDelete}
-                                    onMarkReceived={markReceived}
                                     onSwipeStart={onSwipeStart}
                                     onSwipeOpen={onSwipeOpen}
                                     onSwipeClose={onSwipeClose}
@@ -730,7 +690,7 @@ export default function IncomeScreen() {
                                 <IncomeEmptyState
                                     isDark={isDark}
                                     filtered={filtersActive}
-                                    onAdd={() => setAddOpen(true)}
+                                    onAdd={openAdd}
                                     onClearFilters={clearFilters}
                                 />
                             )
@@ -757,6 +717,8 @@ export default function IncomeScreen() {
 
                 {/* keep your modals same as cost pattern */}
                 <AddIncomeModal open={addOpen} onClose={() => setAddOpen(false)} />
+                <PayModal open={payOpen !== undefined} pay={payOpen ?? null} onClose={() => setPayOpen(undefined)} />
+                <ConfirmIncomeModal item={different} onClose={() => setDifferent(null)} />
                 <EditIncomeModal incomeId={editingId} open={!!editingId} onClose={() => setEditingId(null)} />
                 <DeleteIncomeModal
                     open={!!deleting}

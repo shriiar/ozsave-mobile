@@ -25,7 +25,6 @@ import {
   CategoryPieItem,
   CategorySectionCard,
 } from "./period/CategorySectionCard";
-import type { IncomeTypeInsights, IncomeTypePieItem } from "./period/IncomeTypeSectionCard";
 import { IncomeBreakdownCard } from "./period/IncomeBreakdownCard";
 import { PeriodSummaryCards } from "./period/PeriodSummaryCards";
 import DashboardBalancesCard from "./period/DashboardBalancesCard";
@@ -361,45 +360,14 @@ export default function DashboardWithHouse({
     return ci;
   }, [period]);
 
-  function toIncomeTypePie(raw: any): IncomeTypePieItem[] {
-    if (!Array.isArray(raw)) return [];
-
-    return raw
-      .filter((x: any) => x && x.incomeType != null)
-      .map((x: any) => ({
-        incomeType: String(x.incomeType),
-        amount: Number(x.amount ?? 0),
-        percent: Number(x.percent ?? 0),
-      }));
-  }
-
-  const incomeTypePieManual: IncomeTypePieItem[] = useMemo(
-    () => toIncomeTypePie(period?.breakdown?.incomeByType?.manual),
-    [period]
-  );
-
-  const incomeTypePieEstimate: IncomeTypePieItem[] = useMemo(
-    () => toIncomeTypePie(period?.breakdown?.incomeByType?.estimate),
-    [period]
-  );
-
-  const incomeTypeInsightsManual: IncomeTypeInsights | undefined = useMemo(() => {
-    const iti = period?.incomeTypeInsights?.manual;
-    if (!iti || typeof iti !== "object") return undefined;
-    return iti;
-  }, [period]);
-
-  const incomeTypeInsightsEstimate: IncomeTypeInsights | undefined = useMemo(() => {
-    const iti = period?.incomeTypeInsights?.estimate;
-    if (!iti || typeof iti !== "object") return undefined;
-    return iti;
-  }, [period]);
-
   const summary = useMemo(() => {
     return {
       totalCost: Number(period?.summary?.cost ?? 0),
       manualIncome: Number(period?.summary?.income?.manual ?? 0),
-      estimatedIncome: Number(period?.summary?.income?.estimate ?? 0),
+      toCome: Number(period?.summary?.income?.toCome ?? 0),
+      notConfirmed: Number(period?.summary?.income?.notConfirmed ?? 0),
+      perDay: Number(period?.incomePerDay ?? 0),
+      toConfirmCount: Number(period?.incomeToConfirm?.count ?? 0),
     };
   }, [period]);
 
@@ -461,7 +429,10 @@ export default function DashboardWithHouse({
             rangeLabel={rangeMeta.label}
             totalCost={summary.totalCost}
             manualIncome={summary.manualIncome}
-            estimatedIncome={summary.estimatedIncome}
+            toCome={summary.toCome}
+            notConfirmed={summary.notConfirmed}
+            perDay={summary.perDay}
+            toConfirmCount={summary.toConfirmCount}
             periodFrom={period?.start}
             periodTo={period?.end}
           />
@@ -515,14 +486,7 @@ export default function DashboardWithHouse({
         </Text>
 
         <AnimatedCard delay={150} revision={revision}>
-          <IncomeBreakdownCard
-            received={incomeTypePieManual}
-            expected={incomeTypePieEstimate}
-            receivedInsights={incomeTypeInsightsManual}
-            expectedInsights={incomeTypeInsightsEstimate}
-            periodFrom={period?.start}
-            periodTo={period?.end}
-          />
+          <IncomeBreakdownCard items={period?.incomeByPay ?? []} />
         </AnimatedCard>
 
         <AnimatedCard delay={180} revision={revision}>

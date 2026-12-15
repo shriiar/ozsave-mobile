@@ -16,7 +16,7 @@ const SUCCESS = "#34C759";
 const ACTIONS: Record<LeaveStep["key"], { label: string; href: string }> = {
     settle: { label: "Settle up on Dashboard", href: "/(user)/dashboard" },
     bills: { label: "Open Bills", href: "/(user)/billing" },
-    admin: { label: "Manage members", href: "/profile/users" },
+    admin: { label: "Pick a new admin", href: "/profile/house" },
 };
 
 export function LeaveChecklistModal({
@@ -44,7 +44,8 @@ export function LeaveChecklistModal({
 
     function go(href: string) {
         onClose();
-        router.push(href as any);
+        // navigate, not push: if that page is already open (the House page), go back to it instead of opening it twice
+        router.navigate(href as any);
     }
 
     return (

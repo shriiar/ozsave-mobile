@@ -33,8 +33,6 @@ const TAB_PATHS = {
   profile: "/profile",
 } as const;
 
-const ADMIN_PATH = "/profile/users";
-
 export default function AppTabsLayout() {
   const { user, loading } = useAuth();
   usePushNotifications();
@@ -43,7 +41,6 @@ export default function AppTabsLayout() {
   const pathname = usePathname();
 
   const hasHouse = !!user?.house;
-  const isAdmin = user?.role === "admin";
 
   // Kept fresh every render so the tabPress listeners below (attached once,
   // not re-created per navigation) always compare against the current route.
@@ -84,13 +81,8 @@ export default function AppTabsLayout() {
       redirect(ROUTES.home);
       return;
     }
-    // Manage members is for the house admin (also covers handing admin over while on that page)
-    if (!isAdmin && pathname.startsWith(ADMIN_PATH)) {
-      redirect(TAB_PATHS.profile);
-      return;
-    }
     lastRedirectRef.current = null;
-  }, [loading, user, hasHouse, isAdmin, pathname]);
+  }, [loading, user, hasHouse, pathname]);
 
   return (
     <>

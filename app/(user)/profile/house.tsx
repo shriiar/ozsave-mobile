@@ -1,6 +1,6 @@
 // app/(user)/profile/house.tsx
 //
-// House, opened from Profile: the house and its code, who's in it ("Manage members" for the admin),
+// House, opened from Profile: the house and its code, who's in it (the admin gets ··· on each member),
 // people asking to join (admin only), and Leave house at the bottom.
 import React, { useState } from "react";
 import Toast from "react-native-toast-message";
@@ -14,11 +14,12 @@ import { useBlocking } from "../../../src/components/BlockingOverlay";
 import { UserApi, type LeaveCheck } from "../../../src/modules/user/api";
 import { LeaveChecklistModal } from "../../../src/modules/user/LeaveChecklistModal";
 import { AdminApi } from "../../../src/modules/admin/api";
+import { MemberMenu, useMemberActions } from "../../../src/modules/admin/MemberMenu";
 import { HouseCodeRow, JoinRequestsSection } from "../../../src/modules/house/HouseCodeSection";
 import { useTheme } from "../../../src/context/ThemeContext";
 import { typography } from "../../../src/theme/typography";
 import { SectionHeader, Separator, useTokens } from "../../../src/modules/cost/AddCostModal";
-import { Avatar, DangerRow, NavRow, ProfileSubpageHeader, profileStyles, useHouseInfo } from "../../../src/modules/profile/ProfileUI";
+import { Avatar, DangerRow, ProfileSubpageHeader, profileStyles, useHouseInfo } from "../../../src/modules/profile/ProfileUI";
 
 export default function HouseScreen() {
     const { refreshUser } = useAuth();
@@ -29,6 +30,9 @@ export default function HouseScreen() {
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
     const insets = useSafeAreaInsets();
+
+    // The admin's ··· menu on each member: Make admin, Remove from house
+    const memberActions = useMemberActions();
 
     const [leaving, setLeaving] = useState(false);
     // "Before you can leave" checklist: every step still to do, shown together
@@ -161,20 +165,28 @@ export default function HouseScreen() {
                                                 <View style={[profileStyles.badge, { backgroundColor: T.chip }]}>
                                                     <Text style={[typography.caption1, { color: T.muted, fontWeight: "600" }]}>Admin</Text>
                                                 </View>
+                                            ) : isAdmin && !isMe ? (
+                                                <MemberMenu
+                                                    member={m}
+                                                    T={T}
+                                                    busy={memberActions.busyId === m._id}
+                                                    disabled={!!memberActions.busyId}
+                                                    onMakeAdmin={() => memberActions.confirmMakeAdmin(m)}
+                                                    onRemove={() => memberActions.confirmRemove(m)}
+                                                />
                                             ) : null}
                                         </View>
                                     </View>
                                 );
                             })}
 
-                            {/* Only the admin manages who's in the house */}
-                            {isAdmin ? (
-                                <>
-                                    <Separator T={T} inset={0} />
-                                    <NavRow icon="people" tint="#007AFF" label="Manage members" onPress={() => router.push("/profile/users" as any)} T={T} />
-                                </>
-                            ) : null}
                         </View>
+
+                        {isAdmin && members.length > 1 ? (
+                            <Text style={[typography.footnote, { color: T.muted }, profileStyles.footnote]}>
+                                Tap ··· next to someone to make them the admin or remove them.
+                            </Text>
+                        ) : null}
 
                         {/* People asking to join with the code (admin only) */}
                         {isAdmin ? <JoinRequestsSection T={T} /> : null}
@@ -195,6 +207,7 @@ export default function HouseScreen() {
                 )}
             </ScrollView>
 
+            {memberActions.removeChecklist}
             <LeaveChecklistModal
                 open={!!leaveCheck}
                 onClose={() => setLeaveCheck(null)}

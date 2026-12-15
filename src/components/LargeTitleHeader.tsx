@@ -24,6 +24,16 @@ export function useSafeTop() {
     return Math.max(insets.top, initialWindowMetrics?.insets.top ?? 0);
 }
 
+/**
+ * The home bar's space at the bottom, the same on every frame. A tab's live bottom inset grows by the tab
+ * bar's height a frame after it first shows (34 → 83), which made a centred empty page jump up on the first
+ * visit. Pages add the tab bar's room themselves, so only the home bar is wanted here.
+ */
+export function useSafeBottom() {
+    const insets = useSafeAreaInsets();
+    return initialWindowMetrics?.insets.bottom ?? insets.bottom;
+}
+
 /** The header's height before it's measured, so the page's top space starts right instead of jumping.
  *  Title row (34 + 2 + 18), padding (6 above the title, 10 below); `extra` is a row under it plus its gap. */
 export function headerHeightEstimate(safeTop: number, extra = 0) {

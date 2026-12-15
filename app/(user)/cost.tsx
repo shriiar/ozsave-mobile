@@ -35,7 +35,7 @@ import CostFilterModal, { CostFiltersDraft } from "@/src/modules/cost/CostFilter
 import AddCostModal from "@/src/modules/cost/AddCostModal";
 import EditCostModal from "@/src/modules/cost/EditCostModal";
 import { useQueryClient } from "@tanstack/react-query";
-import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useHeaderFold } from "@/src/components/LargeTitleHeader";
+import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useSafeBottom, useHeaderFold } from "@/src/components/LargeTitleHeader";
 import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
@@ -431,8 +431,10 @@ export default function CostScreen() {
     const [filtersOpen, setFiltersOpen] = useState(false);
 
     const insets = useSafeAreaInsets();
+    // Right from the first frame, so the empty page's centred message doesn't jump on first visit
+    const safeBottom = useSafeBottom();
     const TOPBAR_H = 52;
-    const bottomSpace = TOPBAR_H + insets.bottom + 16;
+    const bottomSpace = TOPBAR_H + safeBottom + 16;
     // Starts at the header's real size, so the list doesn't shift when it's first measured
     const safeTop = useSafeTop();
     const [headerHeight, setHeaderHeight] = useState(() => headerHeightEstimate(safeTop));

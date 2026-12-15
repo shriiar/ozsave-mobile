@@ -17,7 +17,7 @@ import { useTheme } from "../../../src/context/ThemeContext";
 import { typography } from "../../../src/theme/typography";
 import { getAppleAuthorizationCode } from "../../../src/modules/auth/apple";
 import { SectionHeader, useTokens } from "../../../src/modules/cost/AddCostModal";
-import { Avatar, DangerRow, ProfileSubpageHeader, profileStyles, useHouseInfo } from "../../../src/modules/profile/ProfileUI";
+import { Avatar, DangerRow, SubpageHeader, profileStyles, useHouseInfo } from "../../../src/modules/profile/ProfileUI";
 
 export default function AccountScreen() {
     const { logout } = useAuth();
@@ -105,11 +105,11 @@ export default function AccountScreen() {
 
     return (
         <View style={{ flex: 1, backgroundColor: T.page }}>
-            <ProfileSubpageHeader title="Account" isDark={isDark} />
+            <SubpageHeader title="Account" isDark={isDark} />
             <ScrollView
                 contentInsetAdjustmentBehavior="never"
                 style={{ flex: 1 }}
-                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: insets.bottom + 110, gap: 12 }}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 110, gap: 12 }}
             >
                 {/* You */}
                 <View style={[profileStyles.card, { backgroundColor: T.card, alignItems: "center", paddingVertical: 22, paddingHorizontal: 16 }]}>

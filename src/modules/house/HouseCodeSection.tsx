@@ -5,11 +5,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { GlassView } from "expo-glass-effect";
 import * as Clipboard from "expo-clipboard";
 import Toast from "react-native-toast-message";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Animated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSpring, withTiming } from "react-native-reanimated";
 
 import { useAuth } from "../../context/AuthContext";
+import { useTheme } from "../../context/ThemeContext";
+import { accentColor } from "../../theme/accent";
 import { typography } from "../../theme/typography";
 import { useScreenActive } from "../../hooks/useScreenActive";
 import { SectionHeader, Separator, type Tokens } from "../cost/AddCostModal";
@@ -24,8 +28,35 @@ function initials(name?: string) {
 /** "K7P4QX" → "K7P 4QX", easier to read out. */
 const spaced = (code: string) => (code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
 
+// One character of the code. When it changes, the new one drops in from above while the old one slides
+// down and out, like the iOS Timer's digits; `delay` staggers the characters into a wave.
+const CHAR_H = 26;
+function RollingChar({ ch, delay, color, style }: { ch: string; delay: number; color: string; style: any }) {
+    const prev = useRef(ch);
+    const [old, setOld] = useState<string | null>(null);
+    const p = useSharedValue(1); // 0 = old showing, 1 = new in place
+    useEffect(() => {
+        if (prev.current === ch) return;
+        setOld(prev.current);
+        prev.current = ch;
+        p.value = 0;
+        p.value = withDelay(delay, withSpring(1, { damping: 13, stiffness: 190, mass: 0.8 }));
+    }, [ch, delay, p]);
+    const inStyle = useAnimatedStyle(() => ({ transform: [{ translateY: (p.value - 1) * CHAR_H }], opacity: Math.min(1, p.value * 1.6) }));
+    const outStyle = useAnimatedStyle(() => ({ transform: [{ translateY: p.value * CHAR_H }], opacity: Math.max(0, 1 - p.value * 1.6) }));
+    return (
+        <View style={{ overflow: "hidden" }}>
+            <Animated.Text style={[style, { color }, inStyle]}>{ch}</Animated.Text>
+            {old !== null ? (
+                <Animated.Text style={[style, { color, position: "absolute", left: 0, top: 0 }, outStyle]}>{old}</Animated.Text>
+            ) : null}
+        </View>
+    );
+}
+
 export function HouseCodeRow({ T, isAdmin, houseId }: { T: Tokens; isAdmin: boolean; houseId?: string }) {
     const queryClient = useQueryClient();
+    const scheme = useTheme().resolvedTheme === "dark" ? "dark" : "light";
     const [copied, setCopied] = useState(false);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
@@ -46,6 +77,19 @@ export function HouseCodeRow({ T, isAdmin, houseId }: { T: Tokens; isAdmin: bool
         },
         onError: (err: any) => Alert.alert("Couldn't make a new code", err?.message || "Please try again."),
     });
+
+    // The refresh icon spins while the new code is being made
+    const spin = useSharedValue(0);
+    useEffect(() => {
+        if (renew.isPending) {
+            spin.value = 0;
+            spin.value = withRepeat(withTiming(1, { duration: 700, easing: Easing.linear }), -1);
+        } else {
+            cancelAnimation(spin);
+            spin.value = withTiming(Math.ceil(spin.value), { duration: 250 });
+        }
+    }, [renew.isPending, spin]);
+    const spinStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value * 360}deg` }] }));
 
     async function copy() {
         if (!code) return;
@@ -76,13 +120,17 @@ export function HouseCodeRow({ T, isAdmin, houseId }: { T: Tokens; isAdmin: bool
             <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[typography.footnote, { color: T.muted }]}>House code</Text>
                 {code ? (
-                    <Text
-                        selectable
-                        style={[typography.title3, styles.code, { color: T.text }]}
+                    <View
+                        style={{ flexDirection: "row", marginTop: 2 }}
+                        accessible
                         accessibilityLabel={`House code ${code.split("").join(" ")}`}
                     >
-                        {spaced(code)}
-                    </Text>
+                        {spaced(code)
+                            .split("")
+                            .map((ch, i) => (
+                                <RollingChar key={i} ch={ch} delay={i * 45} color={T.text} style={[typography.title3, styles.code]} />
+                            ))}
+                    </View>
                 ) : isError ? (
                     <Pressable onPress={() => refetch()} hitSlop={6}>
                         <Text style={[typography.subheadline, { color: T.accent, marginTop: 2 }]}>Couldn't load. Tap to retry</Text>
@@ -92,38 +140,32 @@ export function HouseCodeRow({ T, isAdmin, houseId }: { T: Tokens; isAdmin: bool
                 )}
             </View>
 
+            {/* Glass buttons, like the + and filter buttons in the page headers */}
             {isAdmin ? (
                 <Pressable
                     onPress={confirmRenew}
                     disabled={!code || renew.isPending}
                     hitSlop={8}
-                    style={({ pressed }) => [styles.iconBtn, { backgroundColor: T.chip, opacity: pressed || renew.isPending ? 0.6 : 1 }]}
                     accessibilityRole="button"
                     accessibilityLabel="Make a new code"
                 >
-                    <Ionicons name="refresh" size={17} color={T.muted} />
+                    <GlassView isInteractive colorScheme={scheme} style={styles.iconBtn}>
+                        <Animated.View style={spinStyle}>
+                            <Ionicons name="refresh" size={18} color={T.text} />
+                        </Animated.View>
+                    </GlassView>
                 </Pressable>
             ) : null}
-            <Pressable
-                onPress={share}
-                disabled={!code || isLoading}
-                hitSlop={8}
-                style={({ pressed }) => [styles.iconBtn, { backgroundColor: T.chip, opacity: pressed ? 0.6 : 1 }]}
-                accessibilityRole="button"
-                accessibilityLabel="Share code"
-            >
-                <Ionicons name="share-outline" size={17} color={T.accent} />
+            <Pressable onPress={share} disabled={!code || isLoading} hitSlop={8} accessibilityRole="button" accessibilityLabel="Share code">
+                <GlassView isInteractive colorScheme={scheme} style={styles.iconBtn}>
+                    <Ionicons name="share-outline" size={18} color={T.text} />
+                </GlassView>
             </Pressable>
-            <Pressable
-                onPress={copy}
-                disabled={!code}
-                hitSlop={8}
-                style={({ pressed }) => [styles.copyBtn, { backgroundColor: T.accentSoft, opacity: pressed ? 0.6 : 1 }]}
-                accessibilityRole="button"
-                accessibilityLabel={copied ? "Copied" : "Copy code"}
-            >
-                <Ionicons name={copied ? "checkmark" : "copy-outline"} size={15} color={T.accent} />
-                <Text style={[typography.subheadline, { color: T.accent, fontWeight: "600" }]}>{copied ? "Copied" : "Copy"}</Text>
+            <Pressable onPress={copy} disabled={!code} hitSlop={8} accessibilityRole="button" accessibilityLabel={copied ? "Copied" : "Copy code"}>
+                <GlassView isInteractive tintColor={accentColor(scheme === "dark")} colorScheme={scheme} style={styles.copyBtn}>
+                    <Ionicons name={copied ? "checkmark" : "copy-outline"} size={15} color="#FFFFFF" />
+                    <Text style={[typography.subheadline, { color: "#FFFFFF", fontWeight: "600" }]}>{copied ? "Copied" : "Copy"}</Text>
+                </GlassView>
             </Pressable>
         </View>
     );
@@ -268,9 +310,9 @@ export function JoinRequestsSection({ T }: { T: Tokens }) {
 const styles = StyleSheet.create({
     card: { borderRadius: 14, overflow: "hidden" },
     codeRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
-    code: { fontWeight: "700", letterSpacing: 2, marginTop: 2, fontVariant: ["tabular-nums"] },
-    iconBtn: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
-    copyBtn: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, height: 34, borderRadius: 17 },
+    code: { fontWeight: "700", letterSpacing: 2, fontVariant: ["tabular-nums"] },
+    iconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+    copyBtn: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 14, height: 36, borderRadius: 18, overflow: "hidden" },
     requestRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 10 },
     avatar: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
     refreshBtn: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 20 },

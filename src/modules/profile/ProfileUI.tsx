@@ -1,11 +1,14 @@
 // src/modules/profile/ProfileUI.tsx
 //
 // Pieces shared by the Profile page and the pages it opens (Account, House, Appearance):
-// avatars, settings rows, the house you're in, and the native "‹ Profile" header.
+// avatars, settings rows, the house you're in, and the pages' "‹ Profile" header.
 import React, { useMemo } from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
-import { Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
+import { GlassView } from "expo-glass-effect";
+import { useSafeTop } from "../../components/LargeTitleHeader";
+import { accentColor } from "../../theme/accent";
 
 import { useAuth } from "../../context/AuthContext";
 import { typography } from "../../theme/typography";
@@ -125,23 +128,27 @@ export function useHouseInfo() {
     return { user, me, house, adminId, isAdmin, members, houseName: house?.name || "this house" };
 }
 
-/** iOS's own header for a page opened from Profile: its title, "‹ Profile", swipe back */
-export function ProfileSubpageHeader({ title, isDark }: { title: string; isDark: boolean }) {
+/**
+ * The header of a page opened from Profile: a glass "‹ Profile" button and the title. Drawn here rather than
+ * by iOS so the glass always matches the app's light or dark look (iOS's own bar stayed light).
+ */
+export function SubpageHeader({ title, isDark }: { title: string; isDark: boolean }) {
+    const safeTop = useSafeTop();
+    const accent = accentColor(isDark);
     return (
-        <Stack.Screen
-            options={{
-                headerShown: true,
-                title,
-                headerBackTitle: "Profile",
-                headerTintColor: isDark ? "#E0861C" : "#FF9500",
-                headerTitleStyle: { color: isDark ? "#FFFFFF" : "#000000" },
-                headerStyle: { backgroundColor: isDark ? "#000000" : "#F2F2F7" },
-                headerShadowVisible: false,
-                animation: "slide_from_right",
-                gestureEnabled: true,
-                fullScreenGestureEnabled: true,
-            }}
-        />
+        <View style={{ paddingTop: safeTop + 4, paddingHorizontal: 16, paddingBottom: 6, flexDirection: "row", alignItems: "center", minHeight: safeTop + 54 }}>
+            <Pressable onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back to Profile">
+                <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.backPill}>
+                    <Ionicons name="chevron-back" size={20} color={accent} />
+                    <Text style={[typography.body, { color: accent }]}>Profile</Text>
+                </GlassView>
+            </Pressable>
+            <View pointerEvents="none" style={[StyleSheet.absoluteFill, { top: safeTop + 4, bottom: 6, alignItems: "center", justifyContent: "center" }]}>
+                <Text style={[typography.headline, { color: isDark ? "#FFFFFF" : "#000000" }]} numberOfLines={1} accessibilityRole="header">
+                    {title}
+                </Text>
+            </View>
+        </View>
     );
 }
 
@@ -167,5 +174,6 @@ const styles = StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10, minHeight: 50 },
     iconSquare: { width: 30, height: 30, borderRadius: 7, alignItems: "center", justifyContent: "center" },
     count: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, alignItems: "center", justifyContent: "center" },
+    backPill: { flexDirection: "row", alignItems: "center", gap: 2, height: 44, paddingLeft: 10, paddingRight: 16, borderRadius: 22, overflow: "hidden" },
     danger: { paddingVertical: 13, alignItems: "center", justifyContent: "center", minHeight: 50 },
 });

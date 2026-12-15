@@ -19,7 +19,7 @@ import { HouseCodeRow, JoinRequestsSection } from "../../../src/modules/house/Ho
 import { useTheme } from "../../../src/context/ThemeContext";
 import { typography } from "../../../src/theme/typography";
 import { SectionHeader, Separator, useTokens } from "../../../src/modules/cost/AddCostModal";
-import { Avatar, DangerRow, ProfileSubpageHeader, profileStyles, useHouseInfo } from "../../../src/modules/profile/ProfileUI";
+import { Avatar, DangerRow, SubpageHeader, profileStyles, useHouseInfo } from "../../../src/modules/profile/ProfileUI";
 
 export default function HouseScreen() {
     const { refreshUser } = useAuth();
@@ -109,11 +109,11 @@ export default function HouseScreen() {
 
     return (
         <View style={{ flex: 1, backgroundColor: T.page }}>
-            <ProfileSubpageHeader title="House" isDark={isDark} />
+            <SubpageHeader title="House" isDark={isDark} />
             <ScrollView
                 contentInsetAdjustmentBehavior="never"
                 style={{ flex: 1 }}
-                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: insets.bottom + 110, gap: 12 }}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 110, gap: 12 }}
             >
                 {house ? (
                     <>

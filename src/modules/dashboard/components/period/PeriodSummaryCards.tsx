@@ -1,7 +1,7 @@
 // One clean summary card for the shown period (same grouped style as Add / Edit cost):
 //   Spent (big)
 //   Income so far  ·  Still to come          (about $X a day)
-//   N pays to confirm · $Y not confirmed      (only when there are some)
+//   N paydays to check · $Y not confirmed      (only when there are some)
 // Each part opens the list it comes from.
 import React, { useMemo } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
@@ -123,10 +123,10 @@ export function PeriodSummaryCards(props: Props) {
                         <Ionicons name="time-outline" size={18} color={T.accent} />
                         <View style={{ flex: 1 }}>
                             <Text style={[typography.subheadlineEmphasized, { color: T.text }]}>
-                                {count > 0 ? `${count} ${count === 1 ? "pay" : "pays"} to confirm` : "Pay to confirm"}
+                                {count > 0 ? `${count} ${count === 1 ? "payday" : "paydays"} to check` : "Paydays to check"}
                             </Text>
                             {props.notConfirmed > 0 ? (
-                                <Text style={[typography.footnote, { color: T.muted }]}>{money(props.notConfirmed)} not confirmed in these dates</Text>
+                                <Text style={[typography.footnote, { color: T.muted }]}>{money(props.notConfirmed)} not confirmed yet in these dates</Text>
                             ) : null}
                         </View>
                         <Ionicons name="chevron-forward" size={16} color={T.chevron} />

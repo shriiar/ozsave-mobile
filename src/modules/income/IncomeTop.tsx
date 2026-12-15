@@ -53,6 +53,8 @@ type Props = {
 
 export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSetUpPay, onOpenPays, showReceivedHeading }: Props) {
     const [busyId, setBusyId] = useState<string | null>(null);
+    // Several waiting: show the oldest, the rest behind "Show N more"
+    const [showAllCards, setShowAllCards] = useState(false);
     const confirm = useConfirmIncome();
     const missed = useMissedIncome();
 
@@ -110,8 +112,13 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
             {/* ---------------- paydays to confirm ---------------- */}
             {toConfirm.length ? (
                 <>
-                    <Heading T={T} text={toConfirm.length === 1 ? "DID THIS ARRIVE?" : `DID THESE ARRIVE? · ${toConfirm.length}`} />
-                    {toConfirm.map((item) => {
+                    <Heading T={T} text={toConfirm.length === 1 ? "CHECK YOUR PAY" : `CHECK YOUR PAY · ${toConfirm.length}`} />
+                    <Text style={[typography.footnote, s.intro, { color: T.muted }]}>
+                        {toConfirm.length === 1
+                            ? "This payday has come. Did the money reach your bank? Tap Received to count it as income."
+                            : "These paydays have come. Did the money reach your bank? Tap Received to count each one as income."}
+                    </Text>
+                    {(showAllCards ? toConfirm : toConfirm.slice(0, 1)).map((item) => {
                         const busy = busyId === item._id;
                         return (
                             <View key={item._id} style={[s.confirmCard, card]} accessibilityLabel={`${item.name}, ${money(item.amount)}, ${dueLabel(item.payday ?? item.date, today)}`}>
@@ -166,6 +173,14 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
                             </View>
                         );
                     })}
+                    {toConfirm.length > 1 ? (
+                        <Pressable onPress={() => setShowAllCards((v) => !v)} hitSlop={6} style={({ pressed }) => [s.moreRow, card, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
+                            <Text style={[typography.subheadlineEmphasized, { color: T.accent }]}>
+                                {showAllCards ? "Show less" : `Show ${toConfirm.length - 1} more ${toConfirm.length - 1 === 1 ? "payday" : "paydays"} to check`}
+                            </Text>
+                            <Ionicons name={showAllCards ? "chevron-up" : "chevron-down"} size={15} color={T.accent} />
+                        </Pressable>
+                    ) : null}
                 </>
             ) : null}
 
@@ -220,6 +235,8 @@ const s = StyleSheet.create({
     icon: { width: 34, height: 34, borderRadius: 9, alignItems: "center", justifyContent: "center" },
     btnRow: { flexDirection: "row", gap: 10 },
     btn: { flex: 1, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", height: 42, borderRadius: 12 },
+    intro: { paddingHorizontal: 6, paddingBottom: 9, marginTop: -3 },
+    moreRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 14, paddingVertical: 12, marginBottom: 10 },
     linkRow: { alignSelf: "center", paddingVertical: 2 },
     setupCard: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 14, padding: 14, marginBottom: 10 },
     setupIcon: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },

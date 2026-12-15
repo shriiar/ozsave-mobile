@@ -2,7 +2,7 @@
 //
 // "Your pays", opened from the one row on the Income tab:
 //   YOUR PAYS   each pay with its amount and next payday (tap to change, stop or delete it)
-//   COMING UP   the next paydays and money dated ahead (tap to change it)
+//   NEXT UP     the next 5 paydays and money dated ahead (later ones come by themselves)
 // Adding a pay stays on the + button, so there's one place to add things.
 import React, { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -16,6 +16,8 @@ import { SheetHeader } from "./AddIncomeModal";
 import PayModal, { PER, dayName } from "./PayModal";
 import EditIncomeModal from "./EditIncomeModal";
 import { money, moneyShort } from "./IncomeTop";
+
+const NEXT_FEW = 5;
 
 type Props = {
     open: boolean;
@@ -41,7 +43,8 @@ export default function PaysSheet({ open, data, onClose }: Props) {
     const [incomeId, setIncomeId] = useState<string | null>(null);
 
     const pays = data?.pays ?? [];
-    const upcoming = data?.upcoming ?? [];
+    // Just the next few; later ones appear on their own as their day gets closer
+    const upcoming = (data?.upcoming ?? []).slice(0, NEXT_FEW);
     const today = data?.today ?? "";
     const softBtn = isDark ? "rgba(255,255,255,0.10)" : "rgba(118,118,128,0.12)";
     const pressedBg = isDark ? "#2C2C2E" : "#E5E5EA";
@@ -75,11 +78,11 @@ export default function PaysSheet({ open, data, onClose }: Props) {
                                     </Pressable>
                                 ))}
                             </View>
-                            <Text style={[typography.footnote, s.foot, { color: T.muted }]}>Tap a pay to change it, stop it or delete it.</Text>
+                            <Text style={[typography.footnote, s.foot, { color: T.muted }]}>Tap a pay to change its amount, stop it or delete it.</Text>
                         </>
                     ) : null}
 
-                    <Heading T={T} text="COMING UP" />
+                    <Heading T={T} text="NEXT UP" />
                     {upcoming.length ? (
                         <View style={[s.group, { backgroundColor: T.card }]}>
                             {upcoming.map((u, i) => {
@@ -100,7 +103,7 @@ export default function PaysSheet({ open, data, onClose }: Props) {
                                                 {u.name}
                                             </Text>
                                             <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]} numberOfLines={1}>
-                                                {comingLabel(u.date, today)}
+                                                {u.pay ? comingLabel(u.date, today) : `One-off · ${comingLabel(u.date, today)}`}
                                             </Text>
                                         </View>
                                         <Text style={[typography.body, { color: T.muted, fontVariant: ["tabular-nums"] }]}>{money(u.amount)}</Text>
@@ -112,7 +115,10 @@ export default function PaysSheet({ open, data, onClose }: Props) {
                         <Text style={[typography.footnote, s.foot, { color: T.muted }]}>Nothing in the next few weeks.</Text>
                     )}
                     {upcoming.length ? (
-                        <Text style={[typography.footnote, s.foot, { color: T.muted }]}>The next 6 weeks. On each day we'll ask if it arrived.</Text>
+                        <Text style={[typography.footnote, s.foot, { color: T.muted }]}>
+                            The next {upcoming.length === 1 ? "one" : upcoming.length} coming in. Later paydays are added by themselves, every week, fortnight or
+                            month, so you never need to add them. On each payday we'll ask if the money arrived.
+                        </Text>
                     ) : null}
                 </ScrollView>
             </View>

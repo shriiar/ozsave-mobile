@@ -24,6 +24,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 // Kept for reference/rollback, not currently used.
 // import DashboardShell from "@/src/modules/shell/DashboardShell";
 import { useScrollToTop } from "@/src/hooks/useScrollToTop";
+import { usePullRefresh } from "@/src/hooks/usePullRefresh";
 import { useRemountOnThemeRefocus } from "@/src/hooks/useRemountOnThemeRefocus";
 import { useTheme } from "@/src/context/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
@@ -355,7 +356,6 @@ export default function IncomeScreen() {
     const [removingId, setRemovingId] = useState<string | null>(null);
     // Name of what's being deleted while the server confirms, for the "Deleting …" pill
     // Set once you've dragged the list (see onScroll)
-    const touched = useRef(false);
     const [deletingName, setDeletingName] = useState<string | null>(null);
     const queryClient = useQueryClient();
     function finishRemove(id: string) {
@@ -514,16 +514,11 @@ export default function IncomeScreen() {
 
     // The spinner shows only while you pull to refresh. Background refreshes update quietly; showing
     // the spinner for them could leave the list pushed down under the header on iOS.
-    const [pulling, setPulling] = useState(false);
-    async function onRefresh() {
-        setPulling(true);
-        try {
-            await refreshUser();
-            await Promise.all([q.refreshTop(), overview.refetch()]);
-        } finally {
-            setPulling(false);
-        }
-    }
+    // usePullRefresh also slides the list back if iOS leaves it short of the top (a gap under the header)
+    const { pulling, onRefresh, onScroll, onDragStart, onDragEnd, onRest } = usePullRefresh(listRef, async () => {
+        await refreshUser();
+        await Promise.all([q.refreshTop(), overview.refetch()]);
+    });
 
     /** + : one "Add income" form; Repeats says whether it's one-off money or a pay */
     function openAdd() {
@@ -609,15 +604,13 @@ export default function IncomeScreen() {
                         alwaysBounceVertical
                         bounces
                         onScrollBeginDrag={() => {
-                            touched.current = true;
+                            onDragStart();
                             closeAllSwipes();
                         }}
-                        // The first time a tab opens, iOS moves the list a status bar's height past its top, leaving a
-                        // gap under the header. Until you've touched the list, put it straight back.
                         scrollEventThrottle={16}
-                        onScroll={(e) => {
-                            if (!touched.current && e.nativeEvent.contentOffset.y < -0.5) listRef.current?.scrollToOffset({ offset: 0, animated: false });
-                        }}
+                        onScroll={onScroll}
+                        onScrollEndDrag={onDragEnd}
+                        onMomentumScrollEnd={onRest}
                         onMomentumScrollBegin={closeAllSwipes}
                         ListHeaderComponent={
                             <IncomeTop

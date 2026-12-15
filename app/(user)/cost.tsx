@@ -28,6 +28,7 @@ import { accentColor } from "../../src/theme/accent";
 // Kept for reference/rollback, not currently used.
 // import DashboardShell from "../../src/modules/shell/DashboardShell";
 import { useScrollToTop } from "../../src/hooks/useScrollToTop";
+import { usePullRefresh } from "../../src/hooks/usePullRefresh";
 import { useRemountOnThemeRefocus } from "../../src/hooks/useRemountOnThemeRefocus";
 
 import CostFilterModal, { CostFiltersDraft } from "@/src/modules/cost/CostFilterModal";
@@ -511,7 +512,6 @@ export default function CostScreen() {
     const [removingId, setRemovingId] = useState<string | null>(null);
     // Name of what's being deleted while the server confirms, for the "Deleting …" pill
     // Set once you've dragged the list (see onScroll)
-    const touched = useRef(false);
     const [deletingName, setDeletingName] = useState<string | null>(null);
     const queryClient = useQueryClient();
     function finishRemove(id: string) {
@@ -653,16 +653,11 @@ export default function CostScreen() {
 
     // The spinner shows only while you pull to refresh. Background refreshes update quietly; showing
     // the spinner for them could leave the list pushed down under the header on iOS.
-    const [pulling, setPulling] = useState(false);
-    async function onRefresh() {
-        setPulling(true);
-        try {
-            await refreshUser();
-            await q.refreshTop();
-        } finally {
-            setPulling(false);
-        }
-    }
+    // usePullRefresh also slides the list back if iOS leaves it short of the top (a gap under the header)
+    const { pulling, onRefresh, onScroll, onDragStart, onDragEnd, onRest } = usePullRefresh(listRef, async () => {
+        await refreshUser();
+        await q.refreshTop();
+    });
 
     function onEndReached() {
         if (q.hasNextPage && !q.isFetchingNextPage) q.fetchNextPage();
@@ -751,15 +746,13 @@ export default function CostScreen() {
                         alwaysBounceVertical
                         bounces
                         onScrollBeginDrag={() => {
-                            touched.current = true;
+                            onDragStart();
                             closeAllSwipes();
                         }}
-                        // The first time a tab opens, iOS moves the list a status bar's height past its top, leaving a
-                        // gap under the header. Until you've touched the list, put it straight back.
                         scrollEventThrottle={16}
-                        onScroll={(e) => {
-                            if (!touched.current && e.nativeEvent.contentOffset.y < -0.5) listRef.current?.scrollToOffset({ offset: 0, animated: false });
-                        }}
+                        onScroll={onScroll}
+                        onScrollEndDrag={onDragEnd}
+                        onMomentumScrollEnd={onRest}
                         onMomentumScrollBegin={closeAllSwipes}
                         renderItem={({ item, index }) => {
                             // Day groups only make sense when sorted by date; otherwise rows stand alone.

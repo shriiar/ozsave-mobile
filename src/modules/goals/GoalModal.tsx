@@ -1,0 +1,237 @@
+// src/modules/goals/GoalModal.tsx
+// Set a goal ("MacBook, $2,000, by 1 March, $300 already set aside"), or change or delete one.
+import React, { useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useTheme } from "../../context/ThemeContext";
+import { typography } from "../../theme/typography";
+import { DateRow, SectionHeader, costFormStyles as styles, useTokens, ymdToday, type Tokens } from "../cost/AddCostModal";
+import { ErrorCard, NameAmountCard, SheetHeader, cleanAmount, incomeFormStyles as local, validateIncome } from "../income/AddIncomeModal";
+import { useAddGoal, useDeleteGoal, useEditGoal, type Goal } from "./api";
+import { GOAL_ICONS, shortDate } from "./format";
+
+type Props = {
+    open: boolean;
+    /** null = a new goal */
+    goal: Goal | null;
+    onClose: () => void;
+};
+
+type FormState = { name: string; amount: string; deadline: string; saved: string; icon: string };
+
+function addDaysYmd(ymd: string, days: number) {
+    const [y, m, d] = ymd.split("-").map(Number);
+    const dt = new Date(y, m - 1, d + days);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+export default function GoalModal({ open, goal, onClose }: Props) {
+    const { resolvedTheme } = useTheme();
+    const isDark = resolvedTheme === "dark";
+    const T = useTokens(isDark);
+    const add = useAddGoal();
+    const edit = useEditGoal();
+    const del = useDeleteGoal();
+    const saving = add.isPending || edit.isPending || del.isPending;
+    const tomorrow = addDaysYmd(ymdToday(), 1);
+
+    const initial = useMemo<FormState>(
+        () =>
+            goal
+                ? { name: goal.name, amount: Number(goal.target).toFixed(2), deadline: goal.deadline, saved: "", icon: goal.icon ?? "savings" }
+                : { name: "", amount: "", deadline: addDaysYmd(ymdToday(), 90), saved: "", icon: "savings" },
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [open, goal?._id]
+    );
+    const [form, setForm] = useState<FormState>(initial);
+    const [showErrors, setShowErrors] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const scrollRef = useRef<ScrollView>(null);
+
+    React.useEffect(() => {
+        if (!open) return;
+        setForm(initial);
+        setShowErrors(false);
+        setError(null);
+    }, [open, initial]);
+
+    const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((p) => ({ ...p, [k]: v }));
+    const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+    const errors = validateIncome(form);
+    const shown = showErrors ? errors : {};
+    const fail = (err: any) => setError(err?.response?.data?.message || err?.message || "Something went wrong. Try again.");
+
+    function requestClose() {
+        if (saving) return;
+        if (!dirty) return onClose();
+        Alert.alert(goal ? "Discard changes?" : "Discard this goal?", "What you've entered will be lost.", [
+            { text: "Keep editing", style: "cancel" },
+            { text: "Discard", style: "destructive", onPress: onClose },
+        ]);
+    }
+
+    function handleSave() {
+        setError(null);
+        if (Object.keys(errors).length) {
+            setShowErrors(true);
+            scrollRef.current?.scrollTo({ y: 0, animated: true });
+            return;
+        }
+        if (form.deadline < tomorrow && (!goal || form.deadline !== goal.deadline)) {
+            setError("Pick a date after today.");
+            return;
+        }
+        const target = Number(form.amount);
+        const saved = form.saved ? Number(form.saved) : 0;
+        if (!goal) {
+            add.mutate(
+                { name: form.name.trim(), target, deadline: form.deadline, saved, icon: form.icon },
+                { onSuccess: onClose, onError: fail }
+            );
+            return;
+        }
+        if (!dirty) return onClose();
+        edit.mutate(
+            {
+                id: goal._id,
+                payload: {
+                    name: form.name.trim(),
+                    target,
+                    icon: form.icon,
+                    ...(form.deadline !== goal.deadline ? { deadline: form.deadline } : {}),
+                },
+            },
+            { onSuccess: onClose, onError: fail }
+        );
+    }
+
+    function handleDelete() {
+        if (!goal) return;
+        Alert.alert(`Delete ${goal.name}?`, "The goal goes away. Your costs and income stay as they are.", [
+            { text: "Cancel", style: "cancel" },
+            { text: "Delete", style: "destructive", onPress: () => del.mutate(goal._id, { onSuccess: onClose, onError: fail }) },
+        ]);
+    }
+
+    return (
+        <Modal visible={open} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={!dirty && !saving} onRequestClose={requestClose}>
+            <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+                <View style={[styles.modal, { backgroundColor: T.page }]}>
+                    <SheetHeader title={goal ? "Edit goal" : "New goal"} onClose={requestClose} onSave={handleSave} saving={add.isPending || edit.isPending} isDark={isDark} T={T} />
+
+                    <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+                        {!goal ? (
+                            <Text style={[typography.subheadline, { color: T.muted, marginHorizontal: 16, marginBottom: 4 }]}>
+                                What are you saving for, and by when? We'll show if your pay, bills and usual spending get you there.
+                            </Text>
+                        ) : null}
+
+                        <SectionHeader title="GOAL" T={T} />
+                        <NameAmountCard
+                            name={form.name}
+                            amount={form.amount}
+                            onName={(v) => set("name", v)}
+                            onAmount={(v) => set("amount", v)}
+                            namePlaceholder="Like MacBook or Trip home"
+                            amountLabel="Amount"
+                            errors={shown}
+                            disabled={saving}
+                            T={T}
+                        />
+
+                        <SectionHeader title="BY WHEN" T={T} />
+                        <View style={[styles.card, { backgroundColor: T.card }]}>
+                            <DateRow
+                                label="Needed by"
+                                valueYmd={form.deadline}
+                                onChangeYmd={(v) => set("deadline", v)}
+                                minimumYmd={tomorrow}
+                                maximumYmd={addDaysYmd(ymdToday(), 365 * 5)}
+                                disabled={saving}
+                                isDark={isDark}
+                                T={T}
+                            />
+                        </View>
+
+                        {!goal ? (
+                            <>
+                                <SectionHeader title="ALREADY SET ASIDE" T={T} />
+                                <AmountRow label="Saved so far" value={form.saved} onChange={(v) => set("saved", v)} disabled={saving} T={T} />
+                                <Text style={[typography.footnote, local.footnote, { color: T.muted, marginTop: 2 }]}>
+                                    Leave it empty if you're starting from nothing. You can update it any time.
+                                </Text>
+                            </>
+                        ) : null}
+
+                        <SectionHeader title="ICON" T={T} />
+                        <View style={[styles.card, { backgroundColor: T.card }]}>
+                            <View style={s.iconGrid}>
+                                {GOAL_ICONS.map((i) => {
+                                    const on = form.icon === i.key;
+                                    return (
+                                        <Pressable
+                                            key={i.key}
+                                            onPress={() => set("icon", i.key)}
+                                            disabled={saving}
+                                            style={[s.iconBtn, { backgroundColor: on ? T.accentSoft : T.chip, borderColor: on ? T.accent : "transparent" }]}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={i.label}
+                                            accessibilityState={{ selected: on }}
+                                        >
+                                            <Ionicons name={i.icon} size={20} color={on ? T.accent : T.muted} />
+                                        </Pressable>
+                                    );
+                                })}
+                            </View>
+                        </View>
+
+                        {goal ? (
+                            <>
+                                <View style={[styles.card, { backgroundColor: T.card, marginTop: 12 }]}>
+                                    <Pressable onPress={handleDelete} disabled={saving} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
+                                        <Text style={[typography.body, { color: T.danger, flex: 1 }]}>Delete goal</Text>
+                                        {del.isPending ? <ActivityIndicator size="small" color={T.muted} /> : null}
+                                    </Pressable>
+                                </View>
+                                <Text style={[typography.footnote, local.footnote, { color: T.muted, marginTop: 6 }]}>
+                                    Due {shortDate(goal.deadline)}. To change how much is set aside, use Update savings.
+                                </Text>
+                            </>
+                        ) : null}
+
+                        <ErrorCard message={error} title="Couldn't save" T={T} />
+                    </ScrollView>
+                </View>
+            </KeyboardAvoidingView>
+        </Modal>
+    );
+}
+
+/** "Saved so far   $ 0.00" */
+export function AmountRow({ label, value, onChange, disabled, T, autoFocus }: { label: string; value: string; onChange: (v: string) => void; disabled: boolean; T: Tokens; autoFocus?: boolean }) {
+    return (
+        <View style={[styles.card, { backgroundColor: T.card }]}>
+            <View style={styles.row}>
+                <Text style={[styles.rowLabel, { color: T.text }]}>{label}</Text>
+                <View style={styles.amountWrap}>
+                    <Text style={[typography.body, { color: value ? T.text : T.placeholder }]}>$</Text>
+                    <TextInput
+                        value={value}
+                        onChangeText={(v) => onChange(cleanAmount(v))}
+                        placeholder="0.00"
+                        placeholderTextColor={T.placeholder}
+                        keyboardType="decimal-pad"
+                        editable={!disabled}
+                        autoFocus={autoFocus}
+                        style={[styles.amountInput, { color: T.text }]}
+                    />
+                </View>
+            </View>
+        </View>
+    );
+}
+
+const s = StyleSheet.create({
+    iconGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 14 },
+    iconBtn: { width: 46, height: 46, borderRadius: 12, alignItems: "center", justifyContent: "center", borderWidth: 1.5 },
+});

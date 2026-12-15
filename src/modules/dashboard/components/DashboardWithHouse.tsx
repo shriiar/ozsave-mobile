@@ -38,6 +38,7 @@ import DashboardAiSummaryButton from "./period/DashboardAiSummaryButton";
 import DashboardAiSummaryModal from "./period/DashboardAiSummaryModal";
 import { BillingSavingsPlannerCard } from "./period/BillingSavingsPlannerCard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { GoalsCard } from "../../goals/GoalsCard";
 import { typography } from "../../../theme/typography";
 import { periodBounds } from "../period";
 
@@ -285,7 +286,11 @@ export default function DashboardWithHouse({
     setPullRefreshing(true);
     try {
       // Not in a house: also re-check a join request, so an approval shows up straight away
-      await Promise.all([onRefresh(), !house ? queryClient.refetchQueries({ queryKey: ["myJoinRequest"] }) : null]);
+      await Promise.all([
+        onRefresh(),
+        queryClient.refetchQueries({ queryKey: ["goals"] }),
+        !house ? queryClient.refetchQueries({ queryKey: ["myJoinRequest"] }) : null,
+      ]);
     } finally {
       setPullRefreshing(false);
     }
@@ -442,6 +447,19 @@ export default function DashboardWithHouse({
             periodTo={period?.end}
           />
         </AnimatedCard>
+
+        <GoalsCard
+          header={
+            <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+              Your goals
+            </Text>
+          }
+          wrap={(card) => (
+            <AnimatedCard delay={45} revision={revision}>
+              {card}
+            </AnimatedCard>
+          )}
+        />
 
         <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
           Trends

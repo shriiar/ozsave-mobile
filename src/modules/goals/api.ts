@@ -1,0 +1,82 @@
+// src/modules/goals/api.ts
+// Savings goals ("save $2,000 for a MacBook by 1 March"). The server works out where each one is
+// heading from your pay, bills and usual spending; the app only shows it.
+import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "../../lib/api";
+
+type ApiEnvelope<T> = { statusCode: number; message: string; data: T };
+
+export type GoalState = "reached" | "on_track" | "tight" | "short" | "past";
+
+export type Goal = {
+    _id: string;
+    name: string;
+    icon: string | null;
+    target: number;
+    /** 'YYYY-MM-DD' */
+    deadline: string;
+    /** Set aside so far: what you told us plus the estimate since then */
+    saved: number;
+    savedConfirmed: number;
+    savedEstimated: number;
+    /** The day you last told us how much is set aside */
+    checkpoint: string;
+    state: GoalState;
+    /** What it should come to by the deadline */
+    projected: number;
+    gap: number;
+    reachDate: string | null;
+    daysLeft: number;
+    weeklyAllowance: number;
+    ways: { category: string; weekly: number; saves: number }[];
+    stillToFind: number;
+};
+
+export type GoalsResponse = {
+    goals: Goal[];
+    summary: {
+        weeklyAllowance: number | null;
+        usualWeeklySpend: number;
+        historyDays: number;
+        confidence: "low" | "normal";
+    } | null;
+};
+
+export type GoalPayload = { name: string; target: number; deadline: string; saved?: number; icon?: string | null };
+
+export const GoalsApi = {
+    list: () => apiRequest<ApiEnvelope<GoalsResponse>>("GET", "/goals").then((r) => r.data),
+    add: (p: GoalPayload) => apiRequest<ApiEnvelope<Goal>>("POST", "/goals", p).then((r) => r.data),
+    edit: (id: string, p: Partial<GoalPayload>) => apiRequest<ApiEnvelope<Goal>>("PUT", `/goals/${id}`, p).then((r) => r.data),
+    addMoney: (id: string, amount: number) => apiRequest<ApiEnvelope<Goal>>("POST", `/goals/${id}/add`, { amount }).then((r) => r.data),
+    setSaved: (id: string, amount: number) => apiRequest<ApiEnvelope<Goal>>("POST", `/goals/${id}/saved`, { amount }).then((r) => r.data),
+    remove: (id: string) => apiRequest<ApiEnvelope<{ _id: string }>>("DELETE", `/goals/${id}`).then((r) => r.data),
+};
+
+export const GOALS_KEY = ["goals"] as const;
+
+export function useGoals() {
+    return useQuery({
+        queryKey: GOALS_KEY,
+        queryFn: GoalsApi.list,
+        placeholderData: (prev) => prev,
+        staleTime: 60 * 1000,
+        retry: 1,
+    });
+}
+
+/** Costs, income and bills all change where goals are heading */
+export function invalidateGoals(queryClient: QueryClient) {
+    return queryClient.invalidateQueries({ queryKey: GOALS_KEY, refetchType: "active" });
+}
+
+function useGoalMutation<V>(fn: (v: V) => Promise<unknown>) {
+    const queryClient = useQueryClient();
+    return useMutation({ mutationFn: fn, onSuccess: () => invalidateGoals(queryClient) });
+}
+
+export const useAddGoal = () => useGoalMutation((p: GoalPayload) => GoalsApi.add(p));
+export const useEditGoal = () => useGoalMutation((v: { id: string; payload: Partial<GoalPayload> }) => GoalsApi.edit(v.id, v.payload));
+export const useAddMoney = () => useGoalMutation((v: { id: string; amount: number }) => GoalsApi.addMoney(v.id, v.amount));
+export const useSetSaved = () => useGoalMutation((v: { id: string; amount: number }) => GoalsApi.setSaved(v.id, v.amount));
+export const useDeleteGoal = () => useGoalMutation((id: string) => GoalsApi.remove(id));

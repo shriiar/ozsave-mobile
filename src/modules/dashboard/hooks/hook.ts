@@ -48,6 +48,8 @@ export function useDashboardBalances(enabled = true) {
 
 export function invalidateDashboard(queryClient: QueryClient) {
   return Promise.all([
+    // Goals forecast from the same costs, income and bills
+    queryClient.invalidateQueries({ queryKey: ["goals"], refetchType: "active" }),
     queryClient.invalidateQueries({
       queryKey: dashboardKeys.periodRoot, // ["dashboardPeriod"]
       exact: false,

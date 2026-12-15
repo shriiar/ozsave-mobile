@@ -810,8 +810,8 @@ export default function AddCostModal({ open, onClose }: Props) {
             if (!parsed) return; // cancelled
             if (!parsed.items.length) {
                 setError({
-                    title: "Couldn’t scan receipt",
-                    message: parsed.warnings[0] || "No items found on that receipt. Try a clearer photo.",
+                    title: "Nothing to scan",
+                    message: "We couldn’t find anything bought in that photo. Scan a shopping receipt, or add the cost yourself.",
                 });
                 return;
             }
@@ -819,7 +819,7 @@ export default function AddCostModal({ open, onClose }: Props) {
             fillFromReceipt(parsed);
         } catch (e: any) {
             setError({
-                title: "Couldn’t scan receipt",
+                title: e?.nothingToScan ? "Nothing to scan" : "Couldn’t scan receipt",
                 message: e?.response?.data?.message || e?.message || "Please try again or add the cost manually.",
             });
         }

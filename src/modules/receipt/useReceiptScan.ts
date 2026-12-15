@@ -4,7 +4,7 @@ import * as ImagePicker from "expo-image-picker";
 import { readReceiptText } from "../../lib/ocr";
 import { appleAiAvailability, parseReceiptWithAppleAi, prewarmAppleAi } from "../../../modules/receipt-ai";
 import { groupReceiptLines, parseReceiptLocally } from "./localParser";
-import { addsUp, dropRepeatedItems, normalizeReceipt, stripSensitiveLines } from "./normalize";
+import { addsUp, dropRepeatedItems, keepItemsOnReceipt, normalizeReceipt, stripSensitiveLines } from "./normalize";
 import { ParsedReceipt } from "./types";
 
 export type ReceiptScanSource = "camera" | "library";
@@ -49,7 +49,7 @@ export async function readReceiptLines(rawLines: string[]): Promise<ParsedReceip
     ai = normalizeReceipt(
       {
         ...aiRaw,
-        items: dropRepeatedItems(aiRaw.items ?? [], lines),
+        items: dropRepeatedItems(keepItemsOnReceipt(aiRaw.items ?? [], lines), lines),
         store: aiRaw.store || localRaw.store,
         date: aiRaw.date || localRaw.date,
         total: aiRaw.total || localRaw.total,
@@ -105,7 +105,9 @@ export function useReceiptScan() {
       setStep("reading");
       const lines = await readReceiptText(result.assets[0].uri);
       if (lines.length === 0) {
-        throw new Error("No text found in that photo. Try again closer, with good light.");
+        throw Object.assign(new Error("There’s no writing in that photo. If it’s a receipt, try again closer, with good light."), {
+          nothingToScan: true,
+        });
       }
 
       setStep("parsing");

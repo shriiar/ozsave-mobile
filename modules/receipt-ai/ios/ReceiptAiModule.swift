@@ -124,10 +124,12 @@ enum ReceiptAiParser {
   static let instructions = """
   You turn OCR text from a shopping receipt into structured data for a shared-expenses app in Australia.
 
-  The text is one row per product, top to bottom, usually "NAME (QUANTITY)   PRICE", e.g. \
-  "COLES EGGS 12PK (2 @ $5.60 EACH)   11.20" or "BANANAS (0.946 kg @ $3.50/kg)   3.31". \
+  The text is one row per product, top to bottom, usually "NAME (QUANTITY @ UNIT PRICE)   LINE TOTAL". \
   The price at the end of the row is that product's line total; the price inside the brackets is \
   only the unit price. Each row is one product: list it once, with the line total.
+
+  The text may not be a receipt at all (a screenshot, a note, a menu). If it has no purchased \
+  products with prices, return no items. Only list products whose names are in the text.
 
   Rules:
   - One item per product row. The amount is the line total at the end of the row, never the unit price.

@@ -153,3 +153,38 @@ export function dropRepeatedItems<T extends { amount?: number }>(items: T[], lin
   }
   return kept;
 }
+
+// Words that don't say what was bought: a store name or "each" on a screenshot proves nothing
+const NOT_A_PRODUCT_WORD = new Set([
+  "THE", "AND", "FOR", "WITH", "EACH", "PACK", "ITEM", "ITEMS",
+  "COLES", "WOOLWORTHS", "WOOLIES", "ALDI", "IGA", "KMART", "TARGET", "BIG",
+]);
+
+function productWords(name: string): string[] {
+  return (name.toUpperCase().match(/[A-Z]{3,}/g) ?? []).filter((w) => !NOT_A_PRODUCT_WORD.has(w));
+}
+
+/**
+ * The on-device model can make items up, most of all when the photo isn't a receipt (it copies what
+ * a receipt "should" look like). Keep an item only when the scanned text backs it up:
+ *   - its price is printed, or
+ *   - a word of its name is printed AND its price is a few of a printed price ("2 @ 2.75" -> 5.50).
+ * A photo with no prices at all (a recipe, a chat) keeps nothing.
+ */
+export function keepItemsOnReceipt<T extends { name?: string; amount?: number | string }>(items: T[], lines: string[]): T[] {
+  const text = ` ${lines.join(" ").toUpperCase().replace(/[^A-Z0-9.,]+/g, " ")} `;
+  const prices = new Set<string>();
+  for (const m of lines.join(" ").matchAll(/(\d+)[.,](\d{2})(?!\d)/g)) prices.add(Number(`${m[1]}.${m[2]}`).toFixed(2));
+
+  return items.filter((it) => {
+    const amount = toMoney(it?.amount);
+    if (amount !== null && prices.has(amount.toFixed(2))) return true;
+    const named = productWords(String(it?.name ?? "")).some((w) => (w.length >= 4 ? text.includes(w) : text.includes(` ${w} `)));
+    if (!named || amount === null) return false;
+    // A few of one printed price: quantity × unit price with no line total printed
+    return [...prices].some((p) => {
+      const n = amount / Number(p);
+      return n >= 2 && n <= 50 && Math.abs(n - Math.round(n)) < 0.001;
+    });
+  });
+}

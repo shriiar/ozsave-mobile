@@ -25,7 +25,7 @@ import { GlassView } from "../../components/Glass";
 import { accentColor } from "../../theme/accent";
 import { SubpageHeader } from "../profile/ProfileUI";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
-import { useCloseGoal, useDeleteGoal, useGoals, type FinishedGoal, type Goal, type GoalsResponse, type UnconfirmedIncome } from "./api";
+import { useCloseGoal, useDeleteGoal, useEditGoal, useGoals, type FinishedGoal, type Goal, type GoalsResponse, type UnconfirmedIncome } from "./api";
 import { badgeText, categoryLabel, goalHeadline, goalIcon, moneyShort, progressOf, shortDate, useStateColors, type GoalColors } from "./format";
 import GoalModal from "./GoalModal";
 import UpdateHaveModal from "./UpdateHaveModal";
@@ -49,6 +49,8 @@ export default function GoalsPage() {
     const finished = q.data?.finished ?? [];
     const closeGoal = useCloseGoal();
     const deleteGoal = useDeleteGoal();
+    const editGoal = useEditGoal();
+    const usualWeekly = summary?.spending?.weekly ?? summary?.usualWeeklySpend ?? 0;
     const fail = (title: string) => (err: any) => Alert.alert(title, err?.response?.data?.message || err?.message || "Try again.");
 
     /** "Close this goal": asks what happened to the money (it changes the other goals) */
@@ -71,6 +73,25 @@ export default function GoalsPage() {
                 { text: "Cancel", style: "cancel" },
             ],
         );
+    }
+
+    /** Short goal, one tap: give it until the day it gets there */
+    function askMoveDate(g: Goal) {
+        if (!g.reachDate) return;
+        const day = g.reachDate;
+        Alert.alert(`Move ${g.name} to ${shortDate(day)}?`, `You'll have the full ${moneyShort(g.target)} by then.`, [
+            { text: "Cancel", style: "cancel" },
+            { text: "Move date", onPress: () => editGoal.mutate({ id: g._id, payload: { deadline: day } }, { onError: fail("Couldn't move it") }) },
+        ]);
+    }
+
+    /** Short goal, one tap: aim for what it'll have by its date */
+    function askLower(g: Goal) {
+        const target = Math.floor(g.projected);
+        Alert.alert(`Change ${g.name} to ${moneyShort(target)}?`, `That's what you'll have by ${shortDate(g.deadline)}.`, [
+            { text: "Cancel", style: "cancel" },
+            { text: "Change amount", onPress: () => editGoal.mutate({ id: g._id, payload: { target } }, { onError: fail("Couldn't change it") }) },
+        ]);
     }
 
     function askRemove(f: FinishedGoal) {
@@ -137,6 +158,9 @@ export default function GoalsPage() {
                         onUpdate={() => setUpdating(g)}
                         onMoreTime={() => setMoreTimeFor(g)}
                         onClose={() => askClose(g)}
+                        onMoveDate={() => askMoveDate(g)}
+                        onLower={() => askLower(g)}
+                        usualWeekly={usualWeekly}
                     />
                 ))}
 
@@ -188,6 +212,9 @@ function GoalDetail({
     onUpdate,
     onMoreTime,
     onClose,
+    onMoveDate,
+    onLower,
+    usualWeekly,
 }: {
     goal: Goal;
     c: GoalColors;
@@ -197,6 +224,10 @@ function GoalDetail({
     onUpdate: () => void;
     onMoreTime: () => void;
     onClose: () => void;
+    onMoveDate: () => void;
+    onLower: () => void;
+    /** Their typical week's spending, to show next to the weekly limit */
+    usualWeekly: number;
 }) {
     const softBtn = isDark ? "rgba(255,255,255,0.10)" : "rgba(118,118,128,0.12)";
     const open = g.state !== "reached" && g.state !== "past";
@@ -233,11 +264,16 @@ function GoalDetail({
 
             {open && g.state !== "short" ? (
                 <View style={[s.block, { borderTopColor: T.separator }]}>
-                    <Text style={[typography.footnote, { color: T.muted }]}>To stay on track</Text>
+                    <Text style={[typography.footnote, { color: T.muted }]}>To stay on track, keep your spending under</Text>
                     <Text style={[s.big, { color: T.text }]}>
                         {moneyShort(Math.round(g.weeklyAllowance))}
-                        <Text style={[typography.footnote, { color: T.muted, fontWeight: "400" }]}> a week to spend</Text>
+                        <Text style={[typography.footnote, { color: T.muted, fontWeight: "400" }]}> a week</Text>
                     </Text>
+                    {usualWeekly > 0 ? (
+                        <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]}>
+                            You usually spend {moneyShort(Math.round(usualWeekly))} a week, not counting bills.
+                        </Text>
+                    ) : null}
                 </View>
             ) : null}
 
@@ -255,10 +291,7 @@ function GoalDetail({
                             </Text>
                         </View>
                     ))}
-                    {g.ways.length === 0 ? (
-                        <Text style={[typography.subheadline, { color: T.muted }]}>No flexible spending to cut back on.</Text>
-                    ) : null}
-                    {g.stillToFind > 0 ? (
+                    {g.ways.length > 0 && g.stillToFind > 0 ? (
                         <View style={[s.wayRow, s.stillRow, { borderTopColor: T.separator }]}>
                             <Text style={[typography.subheadline, { color: T.muted, flex: 1 }]}>Still to find</Text>
                             <Text style={[typography.subheadline, { color: T.text, fontWeight: "600", fontVariant: ["tabular-nums"] }]}>
@@ -267,9 +300,22 @@ function GoalDetail({
                         </View>
                     ) : null}
                     {g.reachDate ? (
-                        <Text style={[typography.footnote, { color: T.muted, marginTop: 6 }]}>
-                            Or keep going as you are and get there by {shortDate(g.reachDate)}.
-                        </Text>
+                        <FixRow
+                            icon="calendar-outline"
+                            title={`Move the date to ${shortDate(g.reachDate)}`}
+                            detail={`You'll have the full ${moneyShort(g.target)} by then`}
+                            onPress={onMoveDate}
+                            T={T}
+                        />
+                    ) : null}
+                    {Math.floor(g.projected) > g.saved ? (
+                        <FixRow
+                            icon="flag-outline"
+                            title={`Change it to ${moneyShort(Math.floor(g.projected))}`}
+                            detail={`What you'll have by ${shortDate(g.deadline)}`}
+                            onPress={onLower}
+                            T={T}
+                        />
                     ) : null}
                 </View>
             ) : null}
@@ -292,6 +338,26 @@ function GoalDetail({
                 {g.state !== "past" ? <ActionButton icon="create-outline" label="Edit" onPress={onEdit} narrow T={T} soft={softBtn} /> : null}
             </View>
         </View>
+    );
+}
+
+/** A one-tap fix on a short goal ("Move the date to 26 Jan") */
+function FixRow({ icon, title, detail, onPress, T }: { icon: keyof typeof Ionicons.glyphMap; title: string; detail: string; onPress: () => void; T: Tokens }) {
+    return (
+        <Pressable onPress={onPress} style={({ pressed }) => [s.fixRow, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
+            <View style={[s.fixIcon, { backgroundColor: T.accentSoft }]}>
+                <Ionicons name={icon} size={16} color={T.accent} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[typography.subheadlineEmphasized, { color: T.accent }]} numberOfLines={1}>
+                    {title}
+                </Text>
+                <Text style={[typography.footnote, { color: T.muted, marginTop: 1 }]} numberOfLines={1}>
+                    {detail}
+                </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={T.muted} />
+        </Pressable>
     );
 }
 
@@ -424,6 +490,8 @@ const s = StyleSheet.create({
     big: { fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"], marginTop: 2 },
     wayRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 5 },
     stillRow: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 4, paddingTop: 9 },
+    fixRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
+    fixIcon: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
     actions: { flexDirection: "row", gap: 10, marginTop: 16 },
     action: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 40, borderRadius: 12 },
     editAction: { flex: 0, paddingHorizontal: 18 },

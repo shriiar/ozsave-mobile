@@ -56,7 +56,7 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
         if (short.length === 1) return `${short[0].name} needs ${moneyShort(Math.round(short[0].gap))} more. See ways to close the gap.`;
         if (short.length > 1) return `${short.length} goals need more. See ways to close the gap.`;
         if (summary?.weeklyAllowance != null && summary.weeklyAllowance > 0)
-            return `To stay on course, spend up to ${moneyShort(Math.round(summary.weeklyAllowance))} a week.`;
+            return `You're on track. Keep your spending under ${moneyShort(Math.round(summary.weeklyAllowance))} a week.`;
         if (more > 0) return `${more} more ${more === 1 ? "goal" : "goals"}`;
         return "See how each goal is going.";
     }

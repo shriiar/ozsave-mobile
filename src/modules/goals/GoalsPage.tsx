@@ -12,7 +12,7 @@
 //     [Update what I have]  [Edit]
 //     date passed, not made it: "What do you want to do?"  [Give me more time]  [Close this goal]
 //     made it: [Close this goal]  [Edit]   (closing asks: "I spent it" or "I still have it")
-//   how it's worked out, with your spending pattern (typical week, fortnight, month)
+//   How your goals fill up: pay in → bills and usual spending out → what's left to goals, soonest first
 //   Finished goals: closed ones, latest first (tap to remove from the list)
 import React, { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
 import { GlassView } from "../../components/Glass";
+import { accentColor } from "../../theme/accent";
 import { SubpageHeader } from "../profile/ProfileUI";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
 import { useCloseGoal, useDeleteGoal, useGoals, type FinishedGoal, type Goal, type GoalsResponse, type UnconfirmedIncome } from "./api";
@@ -89,8 +90,8 @@ export default function GoalsPage() {
                 isDark={isDark}
                 right={
                     <Pressable onPress={() => setEditing(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="New goal">
-                        <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={s.plus}>
-                            <Ionicons name="add" size={24} color={T.accent} />
+                        <GlassView isInteractive tintColor={accentColor(isDark)} colorScheme={isDark ? "dark" : "light"} style={s.plus}>
+                            <Ionicons name="add" size={24} color="#fff" />
                         </GlassView>
                     </Pressable>
                 }
@@ -139,7 +140,7 @@ export default function GoalsPage() {
                     />
                 ))}
 
-                {goals.length ? <HowItWorks summary={summary} T={T} /> : null}
+                {goals.length ? <MoneyFlow summary={summary} T={T} isDark={isDark} /> : null}
 
                 {finished.length ? <Finished items={finished} onPress={askRemove} T={T} isDark={isDark} /> : null}
             </ScrollView>
@@ -373,23 +374,38 @@ function localYmd(iso: string) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** How the numbers are worked out, with the spending pattern they use */
-function HowItWorks({ summary, T }: { summary: GoalsResponse["summary"]; T: Tokens }) {
-    const sp = summary?.spending;
+/** How goals fill up, as three steps instead of a paragraph: pay in, bills and spending out, the rest to goals */
+function MoneyFlow({ summary, T, isDark }: { summary: GoalsResponse["summary"]; T: Tokens; isDark: boolean }) {
+    const colors = useStateColors(isDark);
+    const weekly = summary?.spending?.weekly ?? summary?.usualWeeklySpend ?? 0;
+    const rough = summary?.confidence === "low";
+    const steps: { icon: keyof typeof Ionicons.glyphMap; title: string; detail?: string; c: GoalColors | { fg: string; bg: string } }[] = [
+        { icon: "arrow-down", title: "Your pay comes in", detail: "Counted when you confirm it", c: colors.on_track },
+        {
+            icon: "arrow-up",
+            title: "Bills and spending go out",
+            detail: weekly > 0 ? `${rough ? "Roughly" : "About"} ${moneyShort(Math.round(weekly))} a week, plus bills` : undefined,
+            c: colors.short,
+        },
+        { icon: "flag", title: "What's left goes to your goals", detail: "Soonest goal first", c: { fg: T.accent, bg: T.accentSoft } },
+    ];
     return (
-        <View style={s.foot}>
-            {sp && sp.weekly > 0 ? (
-                <Text style={[typography.footnote, { color: T.muted, marginBottom: 6 }]}>
-                    You usually spend {moneyShort(Math.round(sp.weekly))} a week, {moneyShort(Math.round(sp.fortnightly))} a fortnight
-                    or {moneyShort(Math.round(sp.monthly))} a month, not counting bills.
-                </Text>
-            ) : null}
-            <Text style={[typography.footnote, { color: T.muted }]}>
-                Worked out from your pays, your share of bills due before each date, and what you usually spend (a typical week
-                from the last 12). "So far" goes up with income you confirm and down with bills and costs. What you have left
-                over goes to each goal as it needs it to stay on track, soonest first, and anything spare goes to the soonest.
-                A goal stops collecting on its date.
-            </Text>
+        <View style={[s.card, s.flow, { backgroundColor: T.card }]}>
+            <Text style={[typography.subheadlineEmphasized, { color: T.text, marginBottom: 12 }]}>How your goals fill up</Text>
+            {steps.map((st, i) => (
+                <View key={st.title} style={s.flowRow}>
+                    <View style={s.flowRail}>
+                        <View style={[s.flowDot, { backgroundColor: st.c.bg }]}>
+                            <Ionicons name={st.icon} size={15} color={st.c.fg} />
+                        </View>
+                        {i < steps.length - 1 ? <View style={[s.flowLine, { backgroundColor: T.separator }]} /> : null}
+                    </View>
+                    <View style={[s.flowText, i < steps.length - 1 && { paddingBottom: 14 }]}>
+                        <Text style={[typography.body, { color: T.text }]}>{st.title}</Text>
+                        {st.detail ? <Text style={[typography.footnote, { color: T.muted, marginTop: 1 }]}>{st.detail}</Text> : null}
+                    </View>
+                </View>
+            ))}
         </View>
     );
 }
@@ -414,7 +430,12 @@ const s = StyleSheet.create({
     note: { flexDirection: "row", gap: 8, alignItems: "flex-start", borderRadius: 12, padding: 12 },
     emptyWrap: { alignItems: "center", paddingHorizontal: 24, paddingTop: 60 },
     emptyBtn: { marginTop: 18, paddingHorizontal: 20, height: 40, borderRadius: 20, justifyContent: "center" },
-    foot: { paddingHorizontal: 8, marginTop: 4 },
+    flow: { marginTop: 4 },
+    flowRow: { flexDirection: "row", gap: 12 },
+    flowRail: { alignItems: "center", width: 30 },
+    flowDot: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
+    flowLine: { width: 2, flex: 1, marginVertical: 3, borderRadius: 1 },
+    flowText: { flex: 1, minWidth: 0, paddingTop: 4 },
     finishedTitle: { marginLeft: 16, marginBottom: 6, letterSpacing: 0.3 },
     finishedCard: { borderRadius: 16, paddingHorizontal: 16 },
     finishedRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },

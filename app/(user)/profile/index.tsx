@@ -7,7 +7,6 @@ import React from "react";
 import { View, Text, Image, Pressable, StyleSheet, ScrollView, ActionSheetIOS, Alert, Platform } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 
 import { useAuth } from "../../../src/context/AuthContext";
@@ -18,6 +17,7 @@ import { NotificationsToggle } from "../../../src/modules/notifications/Notifica
 import { HouseApi } from "../../../src/modules/house/api";
 import { JoinHouseCard } from "../../../src/modules/dashboard/components/period/JoinHouseCard";
 import { typography } from "../../../src/theme/typography";
+import { useSafeBottom, useSafeTop } from "../../../src/components/LargeTitleHeader";
 import { useScrollToTop } from "../../../src/hooks/useScrollToTop";
 import { useScreenActive } from "../../../src/hooks/useScreenActive";
 import { useRemountOnThemeRefocus } from "../../../src/hooks/useRemountOnThemeRefocus";
@@ -30,7 +30,9 @@ export default function ProfileScreen() {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
-    const insets = useSafeAreaInsets();
+    // Right from the first frame: the live insets start at 0 on the first visit, which made the title jump down
+    const safeTop = useSafeTop();
+    const safeBottom = useSafeBottom();
     const scrollRef = useScrollToTop<ScrollView>("/profile");
     const remountKey = useRemountOnThemeRefocus();
     const { isActiveScreen } = useScreenActive();
@@ -90,7 +92,7 @@ export default function ProfileScreen() {
                 // We pad for the status bar ourselves; without this iOS adds its own inset after a push/pop
                 contentInsetAdjustmentBehavior="never"
                 style={{ flex: 1, backgroundColor: T.page }}
-                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 110, gap: 12 }}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: safeTop + 12, paddingBottom: safeBottom + 110, gap: 12 }}
             >
                 <Text style={[typography.largeTitle, { color: T.text, fontWeight: "700", marginBottom: 4 }]}>Profile</Text>
 

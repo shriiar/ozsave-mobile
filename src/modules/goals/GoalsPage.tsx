@@ -121,8 +121,10 @@ function UnconfirmedNote({ items, T }: { items: UnconfirmedIncome[]; T: Tokens }
             <View style={{ flex: 1 }}>
                 <Text style={[typography.subheadlineEmphasized, { color: T.text }]}>
                     {one
-                        ? `Your ${moneyShort(one.amount)} ${one.name ? `${one.name} pay` : "pay"} from ${shortDate(one.date)} isn't confirmed yet`
-                        : `${items.length} pays aren't confirmed yet`}
+                        ? one.name
+                            ? `${one.name}, ${moneyShort(one.amount)} on ${shortDate(one.date)}, isn't confirmed yet`
+                            : `Your ${moneyShort(one.amount)} pay from ${shortDate(one.date)} isn't confirmed yet`
+                        : `${items.length} paydays aren't confirmed yet`}
                 </Text>
                 <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]}>
                     {one ? "It's" : "They're"} counted as coming for now. Confirm on the Income tab once the money's in your bank.

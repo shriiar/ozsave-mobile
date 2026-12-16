@@ -209,6 +209,9 @@ export default function GoalModal({ open, goal, onClose }: Props) {
 }
 
 /** "Saved so far   $ 0.00" */
+// Room for the cursor after the last digit
+const amountSizer = { opacity: 0, paddingRight: 3 } as const;
+
 export function AmountRow({ label, value, onChange, disabled, T, autoFocus }: { label: string; value: string; onChange: (v: string) => void; disabled: boolean; T: Tokens; autoFocus?: boolean }) {
     return (
         <View style={[styles.card, { backgroundColor: T.card }]}>
@@ -217,16 +220,23 @@ export function AmountRow({ label, value, onChange, disabled, T, autoFocus }: { 
                 {/* Takes the rest of the row, so "30000.00" isn't cut off */}
                 <View style={[styles.amountWrap, { flex: 1, justifyContent: "flex-end" }]}>
                     <Text style={[typography.body, { color: value ? T.text : T.placeholder }]}>$</Text>
-                    <TextInput
-                        value={value}
-                        onChangeText={(v) => onChange(cleanAmount(v))}
-                        placeholder="0.00"
-                        placeholderTextColor={T.placeholder}
-                        keyboardType="decimal-pad"
-                        editable={!disabled}
-                        autoFocus={autoFocus}
-                        style={[styles.amountInput, { color: T.text, flexShrink: 1, flexGrow: 1 }]}
-                    />
+                    {/* An invisible copy of the text sets the width, so "$" sits right by the number and an amount
+                        that's already filled in ("30000.00") isn't cut off when the sheet opens */}
+                    <View style={{ flexShrink: 1 }}>
+                        <Text style={[styles.amountInput, amountSizer]} numberOfLines={1} aria-hidden>
+                            {value || "0.00"}
+                        </Text>
+                        <TextInput
+                            value={value}
+                            onChangeText={(v) => onChange(cleanAmount(v))}
+                            placeholder="0.00"
+                            placeholderTextColor={T.placeholder}
+                            keyboardType="decimal-pad"
+                            editable={!disabled}
+                            autoFocus={autoFocus}
+                            style={[styles.amountInput, StyleSheet.absoluteFill, { color: T.text, minWidth: 0 }]}
+                        />
+                    </View>
                 </View>
             </View>
         </View>

@@ -15,11 +15,12 @@ export type Goal = {
     target: number;
     /** 'YYYY-MM-DD' */
     deadline: string;
-    /** Set aside so far: what you told us plus the estimate since then */
+    /** What you have for it now: what you last told us, plus confirmed income minus bills and costs since */
     saved: number;
     savedConfirmed: number;
+    /** The part since then (can be below 0 after a bad week) */
     savedEstimated: number;
-    /** The day you last told us how much is set aside */
+    /** The day you last told us what you have ("Update what I have") */
     checkpoint: string;
     state: GoalState;
     /** What it should come to by the deadline */
@@ -37,10 +38,16 @@ export type GoalsResponse = {
     summary: {
         weeklyAllowance: number | null;
         usualWeeklySpend: number;
+        /** Usual spending outside bills: your typical week of the last 12 */
+        spending?: { weekly: number; fortnightly: number; monthly: number; weeksUsed: number };
+        /** Paydays that passed without being confirmed; `counted` while still in the forecast (7 days) */
+        unconfirmedIncome?: UnconfirmedIncome[];
         historyDays: number;
         confidence: "low" | "normal";
     } | null;
 };
+
+export type UnconfirmedIncome = { _id: string; name: string | null; date: string; amount: number; counted: boolean };
 
 export type GoalPayload = { name: string; target: number; deadline: string; saved?: number; icon?: string | null };
 
@@ -48,7 +55,6 @@ export const GoalsApi = {
     list: () => apiRequest<ApiEnvelope<GoalsResponse>>("GET", "/goals").then((r) => r.data),
     add: (p: GoalPayload) => apiRequest<ApiEnvelope<Goal>>("POST", "/goals", p).then((r) => r.data),
     edit: (id: string, p: Partial<GoalPayload>) => apiRequest<ApiEnvelope<Goal>>("PUT", `/goals/${id}`, p).then((r) => r.data),
-    addMoney: (id: string, amount: number) => apiRequest<ApiEnvelope<Goal>>("POST", `/goals/${id}/add`, { amount }).then((r) => r.data),
     setSaved: (id: string, amount: number) => apiRequest<ApiEnvelope<Goal>>("POST", `/goals/${id}/saved`, { amount }).then((r) => r.data),
     remove: (id: string) => apiRequest<ApiEnvelope<{ _id: string }>>("DELETE", `/goals/${id}`).then((r) => r.data),
 };
@@ -77,6 +83,6 @@ function useGoalMutation<V>(fn: (v: V) => Promise<unknown>) {
 
 export const useAddGoal = () => useGoalMutation((p: GoalPayload) => GoalsApi.add(p));
 export const useEditGoal = () => useGoalMutation((v: { id: string; payload: Partial<GoalPayload> }) => GoalsApi.edit(v.id, v.payload));
-export const useAddMoney = () => useGoalMutation((v: { id: string; amount: number }) => GoalsApi.addMoney(v.id, v.amount));
+/** "Update what I have" */
 export const useSetSaved = () => useGoalMutation((v: { id: string; amount: number }) => GoalsApi.setSaved(v.id, v.amount));
 export const useDeleteGoal = () => useGoalMutation((id: string) => GoalsApi.remove(id));

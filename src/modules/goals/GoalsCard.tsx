@@ -2,8 +2,8 @@
 // "Your goals" on the Dashboard:
 //   each goal (up to 3): icon, name, badge (On track / Tight / $900 short), progress bar
 //   one line under them: the weekly spending that keeps every goal on course
-// No goals yet: an invitation to set one. Tapping opens the Goals sheet.
-import React, { useState } from "react";
+// No goals yet: an invitation to set one. Tapping opens the Goals page (a page in the Home tab).
+import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../context/ThemeContext";
@@ -11,8 +11,7 @@ import { typography } from "../../theme/typography";
 import { accentAlpha, accentColor } from "../../theme/accent";
 import { useGoals } from "./api";
 import { badgeText, goalIcon, moneyShort, progressOf, shortDate, useStateColors } from "./format";
-import GoalsSheet from "./GoalsSheet";
-import GoalModal from "./GoalModal";
+import { router } from "expo-router";
 
 const PREVIEW = 3;
 
@@ -41,8 +40,6 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
     };
 
     const q = useGoals();
-    const [sheetOpen, setSheetOpen] = useState(false);
-    const [addOpen, setAddOpen] = useState(false);
 
     const goals = q.data?.goals ?? [];
     const summary = q.data?.summary ?? null;
@@ -82,7 +79,7 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
             {header}
             {wrap(goals.length === 0 ? (
                 <Pressable
-                    onPress={() => setAddOpen(true)}
+                    onPress={() => router.push("/dashboard/goals" as any)}
                     style={({ pressed }) => [s.card, s.empty, { backgroundColor: pressed ? T.pressed : T.card }]}
                     accessibilityRole="button"
                     accessibilityLabel="Set a savings goal"
@@ -100,7 +97,7 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
                 </Pressable>
             ) : (
                 <Pressable
-                    onPress={() => setSheetOpen(true)}
+                    onPress={() => router.push("/dashboard/goals" as any)}
                     style={({ pressed }) => [s.card, { backgroundColor: pressed ? T.pressed : T.card }]}
                     accessibilityRole="button"
                     accessibilityLabel="Open your goals"
@@ -145,9 +142,6 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
                     </View>
                 </Pressable>
             ))}
-
-            <GoalsSheet open={sheetOpen} onClose={() => setSheetOpen(false)} />
-            <GoalModal open={addOpen} goal={null} onClose={() => setAddOpen(false)} />
         </>
     );
 }

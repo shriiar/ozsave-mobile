@@ -155,10 +155,11 @@ export default function GoalModal({ open, goal, onClose }: Props) {
 
                         {!goal ? (
                             <>
-                                <SectionHeader title="ALREADY SET ASIDE" T={T} />
-                                <AmountRow label="Saved so far" value={form.saved} onChange={(v) => set("saved", v)} disabled={saving} T={T} />
+                                <SectionHeader title="WHAT YOU HAVE FOR IT NOW" T={T} />
+                                <AmountRow label="Have now" value={form.saved} onChange={(v) => set("saved", v)} disabled={saving} T={T} />
                                 <Text style={[typography.footnote, local.footnote, { color: T.muted, marginTop: 2 }]}>
-                                    Leave it empty if you're starting from nothing. You can update it any time.
+                                    Leave it empty if you're starting from nothing. From then on the app keeps track from your income,
+                                    bills and costs.
                                 </Text>
                             </>
                         ) : null}

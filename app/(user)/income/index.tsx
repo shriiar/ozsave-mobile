@@ -1,6 +1,6 @@
-// The Income tab: your pays, paydays to confirm, and the latest received (the rest under "See all income")
+// The Income tab: your pays, paydays to confirm, and every received income (loads more as you scroll)
 import IncomeListScreen from "@/src/modules/income/IncomeListScreen";
 
 export default function IncomeTab() {
-    return <IncomeListScreen mode="home" />;
+    return <IncomeListScreen />;
 }

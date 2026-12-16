@@ -1,6 +1,6 @@
 // src/modules/receipt/normalize.ts
 // Checks and tidies what a reader returned (Apple Intelligence or the app's own parser), so every item
-// can be saved through POST /cost/add. Same rules the server used for DeepSeek's answers.
+// can be saved through POST /cost/add.
 import { COST_CATEGORIES, ParsedReceipt, ParsedReceiptAdjustment, ParsedReceiptItem, RawReceipt, ReceiptEngine } from "./types";
 
 // Same limits as CostItemDto on the server.

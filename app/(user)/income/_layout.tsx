@@ -1,7 +1,6 @@
 // app/(user)/income/_layout.tsx
 //
-// The Income tab is its own small stack, like Profile: "All income" slides in on top of it while the tab bar
-// stays visible underneath, with a back button to Income. Swipe back works too.
+// The Income tab's stack (one screen today; pages can slide in on top later, with the tab bar still visible).
 import React from "react";
 import { View } from "react-native";
 import { Stack } from "expo-router";
@@ -16,7 +15,6 @@ export default function IncomeStackLayout() {
         <View style={{ flex: 1, backgroundColor: page }}>
             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: page } }}>
                 <Stack.Screen name="index" />
-                <Stack.Screen name="all" options={{ gestureEnabled: true, fullScreenGestureEnabled: true }} />
             </Stack>
         </View>
     );

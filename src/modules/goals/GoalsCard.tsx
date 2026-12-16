@@ -48,6 +48,10 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
 
     // A short goal comes first: "spend up to $0 a week" would only confuse
     function footerText() {
+        // A date passed: the person picks "more time" or "close" on the Goals page
+        const past = goals.filter((g) => g.state === "past");
+        if (past.length === 1) return `${past[0].name}'s date passed. Choose what to do with it.`;
+        if (past.length > 1) return `${past.length} goals' dates passed. Choose what to do with them.`;
         const short = goals.filter((g) => g.state === "short");
         if (short.length === 1) return `${short[0].name} needs ${moneyShort(Math.round(short[0].gap))} more. See ways to close the gap.`;
         if (short.length > 1) return `${short.length} goals need more. See ways to close the gap.`;

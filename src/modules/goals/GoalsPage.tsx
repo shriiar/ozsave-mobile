@@ -10,9 +10,12 @@
 //     to stay on track: spending a week that keeps it on course
 //     or, when short: the flexible spending that could close the gap and what's still to find (never "earn more")
 //     [Update what I have]  [Edit]
+//     date passed, not made it: "What do you want to do?"  [Give me more time]  [Close this goal]
+//     made it: [Close this goal]  [Edit]   (closing asks: "I spent it" or "I still have it")
 //   how it's worked out, with your spending pattern (typical week, fortnight, month)
+//   Finished goals: closed ones, latest first (tap to remove from the list)
 import React, { useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,10 +24,11 @@ import { typography } from "../../theme/typography";
 import { GlassView } from "../../components/Glass";
 import { SubpageHeader } from "../profile/ProfileUI";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
-import { useGoals, type Goal, type GoalsResponse, type UnconfirmedIncome } from "./api";
+import { useCloseGoal, useDeleteGoal, useGoals, type FinishedGoal, type Goal, type GoalsResponse, type UnconfirmedIncome } from "./api";
 import { badgeText, categoryLabel, goalHeadline, goalIcon, moneyShort, progressOf, shortDate, useStateColors, type GoalColors } from "./format";
 import GoalModal from "./GoalModal";
 import UpdateHaveModal from "./UpdateHaveModal";
+import MoreTimeModal from "./MoreTimeModal";
 
 export default function GoalsPage() {
     const { resolvedTheme } = useTheme();
@@ -40,6 +44,40 @@ export default function GoalsPage() {
     // undefined = closed, null = new goal
     const [editing, setEditing] = useState<Goal | null | undefined>(undefined);
     const [updating, setUpdating] = useState<Goal | null>(null);
+    const [moreTimeFor, setMoreTimeFor] = useState<Goal | null>(null);
+    const finished = q.data?.finished ?? [];
+    const closeGoal = useCloseGoal();
+    const deleteGoal = useDeleteGoal();
+    const fail = (title: string) => (err: any) => Alert.alert(title, err?.response?.data?.message || err?.message || "Try again.");
+
+    /** "Close this goal": asks what happened to the money (it changes the other goals) */
+    function askClose(g: Goal) {
+        const close = (kept: boolean) => closeGoal.mutate({ id: g._id, kept }, { onError: fail("Couldn't close it") });
+        if (g.saved <= 0) {
+            Alert.alert(`Close ${g.name}?`, "It moves to Finished goals.", [
+                { text: "Cancel", style: "cancel" },
+                { text: "Close goal", onPress: () => close(false) },
+            ]);
+            return;
+        }
+        const others = goals.some((o) => o._id !== g._id && o.daysLeft >= 0 && o.state !== "reached");
+        Alert.alert(
+            `Close ${g.name}?`,
+            `What happened to the ${moneyShort(g.saved)}?` + (others ? "\n\nIf you still have it, it goes towards your other goals." : ""),
+            [
+                { text: "I spent it", onPress: () => close(false) },
+                { text: "I still have it", onPress: () => close(true) },
+                { text: "Cancel", style: "cancel" },
+            ],
+        );
+    }
+
+    function askRemove(f: FinishedGoal) {
+        Alert.alert(`Remove ${f.name}?`, "It comes off your Finished goals. Nothing else changes.", [
+            { text: "Cancel", style: "cancel" },
+            { text: "Remove", style: "destructive", onPress: () => deleteGoal.mutate(f._id, { onError: fail("Couldn't remove it") }) },
+        ]);
+    }
 
     const page = isDark ? "#0a0a0a" : "#F6F7FB";
 
@@ -96,14 +134,19 @@ export default function GoalsPage() {
                         isDark={isDark}
                         onEdit={() => setEditing(g)}
                         onUpdate={() => setUpdating(g)}
+                        onMoreTime={() => setMoreTimeFor(g)}
+                        onClose={() => askClose(g)}
                     />
                 ))}
 
                 {goals.length ? <HowItWorks summary={summary} T={T} /> : null}
+
+                {finished.length ? <Finished items={finished} onPress={askRemove} T={T} isDark={isDark} /> : null}
             </ScrollView>
 
             <GoalModal open={editing !== undefined} goal={editing ?? null} onClose={() => setEditing(undefined)} />
             <UpdateHaveModal goal={updating} onClose={() => setUpdating(null)} />
+            <MoreTimeModal goal={moreTimeFor} onClose={() => setMoreTimeFor(null)} />
         </View>
     );
 }
@@ -142,6 +185,8 @@ function GoalDetail({
     isDark,
     onEdit,
     onUpdate,
+    onMoreTime,
+    onClose,
 }: {
     goal: Goal;
     c: GoalColors;
@@ -149,6 +194,8 @@ function GoalDetail({
     isDark: boolean;
     onEdit: () => void;
     onUpdate: () => void;
+    onMoreTime: () => void;
+    onClose: () => void;
 }) {
     const softBtn = isDark ? "rgba(255,255,255,0.10)" : "rgba(118,118,128,0.12)";
     const open = g.state !== "reached" && g.state !== "past";
@@ -177,9 +224,11 @@ function GoalDetail({
             <View style={[s.track, { backgroundColor: softBtn }]}>
                 <View style={[s.fill, { width: `${progressOf(g) * 100}%`, backgroundColor: c.bar }]} />
             </View>
-            <Text style={[typography.footnote, { color: T.muted, marginTop: 6 }]}>
-                {moneyShort(g.saved)} of {moneyShort(g.target)} so far
-            </Text>
+            {open ? (
+                <Text style={[typography.footnote, { color: T.muted, marginTop: 6 }]}>
+                    {moneyShort(g.saved)} of {moneyShort(g.target)} so far
+                </Text>
+            ) : null}
 
             {open && g.state !== "short" ? (
                 <View style={[s.block, { borderTopColor: T.separator }]}>
@@ -224,18 +273,104 @@ function GoalDetail({
                 </View>
             ) : null}
 
+            {g.state === "past" ? (
+                <Text style={[typography.subheadline, { color: T.text, marginTop: 14 }]}>What do you want to do?</Text>
+            ) : null}
+
             <View style={s.actions}>
-                <Pressable onPress={onUpdate} style={({ pressed }) => [s.action, { backgroundColor: T.accentSoft, opacity: pressed ? 0.7 : 1 }]} accessibilityRole="button">
-                    <Ionicons name="wallet-outline" size={17} color={T.accent} />
-                    <Text style={[typography.subheadlineEmphasized, { color: T.accent }]}>Update what I have</Text>
-                </Pressable>
-                <Pressable onPress={onEdit} style={({ pressed }) => [s.action, s.editAction, { backgroundColor: softBtn, opacity: pressed ? 0.7 : 1 }]} accessibilityRole="button">
-                    <Ionicons name="create-outline" size={17} color={T.text} />
-                    <Text style={[typography.subheadlineEmphasized, { color: T.text }]}>Edit</Text>
-                </Pressable>
+                {open ? (
+                    <ActionButton icon="wallet-outline" label="Update what I have" onPress={onUpdate} main T={T} soft={softBtn} />
+                ) : g.state === "past" ? (
+                    <>
+                        <ActionButton icon="calendar-outline" label="Give me more time" onPress={onMoreTime} main T={T} soft={softBtn} />
+                        <ActionButton icon="checkmark-done-outline" label="Close this goal" onPress={onClose} T={T} soft={softBtn} />
+                    </>
+                ) : (
+                    <ActionButton icon="checkmark-done-outline" label="Close this goal" onPress={onClose} main T={T} soft={softBtn} />
+                )}
+                {g.state !== "past" ? <ActionButton icon="create-outline" label="Edit" onPress={onEdit} narrow T={T} soft={softBtn} /> : null}
             </View>
         </View>
     );
+}
+
+function ActionButton({
+    icon,
+    label,
+    onPress,
+    main,
+    narrow,
+    T,
+    soft,
+}: {
+    icon: keyof typeof Ionicons.glyphMap;
+    label: string;
+    onPress: () => void;
+    main?: boolean;
+    narrow?: boolean;
+    T: Tokens;
+    soft: string;
+}) {
+    const color = main ? T.accent : T.text;
+    return (
+        <Pressable
+            onPress={onPress}
+            style={({ pressed }) => [s.action, narrow && s.editAction, { backgroundColor: main ? T.accentSoft : soft, opacity: pressed ? 0.7 : 1 }]}
+            accessibilityRole="button"
+        >
+            <Ionicons name={icon} size={17} color={color} />
+            <Text style={[typography.subheadlineEmphasized, { color }]} numberOfLines={1}>
+                {label}
+            </Text>
+        </Pressable>
+    );
+}
+
+/** Closed goals, latest first. Tapping one offers to take it off the list */
+function Finished({ items, onPress, T, isDark }: { items: FinishedGoal[]; onPress: (f: FinishedGoal) => void; T: Tokens; isDark: boolean }) {
+    const colors = useStateColors(isDark);
+    const softBtn = isDark ? "rgba(255,255,255,0.10)" : "rgba(118,118,128,0.12)";
+    return (
+        <View style={{ marginTop: 12 }}>
+            <Text style={[typography.footnote, s.finishedTitle, { color: T.muted }]}>FINISHED GOALS</Text>
+            <View style={[s.finishedCard, { backgroundColor: T.card }]}>
+                {items.map((f, i) => {
+                    const c = f.reached ? colors.reached : colors.past;
+                    return (
+                        <Pressable
+                            key={f._id}
+                            onPress={() => onPress(f)}
+                            style={({ pressed }) => [s.finishedRow, { opacity: pressed ? 0.6 : 1 }]}
+                            accessibilityRole="button"
+                            accessibilityHint="Remove it from Finished goals"
+                        >
+                            {i > 0 ? <View style={[s.finishedSep, { backgroundColor: T.separator }]} /> : null}
+                            <View style={[s.finishedIcon, { backgroundColor: softBtn }]}>
+                                <Ionicons name={goalIcon(f.icon)} size={16} color={T.muted} />
+                            </View>
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text style={[typography.body, { color: T.text }]} numberOfLines={1}>
+                                    {f.name}
+                                </Text>
+                                <Text style={[typography.caption1, { color: T.muted, marginTop: 1 }]} numberOfLines={1}>
+                                    {f.reached ? moneyShort(f.target) : `${moneyShort(f.saved)} of ${moneyShort(f.target)}`} · closed{" "}
+                                    {shortDate(localYmd(f.closedAt))}
+                                </Text>
+                            </View>
+                            <View style={[s.badge, { backgroundColor: c.bg }]}>
+                                <Text style={[typography.caption1, { color: c.fg, fontWeight: "600" }]}>{f.reached ? "Made it" : "Closed"}</Text>
+                            </View>
+                        </Pressable>
+                    );
+                })}
+            </View>
+        </View>
+    );
+}
+
+function localYmd(iso: string) {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /** How the numbers are worked out, with the spending pattern they use */
@@ -251,8 +386,9 @@ function HowItWorks({ summary, T }: { summary: GoalsResponse["summary"]; T: Toke
             ) : null}
             <Text style={[typography.footnote, { color: T.muted }]}>
                 Worked out from your pays, your share of bills due before each date, and what you usually spend (a typical week
-                from the last 12). "So far" goes up with income you confirm and down with bills and costs. Goals due sooner come
-                first.
+                from the last 12). "So far" goes up with income you confirm and down with bills and costs. What you have left
+                over goes to each goal as it needs it to stay on track, soonest first, and anything spare goes to the soonest.
+                A goal stops collecting on its date.
             </Text>
         </View>
     );
@@ -279,4 +415,9 @@ const s = StyleSheet.create({
     emptyWrap: { alignItems: "center", paddingHorizontal: 24, paddingTop: 60 },
     emptyBtn: { marginTop: 18, paddingHorizontal: 20, height: 40, borderRadius: 20, justifyContent: "center" },
     foot: { paddingHorizontal: 8, marginTop: 4 },
+    finishedTitle: { marginLeft: 16, marginBottom: 6, letterSpacing: 0.3 },
+    finishedCard: { borderRadius: 16, paddingHorizontal: 16 },
+    finishedRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
+    finishedSep: { position: "absolute", top: 0, left: 44, right: 0, height: StyleSheet.hairlineWidth },
+    finishedIcon: { width: 32, height: 32, borderRadius: 9, alignItems: "center", justifyContent: "center" },
 });

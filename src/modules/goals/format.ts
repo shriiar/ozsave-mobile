@@ -76,7 +76,9 @@ export const STATE_LABEL: Record<GoalState, string> = {
 export function goalHeadline(g: Goal): string {
     switch (g.state) {
         case "reached":
-            return `You have the full ${moneyShort(g.target)}.`;
+            return g.daysLeft < 0
+                ? `You made it! You had the full ${moneyShort(g.target)} by ${shortDate(g.deadline)}.`
+                : `You have the full ${moneyShort(g.target)}.`;
         case "on_track":
             return g.reachDate
                 ? `You'll have ${moneyShort(g.target)} by ${shortDate(g.reachDate)}, ${earlyBy(g.reachDate, g.deadline)}.`
@@ -86,7 +88,7 @@ export function goalHeadline(g: Goal): string {
         case "short":
             return `At this pace you'll have ${moneyShort(g.projected)} by ${shortDate(g.deadline)}.`;
         case "past":
-            return `The date passed with ${moneyShort(g.saved)} of ${moneyShort(g.target)}.`;
+            return `The date passed. You got ${moneyShort(g.saved)} of ${moneyShort(g.target)}.`;
     }
 }
 

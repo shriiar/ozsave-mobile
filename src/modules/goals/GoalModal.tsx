@@ -19,7 +19,7 @@ type Props = {
 
 type FormState = { name: string; amount: string; deadline: string; saved: string; icon: string };
 
-function addDaysYmd(ymd: string, days: number) {
+export function addDaysYmd(ymd: string, days: number) {
     const [y, m, d] = ymd.split("-").map(Number);
     const dt = new Date(y, m - 1, d + days);
     return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;

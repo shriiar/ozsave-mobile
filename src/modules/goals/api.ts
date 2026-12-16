@@ -33,8 +33,26 @@ export type Goal = {
     stillToFind: number;
 };
 
+/** A goal the person closed: shown under "Finished goals" */
+export type FinishedGoal = {
+    _id: string;
+    name: string;
+    icon: string | null;
+    target: number;
+    /** What it had when closed */
+    saved: number;
+    deadline: string;
+    closedAt: string;
+    /** spent: they used the money; kept: they still had it (it went to their other goals) */
+    outcome: "spent" | "kept" | null;
+    reached: boolean;
+};
+
 export type GoalsResponse = {
+    /** Goals still going (including ones whose date passed, waiting for "more time" or "close") */
     goals: Goal[];
+    /** Closed goals, latest first */
+    finished?: FinishedGoal[];
     summary: {
         weeklyAllowance: number | null;
         usualWeeklySpend: number;
@@ -56,6 +74,10 @@ export const GoalsApi = {
     add: (p: GoalPayload) => apiRequest<ApiEnvelope<Goal>>("POST", "/goals", p).then((r) => r.data),
     edit: (id: string, p: Partial<GoalPayload>) => apiRequest<ApiEnvelope<Goal>>("PUT", `/goals/${id}`, p).then((r) => r.data),
     setSaved: (id: string, amount: number) => apiRequest<ApiEnvelope<Goal>>("POST", `/goals/${id}/saved`, { amount }).then((r) => r.data),
+    /** "Give me more time": a new date; it keeps what it has and collects again from today */
+    moreTime: (id: string, deadline: string) => apiRequest<ApiEnvelope<Goal>>("POST", `/goals/${id}/more-time`, { deadline }).then((r) => r.data),
+    /** "Close this goal". kept: they still have the money (it goes to their other goals) */
+    close: (id: string, kept: boolean) => apiRequest<ApiEnvelope<FinishedGoal>>("POST", `/goals/${id}/close`, { kept }).then((r) => r.data),
     remove: (id: string) => apiRequest<ApiEnvelope<{ _id: string }>>("DELETE", `/goals/${id}`).then((r) => r.data),
 };
 
@@ -85,4 +107,6 @@ export const useAddGoal = () => useGoalMutation((p: GoalPayload) => GoalsApi.add
 export const useEditGoal = () => useGoalMutation((v: { id: string; payload: Partial<GoalPayload> }) => GoalsApi.edit(v.id, v.payload));
 /** "Update what I have" */
 export const useSetSaved = () => useGoalMutation((v: { id: string; amount: number }) => GoalsApi.setSaved(v.id, v.amount));
+export const useMoreTime = () => useGoalMutation((v: { id: string; deadline: string }) => GoalsApi.moreTime(v.id, v.deadline));
+export const useCloseGoal = () => useGoalMutation((v: { id: string; kept: boolean }) => GoalsApi.close(v.id, v.kept));
 export const useDeleteGoal = () => useGoalMutation((id: string) => GoalsApi.remove(id));

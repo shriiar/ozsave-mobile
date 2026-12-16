@@ -53,7 +53,7 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
         if (past.length === 1) return `${past[0].name}'s date passed. Choose what to do with it.`;
         if (past.length > 1) return `${past.length} goals' dates passed. Choose what to do with them.`;
         const short = goals.filter((g) => g.state === "short");
-        if (short.length === 1) return `${short[0].name} needs ${moneyShort(Math.round(short[0].gap))} more. See ways to close the gap.`;
+        if (short.length === 1) return `${short[0].name} needs ${moneyShort(Math.ceil(short[0].gap))} more. See ways to close the gap.`;
         if (short.length > 1) return `${short.length} goals need more. See ways to close the gap.`;
         if (summary?.weeklyAllowance != null && summary.weeklyAllowance > 0)
             return `You're on track. Keep your spending under ${moneyShort(Math.round(summary.weeklyAllowance))} a week.`;

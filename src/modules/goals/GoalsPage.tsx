@@ -231,6 +231,7 @@ function GoalDetail({
 }) {
     const softBtn = isDark ? "rgba(255,255,255,0.10)" : "rgba(118,118,128,0.12)";
     const open = g.state !== "reached" && g.state !== "past";
+    const headline = goalHeadline(g);
 
     return (
         <View style={[s.card, { backgroundColor: T.card }]}>
@@ -251,7 +252,10 @@ function GoalDetail({
                 </View>
             </View>
 
-            <Text style={[typography.subheadline, { color: T.text, marginTop: 12 }]}>{goalHeadline(g)}</Text>
+            <Text style={[typography.subheadline, { color: T.muted, marginTop: 12 }]}>
+                <Text style={{ color: T.text, fontWeight: "600" }}>{headline.key}</Text>
+                {headline.rest}
+            </Text>
 
             <View style={[s.track, { backgroundColor: softBtn }]}>
                 <View style={[s.fill, { width: `${progressOf(g) * 100}%`, backgroundColor: c.bar }]} />
@@ -282,10 +286,13 @@ function GoalDetail({
                     <Text style={[typography.footnote, { color: T.muted, marginBottom: 4 }]}>Ways to close the gap</Text>
                     {g.ways.map((w) => (
                         <View key={w.category} style={s.wayRow}>
-                            <Text style={[typography.subheadline, { color: T.text, flex: 1 }]}>
-                                Halve {categoryLabel(w.category).toLowerCase()}
-                                <Text style={{ color: T.muted }}> (now {moneyShort(Math.round(w.weekly))} a week)</Text>
-                            </Text>
+                            {/* Spending half as much on it: in dollars, so there's nothing to work out */}
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text style={[typography.subheadline, { color: T.text }]}>{categoryLabel(w.category)}</Text>
+                                <Text style={[typography.footnote, { color: T.muted, marginTop: 1 }]}>
+                                    Spend {moneyShort(Math.round(w.weekly / 2))} a week instead of {moneyShort(Math.round(w.weekly))}
+                                </Text>
+                            </View>
                             <Text style={[typography.subheadline, { color: isDark ? "#30D158" : "#248A3D", fontVariant: ["tabular-nums"] }]}>
                                 +{moneyShort(Math.round(w.saves))}
                             </Text>

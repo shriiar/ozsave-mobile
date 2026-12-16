@@ -73,28 +73,38 @@ export const STATE_LABEL: Record<GoalState, string> = {
 };
 
 /** The one line that says where it's heading */
-export function goalHeadline(g: Goal): string {
+/** A date without its year when it's within the coming months ("26 Jan"), with it otherwise */
+function nearDate(ymd: string) {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const days = daysBetween(today, ymd);
+    if (days < 0 || days > 300) return shortDate(ymd);
+    const [y, m, d] = ymd.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
+}
+
+/** The line under a goal's name, short: the key part (shown bold) and the rest ("Ready by 26 Jan" · "7 weeks early") */
+export function goalHeadline(g: Goal): { key: string; rest: string } {
     switch (g.state) {
         case "reached":
-            return g.daysLeft < 0
-                ? `You made it! You had the full ${moneyShort(g.target)} by ${shortDate(g.deadline)}.`
-                : `You have the full ${moneyShort(g.target)}.`;
+            return { key: "You made it!", rest: ` · the full ${moneyShort(g.target)}` };
         case "on_track":
             return g.reachDate
-                ? `You'll have ${moneyShort(g.target)} by ${shortDate(g.reachDate)}, ${earlyBy(g.reachDate, g.deadline)}.`
-                : `You're on track for ${shortDate(g.deadline)}.`;
+                ? { key: `Ready by ${nearDate(g.reachDate)}`, rest: ` · ${earlyBy(g.reachDate, g.deadline)}` }
+                : { key: `Ready by ${nearDate(g.deadline)}`, rest: "" };
         case "tight":
-            return "You'll just make it if your spending stays steady.";
+            return { key: "Just makes it", rest: " · if your spending stays steady" };
         case "short":
-            return `At this pace you'll have ${moneyShort(g.projected)} by ${shortDate(g.deadline)}.`;
+            return { key: `${moneyShort(Math.floor(g.projected))} by ${nearDate(g.deadline)}`, rest: " at this pace" };
         case "past":
-            return `The date passed. You got ${moneyShort(g.saved)} of ${moneyShort(g.target)}.`;
+            return { key: `You got ${moneyShort(g.saved)}`, rest: ` of ${moneyShort(g.target)}` };
     }
 }
 
 /** The badge: "On track", "$900 short" */
 export function badgeText(g: Goal) {
-    return g.state === "short" ? `${moneyShort(g.gap)} short` : STATE_LABEL[g.state];
+    // Whole dollars, rounded up: with the "will have" amount rounded down, the two still add up to the goal
+    return g.state === "short" ? `${moneyShort(Math.ceil(g.gap))} short` : STATE_LABEL[g.state];
 }
 
 export type GoalColors = { fg: string; bg: string; bar: string };

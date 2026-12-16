@@ -1,7 +1,10 @@
-// app/income.tsx
+// The Income tab and its "All income" page share this screen.
+//   mode "home" (the tab): your pays, paydays to confirm, then just the 2 latest received, and
+//                          "See all income" opening the full list.
+//   mode "all" (a page in the tab's stack, with a back button): every received income, with filters.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Toast from "react-native-toast-message";
-import { loadErrorDetail } from "../../src/lib/loadError";
+import { loadErrorDetail } from "@/src/lib/loadError";
 import {
     ActivityIndicator,
     Animated,
@@ -16,7 +19,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { Swipeable } from "react-native-gesture-handler";
 import { useIsFocused } from "@react-navigation/native";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // Old pill nav bar shell — replaced by the native tab bar at app/(user)/_layout.tsx.
@@ -47,8 +50,12 @@ import { StatusPill } from "@/src/components/StatusPill";
 import { neighbours } from "@/src/lib/removeFromInfinite";
 import { useRowRemoval } from "@/src/lib/useRowRemoval";
 import DeleteIncomeModal from "@/src/modules/income/DeleteIncomeModal";
+import { SubpageHeader } from "@/src/modules/profile/ProfileUI";
+import { GlassView } from "@/src/components/Glass";
 
 const PAGE_SIZE = 10;
+/** How many received incomes the Income tab shows before "See all income" */
+const HOME_COUNT = 2;
 
 function money(n: number) {
     if (!Number.isFinite(n)) return "$0.00";
@@ -321,8 +328,9 @@ function IncomeCard({
     );
 }
 
-export default function IncomeScreen() {
-    const listRef = useScrollToTop<FlatList>("/income");
+export default function IncomeListScreen({ mode = "home" }: { mode?: "home" | "all" }) {
+    const isHome = mode === "home";
+    const listRef = useScrollToTop<FlatList>(isHome ? "/income" : "/income/all");
     const remountKey = useRemountOnThemeRefocus();
     const isFocused = useIsFocused();
 
@@ -340,7 +348,8 @@ export default function IncomeScreen() {
     const safeTop = useSafeTop();
     const [headerHeight, setHeaderHeight] = useState(() => headerHeightEstimate(safeTop));
     const headerGap = 8;
-    const topInset = headerHeight + headerGap;
+    // The tab's large header floats over the list; the All income header sits above it (like Profile's pages)
+    const topInset = isHome ? headerHeight + headerGap : headerGap;
 
     const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
     const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
@@ -499,7 +508,10 @@ export default function IncomeScreen() {
             onPress: () => Toast.hide(),
         });
     }, [q.error]);
-    const rows = q.items;
+    const allRows = q.items;
+    // The tab shows just the latest few; the rest are behind "See all income"
+    const rows = isHome ? allRows.slice(0, HOME_COUNT) : allRows;
+    const hasMore = isHome && (allRows.length > HOME_COUNT || !!q.hasNextPage);
     const isInitialLoading = q.isLoading && rows.length === 0;
     // New rows (just added) open up and push the rest down, instead of popping in
     const appearing = useAppearingIds(
@@ -537,10 +549,28 @@ export default function IncomeScreen() {
     }
 
     function onEndReached() {
+        if (isHome) return;
         if (q.hasNextPage && !q.isFetchingNextPage) q.fetchNextPage();
     }
 
     function ListFooter() {
+        if (isHome) {
+            if (!hasMore) return <View style={{ height: 10 }} />;
+            return (
+                <Pressable
+                    onPress={() => router.push("/income/all" as any)}
+                    style={({ pressed }) => [
+                        styles.seeAll,
+                        { backgroundColor: pressed ? (isDark ? "#2C2C2E" : "#E5E5EA") : isDark ? "#1C1C1E" : "#FFFFFF" },
+                    ]}
+                    accessibilityRole="button"
+                >
+                    <View style={[styles.rowSeparator, { backgroundColor: isDark ? "rgba(84,84,88,0.6)" : "rgba(60,60,67,0.18)", left: 14 }]} />
+                    <Text style={[typography.body, { color: accentColor(isDark), flex: 1 }]}>See all income</Text>
+                    <Ionicons name="chevron-forward" size={16} color={isDark ? "rgba(235,235,245,0.3)" : "rgba(60,60,67,0.3)"} />
+                </Pressable>
+            );
+        }
         if (!q.hasNextPage) return <View style={{ height: 10 }} />;
 
         if (q.isFetchingNextPage) {
@@ -557,28 +587,43 @@ export default function IncomeScreen() {
     return (
         <>
             <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
-                <LargeTitleHeader
-                    title="Income"
-                    subtitle={"Your pay and other money"}
-                    isDark={isDark}
-                    onHeight={setHeaderHeight}
-                    compact={fold.compact}
-                    actions={[
-                        {
-                            icon: "options-outline",
-                            label: "Filters",
-                            // Start from what's applied, so changes closed with X (not applied) don't linger
-                            onPress: () => {
-                                setDraft(applied);
-                                setFiltersOpen(true);
-                            },
-                        },
-                        { icon: "add", label: "Add income", primary: true, onPress: openAdd },
-                    ]}
-                />
+                {isHome ? (
+                    <LargeTitleHeader
+                        title="Income"
+                        subtitle={"Your pay and other money"}
+                        isDark={isDark}
+                        onHeight={setHeaderHeight}
+                        compact={fold.compact}
+                        actions={[{ icon: "add", label: "Add income", primary: true, onPress: openAdd }]}
+                    />
+                ) : (
+                    <View style={styles.subHeaderWrap} onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}>
+                        <SubpageHeader
+                            title="All income"
+                            backLabel="Income"
+                            isDark={isDark}
+                            right={
+                                <Pressable
+                                    onPress={() => {
+                                        // Start from what's applied, so changes closed with X (not applied) don't linger
+                                        setDraft(applied);
+                                        setFiltersOpen(true);
+                                    }}
+                                    hitSlop={8}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Filters"
+                                >
+                                    <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.filterPill}>
+                                        <Ionicons name="options-outline" size={20} color={filtersActive ? accentColor(isDark) : isDark ? "#FFFFFF" : "#000000"} />
+                                    </GlassView>
+                                </Pressable>
+                            }
+                        />
+                    </View>
+                )}
 
                 {removal.pillText !== null ? (
-                    <StatusPill text={removal.pillText} isDark={isDark} top={topInset} />
+                    <StatusPill text={removal.pillText} isDark={isDark} top={isHome ? topInset : headerHeight + headerGap} />
                 ) : null}
 
                 {isInitialLoading ? (
@@ -628,7 +673,7 @@ export default function IncomeScreen() {
                         onMomentumScrollEnd={onRest}
                         onMomentumScrollBegin={closeAllSwipes}
                         ListHeaderComponent={
-                            <IncomeTop
+                            !isHome ? null : <IncomeTop
                                 data={overview.data}
                                 loading={overview.isLoading}
                                 T={T}
@@ -641,12 +686,13 @@ export default function IncomeScreen() {
                             />
                         }
                         renderItem={({ item, index }) => {
-                            // Day groups only make sense when sorted by date; otherwise rows stand alone.
-                            const byDate = applied.sortBy === "date";
+                            // The tab: the latest few in one card (date in each row), "See all income" closing it.
+                            // The full list: day groups when sorted by date; otherwise rows stand alone.
+                            const byDate = !isHome && applied.sortBy === "date";
                             const [prev, next] = neighbours(rows, index, removal.removingIds);
                             const key = groupKey(item);
-                            const isFirst = !byDate || !prev || groupKey(prev) !== key;
-                            const isLast = !byDate || !next || groupKey(next) !== key;
+                            const isFirst = isHome ? !prev : !byDate || !prev || groupKey(prev) !== key;
+                            const isLast = isHome ? !next && !hasMore : !byDate || !next || groupKey(next) !== key;
                             return (
                                 <RemovableRow removing={removal.isRemoving(item._id)} onRemoved={() => removal.finishRemove(item._id)} locked={removal.isLocked(item._id)} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
                                 <IncomeCard
@@ -655,7 +701,7 @@ export default function IncomeScreen() {
                                     heading={byDate && isFirst ? dayLabel(item.date) : null}
                                     isFirst={isFirst}
                                     isLast={isLast}
-                                    showDate={!byDate}
+                                    showDate={isHome || !byDate}
                                     onPress={openEdit}
                                     onDelete={openDelete}
                                     onSwipeStart={onSwipeStart}
@@ -684,7 +730,7 @@ export default function IncomeScreen() {
                                 <IncomeEmptyState
                                     isDark={isDark}
                                     filtered={filtersActive}
-                                    showSetUp={noPaysYet}
+                                    showSetUp={isHome && noPaysYet}
                                     onAdd={openAdd}
                                     onSetUpPay={() => setAddRepeat("fortnightly")}
                                     onClearFilters={clearFilters}
@@ -739,6 +785,10 @@ const styles = StyleSheet.create({
 
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     empty: { paddingVertical: 28, alignItems: "center" },
+
+    seeAll: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, minHeight: 48, borderBottomLeftRadius: 14, borderBottomRightRadius: 14, overflow: "hidden", marginBottom: 16 },
+    subHeaderWrap: { marginHorizontal: -14 },
+    filterPill: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
 
     swipeActionsWrap: { width: 76, flexDirection: "row", justifyContent: "space-evenly", alignItems: "center" },
     deleteAction: { justifyContent: "center", alignItems: "center" },

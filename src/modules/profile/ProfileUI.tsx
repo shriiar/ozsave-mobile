@@ -129,18 +129,30 @@ export function useHouseInfo() {
 }
 
 /**
- * The header of a page opened from Profile: a glass "‹ Profile" button and the title. Drawn here rather than
- * by iOS so the glass always matches the app's light or dark look (iOS's own bar stayed light).
+ * The header of a page opened inside a tab (Profile's Account and House, Income's All income): a glass
+ * "‹ Profile" back button, the title, and an optional button on the right. Drawn here rather than by iOS
+ * so the glass always matches the app's light or dark look (iOS's own bar stayed light).
  */
-export function SubpageHeader({ title, isDark }: { title: string; isDark: boolean }) {
+export function SubpageHeader({
+    title,
+    isDark,
+    backLabel = "Profile",
+    right,
+}: {
+    title: string;
+    isDark: boolean;
+    /** The page it goes back to */
+    backLabel?: string;
+    right?: React.ReactNode;
+}) {
     const safeTop = useSafeTop();
     const accent = accentColor(isDark);
     return (
         <View style={{ paddingTop: safeTop + 4, paddingHorizontal: 16, paddingBottom: 6, flexDirection: "row", alignItems: "center", minHeight: safeTop + 54 }}>
-            <Pressable onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back to Profile">
+            <Pressable onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Back to ${backLabel}`}>
                 <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.backPill}>
                     <Ionicons name="chevron-back" size={20} color={accent} />
-                    <Text style={[typography.body, { color: accent }]}>Profile</Text>
+                    <Text style={[typography.body, { color: accent }]}>{backLabel}</Text>
                 </GlassView>
             </Pressable>
             <View pointerEvents="none" style={[StyleSheet.absoluteFill, { top: safeTop + 4, bottom: 6, alignItems: "center", justifyContent: "center" }]}>
@@ -148,6 +160,7 @@ export function SubpageHeader({ title, isDark }: { title: string; isDark: boolea
                     {title}
                 </Text>
             </View>
+            {right ? <View style={{ marginLeft: "auto" }}>{right}</View> : null}
         </View>
     );
 }

@@ -55,26 +55,16 @@ function daysBetween(a: string, b: string) {
     return Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 }
 
-/** "2 weeks early", "3 days early" */
-function earlyBy(reach: string, deadline: string) {
-    const days = daysBetween(reach, deadline);
-    if (days >= 14) return `${Math.floor(days / 7)} weeks early`;
-    if (days >= 7) return "a week early";
-    if (days > 1) return `${days} days early`;
-    return days === 1 ? "a day early" : "right on time";
-}
-
 export const STATE_LABEL: Record<GoalState, string> = {
-    reached: "Reached",
+    reached: "Ready",
     on_track: "On track",
     tight: "Tight",
     short: "Short",
     past: "Date passed",
 };
 
-/** The one line that says where it's heading */
 /** A date without its year when it's within the coming months ("26 Jan"), with it otherwise */
-function nearDate(ymd: string) {
+export function nearDate(ymd: string) {
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const days = daysBetween(today, ymd);
@@ -83,28 +73,46 @@ function nearDate(ymd: string) {
     return new Date(y, m - 1, d).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 }
 
-/** The line under a goal's name, short: the key part (shown bold) and the rest ("Ready by 26 Jan" · "7 weeks early") */
-export function goalHeadline(g: Goal): { key: string; rest: string } {
+/** Whole dollars, rounded up (what to put aside, what's missing) */
+const up = (n: number) => moneyShort(Math.ceil(n - 0.005));
+
+/** The one sentence on a goal, with the part to notice in bold: [before, bold, after] */
+export function goalSentence(g: Goal): [string, string, string] {
+    const perPay = g.perPay != null && g.perPay > 0 ? `${up(g.perPay)} each pay` : null;
     switch (g.state) {
-        case "reached":
-            return { key: "You made it!", rest: ` · the full ${moneyShort(g.target)}` };
-        case "on_track":
-            return g.reachDate
-                ? { key: `Ready by ${nearDate(g.reachDate)}`, rest: ` · ${earlyBy(g.reachDate, g.deadline)}` }
-                : { key: `Ready by ${nearDate(g.deadline)}`, rest: "" };
-        case "tight":
-            return { key: "Just makes it", rest: " · if your spending stays steady" };
         case "short":
-            return { key: `${moneyShort(Math.floor(g.projected))} by ${nearDate(g.deadline)}`, rest: " at this pace" };
+            return ["You'll have ", moneyShort(Math.floor(g.projected)), ` by ${nearDate(g.deadline)}`];
+        case "tight":
+            return perPay ? ["Put aside ", perPay, ` to make it by ${nearDate(g.deadline)}`] : ["Just makes it by ", nearDate(g.deadline), ""];
+        case "on_track":
+            return perPay
+                ? ["Put aside ", perPay, ` and it's ready by ${nearDate(g.deadline)}`]
+                : ["You'll have it by ", nearDate(g.reachDate ?? g.deadline), ""];
+        case "reached":
+            return ["You have the full ", moneyShort(g.target), ""];
         case "past":
-            return { key: `You got ${moneyShort(g.saved)}`, rest: ` of ${moneyShort(g.target)}` };
+            return ["You got ", moneyShort(Math.floor(g.saved)), ` of ${moneyShort(g.target)}`];
     }
+}
+
+/** The short line under the bar (goals still collecting) */
+export const barLine = (g: Goal) => `${moneyShort(Math.floor(g.saved))} put aside of ${moneyShort(g.target)}`;
+
+/** Goals that need something first: short, tight, on track, ready, then date passed; soonest first within each */
+const ATTENTION: Record<GoalState, number> = { short: 0, tight: 1, on_track: 2, reached: 3, past: 4 };
+export const byAttention = (a: Goal, b: Goal) => ATTENTION[a.state] - ATTENTION[b.state] || a.deadline.localeCompare(b.deadline);
+
+/** Cuts worth suggesting on a short goal: not subscriptions (nobody pays half a subscription), at least $5 and
+ *  a twentieth of the gap, at most two */
+export function cutsFor(g: Goal) {
+    const min = Math.max(5, g.gap * 0.05);
+    return g.ways.filter((w) => w.category !== "subscriptions" && w.saves >= min).slice(0, 2);
 }
 
 /** The badge: "On track", "$900 short" */
 export function badgeText(g: Goal) {
     // Whole dollars, rounded up: with the "will have" amount rounded down, the two still add up to the goal
-    return g.state === "short" ? `${moneyShort(Math.ceil(g.gap))} short` : STATE_LABEL[g.state];
+    return g.state === "short" ? `${up(g.gap)} short` : STATE_LABEL[g.state];
 }
 
 export type GoalColors = { fg: string; bg: string; bar: string };

@@ -1,5 +1,6 @@
 // src/modules/goals/GoalModal.tsx
 // Set a goal ("MacBook, $2,000, by 1 March, I have $300 for it now"), or change or delete one.
+// Editing also changes what you have for it ("Have now"): the app's number, which you can correct.
 import React, { useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -7,8 +8,8 @@ import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
 import { DateRow, SectionHeader, costFormStyles as styles, useTokens, ymdToday, type Tokens } from "../cost/AddCostModal";
 import { ErrorCard, NameAmountCard, SheetHeader, cleanAmount, incomeFormStyles as local, validateIncome } from "../income/AddIncomeModal";
-import { useAddGoal, useDeleteGoal, useEditGoal, type Goal } from "./api";
-import { GOAL_ICONS, shortDate } from "./format";
+import { useAddGoal, useDeleteGoal, useEditGoal, useSetSaved, type Goal } from "./api";
+import { GOAL_ICONS, moneyShort, nearDate } from "./format";
 
 type Props = {
     open: boolean;
@@ -32,13 +33,14 @@ export default function GoalModal({ open, goal, onClose }: Props) {
     const add = useAddGoal();
     const edit = useEditGoal();
     const del = useDeleteGoal();
-    const saving = add.isPending || edit.isPending || del.isPending;
+    const setSaved = useSetSaved();
+    const saving = add.isPending || edit.isPending || del.isPending || setSaved.isPending;
     const tomorrow = addDaysYmd(ymdToday(), 1);
 
     const initial = useMemo<FormState>(
         () =>
             goal
-                ? { name: goal.name, amount: Number(goal.target).toFixed(2), deadline: goal.deadline, saved: "", icon: goal.icon ?? "savings" }
+                ? { name: goal.name, amount: Number(goal.target).toFixed(2), deadline: goal.deadline, saved: Number(goal.saved).toFixed(2), icon: goal.icon ?? "savings" }
                 : { name: "", amount: "", deadline: addDaysYmd(ymdToday(), 90), saved: "", icon: "savings" },
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [open, goal?._id]
@@ -91,18 +93,28 @@ export default function GoalModal({ open, goal, onClose }: Props) {
             return;
         }
         if (!dirty) return onClose();
-        edit.mutate(
-            {
-                id: goal._id,
-                payload: {
-                    name: form.name.trim(),
-                    target,
-                    icon: form.icon,
-                    ...(form.deadline !== goal.deadline ? { deadline: form.deadline } : {}),
-                },
-            },
-            { onSuccess: onClose, onError: fail }
-        );
+        const haveChanged = form.saved !== initial.saved;
+        const rest = { ...form, saved: initial.saved };
+        const othersChanged = JSON.stringify(rest) !== JSON.stringify(initial);
+        (async () => {
+            try {
+                if (othersChanged)
+                    await edit.mutateAsync({
+                        id: goal._id,
+                        payload: {
+                            name: form.name.trim(),
+                            target,
+                            icon: form.icon,
+                            ...(form.deadline !== goal.deadline ? { deadline: form.deadline } : {}),
+                        },
+                    });
+                // "Have now" changed: it becomes the new starting point
+                if (haveChanged) await setSaved.mutateAsync({ id: goal._id, amount: saved });
+                onClose();
+            } catch (err) {
+                fail(err);
+            }
+        })();
     }
 
     function handleDelete() {
@@ -117,7 +129,7 @@ export default function GoalModal({ open, goal, onClose }: Props) {
         <Modal visible={open} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={!dirty && !saving} onRequestClose={requestClose}>
             <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
                 <View style={[styles.modal, { backgroundColor: T.page }]}>
-                    <SheetHeader title={goal ? "Edit goal" : "New goal"} onClose={requestClose} onSave={handleSave} saving={add.isPending || edit.isPending} isDark={isDark} T={T} />
+                    <SheetHeader title={goal ? "Edit goal" : "New goal"} onClose={requestClose} onSave={handleSave} saving={add.isPending || edit.isPending || setSaved.isPending} isDark={isDark} T={T} />
 
                     <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
                         {!goal ? (
@@ -138,6 +150,11 @@ export default function GoalModal({ open, goal, onClose }: Props) {
                             disabled={saving}
                             T={T}
                         />
+                        {goal?.state === "short" ? (
+                            <Text style={[typography.footnote, local.footnote, { color: T.muted, marginTop: 2 }]}>
+                                At this pace you'll have {moneyShort(Math.floor(goal.projected))} by {nearDate(goal.deadline)}.
+                            </Text>
+                        ) : null}
 
                         <SectionHeader title="BY WHEN" T={T} />
                         <View style={[styles.card, { backgroundColor: T.card }]}>
@@ -153,16 +170,13 @@ export default function GoalModal({ open, goal, onClose }: Props) {
                             />
                         </View>
 
-                        {!goal ? (
-                            <>
-                                <SectionHeader title="WHAT YOU HAVE FOR IT NOW" T={T} />
-                                <AmountRow label="Have now" value={form.saved} onChange={(v) => set("saved", v)} disabled={saving} T={T} />
-                                <Text style={[typography.footnote, local.footnote, { color: T.muted, marginTop: 2 }]}>
-                                    Leave it empty if you're starting from nothing. From then on the app keeps track from your income,
-                                    bills and costs.
-                                </Text>
-                            </>
-                        ) : null}
+                        <SectionHeader title="WHAT YOU HAVE FOR IT NOW" T={T} />
+                        <AmountRow label="Have now" value={form.saved} onChange={(v) => set("saved", v)} disabled={saving} T={T} />
+                        <Text style={[typography.footnote, local.footnote, { color: T.muted, marginTop: 2 }]}>
+                            {goal
+                                ? "What the app thinks you've put aside for it. Change it if that's not right; it counts on from there."
+                                : "Leave it empty if you're starting from nothing. From then on the app keeps track from your income, bills and costs."}
+                        </Text>
 
                         <SectionHeader title="ICON" T={T} />
                         <View style={[styles.card, { backgroundColor: T.card }]}>
@@ -187,17 +201,12 @@ export default function GoalModal({ open, goal, onClose }: Props) {
                         </View>
 
                         {goal ? (
-                            <>
-                                <View style={[styles.card, { backgroundColor: T.card, marginTop: 12 }]}>
-                                    <Pressable onPress={handleDelete} disabled={saving} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
-                                        <Text style={[typography.body, { color: T.danger, flex: 1 }]}>Delete goal</Text>
-                                        {del.isPending ? <ActivityIndicator size="small" color={T.muted} /> : null}
-                                    </Pressable>
-                                </View>
-                                <Text style={[typography.footnote, local.footnote, { color: T.muted, marginTop: 6 }]}>
-                                    Due {shortDate(goal.deadline)}. To change how much you have for it, use Update what I have.
-                                </Text>
-                            </>
+                            <View style={[styles.card, { backgroundColor: T.card, marginTop: 12 }]}>
+                                <Pressable onPress={handleDelete} disabled={saving} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
+                                    <Text style={[typography.body, { color: T.danger, flex: 1 }]}>Delete goal</Text>
+                                    {del.isPending ? <ActivityIndicator size="small" color={T.muted} /> : null}
+                                </Pressable>
+                            </View>
                         ) : null}
 
                         <ErrorCard message={error} title="Couldn't save" T={T} />

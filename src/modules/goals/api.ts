@@ -15,10 +15,10 @@ export type Goal = {
     target: number;
     /** 'YYYY-MM-DD' */
     deadline: string;
-    /** What you have for it now: what you last told us, plus confirmed income minus bills and costs since */
+    /** Put aside for it now: what you last told us, plus what's come in since (never taken back) */
     saved: number;
     savedConfirmed: number;
-    /** The part since then (can be below 0 after a bad week) */
+    /** The part since then */
     savedEstimated: number;
     /** The day you last told us what you have ("Update what I have") */
     checkpoint: string;
@@ -31,6 +31,13 @@ export type Goal = {
     weeklyAllowance: number;
     ways: { category: string; weekly: number; saves: number }[];
     stillToFind: number;
+    /** Short: a date that gets it there without making another goal short (null if there isn't one) */
+    moveTo?: string | null;
+    /** Put this much aside from each pay to get there by its date (null with no pay before then) */
+    perPay?: number | null;
+    paysLeft?: number;
+    /** Reached, and they said "Not yet" (not bought): stop asking */
+    notYet?: boolean;
 };
 
 /** A goal the person closed: shown under "Finished goals" */
@@ -67,7 +74,7 @@ export type GoalsResponse = {
 
 export type UnconfirmedIncome = { _id: string; name: string | null; date: string; amount: number; counted: boolean };
 
-export type GoalPayload = { name: string; target: number; deadline: string; saved?: number; icon?: string | null };
+export type GoalPayload = { name: string; target: number; deadline: string; saved?: number; icon?: string | null; notYet?: boolean };
 
 export const GoalsApi = {
     list: () => apiRequest<ApiEnvelope<GoalsResponse>>("GET", "/goals").then((r) => r.data),

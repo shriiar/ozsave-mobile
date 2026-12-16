@@ -1,7 +1,7 @@
 // src/modules/goals/GoalsCard.tsx
 // "Your goals" on the Dashboard:
-//   each goal (up to 3): icon, name, badge (On track / Tight / $900 short), progress bar
-//   one line under them: the weekly spending that keeps every goal on course
+//   each goal (up to 3), the ones that need something first: icon, name, badge (On track / Tight / $900 short), bar
+//   one line under them: what needs doing, or what to put aside from each pay
 // No goals yet: an invitation to set one. Tapping opens the Goals page (a page in the Home tab).
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
@@ -10,7 +10,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
 import { accentAlpha, accentColor } from "../../theme/accent";
 import { useGoals } from "./api";
-import { badgeText, goalIcon, moneyShort, progressOf, shortDate, useStateColors } from "./format";
+import { badgeText, byAttention, goalIcon, moneyShort, progressOf, shortDate, useStateColors } from "./format";
 import { router } from "expo-router";
 
 const PREVIEW = 3;
@@ -41,8 +41,7 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
 
     const q = useGoals();
 
-    const goals = q.data?.goals ?? [];
-    const summary = q.data?.summary ?? null;
+    const goals = [...(q.data?.goals ?? [])].sort(byAttention);
     const shown = goals.slice(0, PREVIEW);
     const more = goals.length - shown.length;
 
@@ -55,8 +54,11 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
         const short = goals.filter((g) => g.state === "short");
         if (short.length === 1) return `${short[0].name} needs ${moneyShort(Math.ceil(short[0].gap))} more. See ways to close the gap.`;
         if (short.length > 1) return `${short.length} goals need more. See ways to close the gap.`;
-        if (summary?.weeklyAllowance != null && summary.weeklyAllowance > 0)
-            return `You're on track. Keep your spending under ${moneyShort(Math.round(summary.weeklyAllowance))} a week.`;
+        const ready = goals.filter((g) => g.state === "reached" && !g.notYet);
+        if (ready.length === 1) return `${ready[0].name} is ready. Did you buy it?`;
+        if (ready.length > 1) return `${ready.length} goals are ready. Did you buy them?`;
+        const next = goals.find((g) => (g.state === "tight" || g.state === "on_track") && g.perPay);
+        if (next?.perPay) return `Put aside ${moneyShort(Math.ceil(next.perPay - 0.005))} each pay for ${next.name}.`;
         if (more > 0) return `${more} more ${more === 1 ? "goal" : "goals"}`;
         return "See how each goal is going.";
     }
@@ -128,7 +130,7 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
                                             <View style={[s.fill, { width: `${progressOf(g) * 100}%`, backgroundColor: c.bar }]} />
                                         </View>
                                         <Text style={[typography.caption1, { color: T.muted, marginTop: 4 }]} numberOfLines={1}>
-                                            {moneyShort(g.saved)} of {moneyShort(g.target)} · by {shortDate(g.deadline)}
+                                            {moneyShort(Math.floor(g.saved))} of {moneyShort(g.target)} · by {shortDate(g.deadline)}
                                         </Text>
                                     </View>
                                 </View>

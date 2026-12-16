@@ -1,5 +1,5 @@
 // src/modules/goals/GoalModal.tsx
-// Set a goal ("MacBook, $2,000, by 1 March, $300 already set aside"), or change or delete one.
+// Set a goal ("MacBook, $2,000, by 1 March, I have $300 for it now"), or change or delete one.
 import React, { useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -195,7 +195,7 @@ export default function GoalModal({ open, goal, onClose }: Props) {
                                     </Pressable>
                                 </View>
                                 <Text style={[typography.footnote, local.footnote, { color: T.muted, marginTop: 6 }]}>
-                                    Due {shortDate(goal.deadline)}. To change how much is set aside, use Update savings.
+                                    Due {shortDate(goal.deadline)}. To change how much you have for it, use Update what I have.
                                 </Text>
                             </>
                         ) : null}
@@ -214,7 +214,8 @@ export function AmountRow({ label, value, onChange, disabled, T, autoFocus }: { 
         <View style={[styles.card, { backgroundColor: T.card }]}>
             <View style={styles.row}>
                 <Text style={[styles.rowLabel, { color: T.text }]}>{label}</Text>
-                <View style={styles.amountWrap}>
+                {/* Takes the rest of the row, so "30000.00" isn't cut off */}
+                <View style={[styles.amountWrap, { flex: 1, justifyContent: "flex-end" }]}>
                     <Text style={[typography.body, { color: value ? T.text : T.placeholder }]}>$</Text>
                     <TextInput
                         value={value}
@@ -224,7 +225,7 @@ export function AmountRow({ label, value, onChange, disabled, T, autoFocus }: { 
                         keyboardType="decimal-pad"
                         editable={!disabled}
                         autoFocus={autoFocus}
-                        style={[styles.amountInput, { color: T.text }]}
+                        style={[styles.amountInput, { color: T.text, flexShrink: 1, flexGrow: 1 }]}
                     />
                 </View>
             </View>

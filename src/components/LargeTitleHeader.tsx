@@ -4,15 +4,19 @@
 // you scroll down, the extra row under the title folds up (the Dashboard), or the subtitle does on pages
 // without one (Costs, Income, Bills). The top, title and buttons stay as they are.
 //
+// A page opened inside a tab (Goals) passes `backLabel`: the same glass bar, as one row with a
+// "‹ Dashboard" button on the left, the title in the middle and the buttons on the right.
+//
 // Glass rule: never animate opacity on anything that contains a GlassView (it breaks the glass on
 // iOS 26.1+). Only the subtitle text fades when it slides.
 import React, { useCallback, useEffect, useRef } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GlassView } from "./Glass";
 import { Ionicons } from "@expo/vector-icons";
 import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { accentColor } from "../theme/accent";
+import { typography } from "../theme/typography";
 
 /**
  * The top safe area, right from the first frame. A tab's screen is built the first time you open it,
@@ -38,6 +42,11 @@ export function useSafeBottom() {
  *  Title row (34 + 2 + 18), padding (6 above the title, 10 below); `extra` is a row under it plus its gap. */
 export function headerHeightEstimate(safeTop: number, extra = 0) {
     return Math.ceil(safeTop + 6 + 54 + 10 + extra);
+}
+
+/** The same for a header with a back button: one row, as tall as its buttons (36) */
+export function backHeaderHeightEstimate(safeTop: number) {
+    return Math.ceil(safeTop + 6 + 36 + 10);
 }
 
 /**
@@ -92,10 +101,13 @@ export function LargeTitleHeader({
     subtitleFrom = 0,
     onHeight,
     compact,
+    backLabel,
+    onBack,
     children,
 }: {
     title: string;
-    subtitle: string;
+    /** Not shown next to a back button */
+    subtitle?: string;
     isDark: boolean;
     actions?: HeaderAction[];
     /** When this changes, the subtitle slides in from `subtitleFrom` (-1 left, 1 right) */
@@ -105,6 +117,9 @@ export function LargeTitleHeader({
     onHeight?: (h: number) => void;
     /** 0 = full size, 1 = the smaller header while scrolled down. The page keeps its top space for the full size. */
     compact?: SharedValue<number>;
+    /** The page `onBack` goes to. Puts a back button on the left and the title in the middle. */
+    backLabel?: string;
+    onBack?: () => void;
     /** An extra row under the title (the Dashboard's period switch); it folds away when compact */
     children?: React.ReactNode;
 }) {
@@ -168,16 +183,39 @@ export function LargeTitleHeader({
             style={[styles.header, { paddingTop: safeTop + 6 }]}
         >
             <View style={styles.row}>
-                <View style={{ flex: 1 }} accessibilityRole="header">
-                    <Animated.Text numberOfLines={1} style={[styles.title, { color: textPrimary }]}>
-                        {title}
-                    </Animated.Text>
-                    <Animated.View style={subtitleFoldStyle}>
-                        <Animated.Text numberOfLines={1} style={[styles.subtitle, { color: textMuted }, subtitleStyle]}>
-                            {subtitle}
+                {backLabel ? (
+                    <>
+                        <Pressable
+                            onPress={onBack}
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Back to ${backLabel}`}
+                        >
+                            <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.back}>
+                                <Ionicons name="chevron-back" size={20} color={accentColor(isDark)} />
+                                <Text style={[typography.body, { color: accentColor(isDark) }]}>{backLabel}</Text>
+                            </GlassView>
+                        </Pressable>
+                        <View style={{ flex: 1 }} />
+                        {/* Centred on the screen, whatever the buttons' widths */}
+                        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backTitle]}>
+                            <Text numberOfLines={1} accessibilityRole="header" style={[typography.title3, { color: textPrimary, fontWeight: "700" }]}>
+                                {title}
+                            </Text>
+                        </View>
+                    </>
+                ) : (
+                    <View style={{ flex: 1 }} accessibilityRole="header">
+                        <Animated.Text numberOfLines={1} style={[styles.title, { color: textPrimary }]}>
+                            {title}
                         </Animated.Text>
-                    </Animated.View>
-                </View>
+                        <Animated.View style={subtitleFoldStyle}>
+                            <Animated.Text numberOfLines={1} style={[styles.subtitle, { color: textMuted }, subtitleStyle]}>
+                                {subtitle}
+                            </Animated.Text>
+                        </Animated.View>
+                    </View>
+                )}
 
                 {actions.map((a) => (
                     <Pressable
@@ -232,5 +270,7 @@ const styles = StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center", gap: 10 },
     title: { fontSize: 28, fontWeight: "700", lineHeight: 34, letterSpacing: 0.2 },
     subtitle: { fontSize: 13, fontWeight: "400", lineHeight: 18, marginTop: 2 },
+    back: { flexDirection: "row", alignItems: "center", gap: 2, height: 36, paddingLeft: 8, paddingRight: 14, borderRadius: 18, overflow: "hidden" },
+    backTitle: { alignItems: "center", justifyContent: "center" },
     btn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", overflow: "hidden" },
 });

@@ -14,16 +14,16 @@
 //     made it: [Close this goal]  [Edit]   (closing asks: "I spent it" or "I still have it")
 //   How your goals fill up: pay in → bills and usual spending out → what's left to goals, soonest first
 //   Finished goals: closed ones, latest first (tap to remove from the list)
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
-import { GlassView } from "../../components/Glass";
-import { accentColor } from "../../theme/accent";
-import { SubpageHeader } from "../profile/ProfileUI";
+import { LargeTitleHeader, backHeaderHeightEstimate, useSafeTop } from "../../components/LargeTitleHeader";
+import { usePullRefresh } from "../../hooks/usePullRefresh";
+import { useRemountOnThemeRefocus } from "../../hooks/useRemountOnThemeRefocus";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
 import { useCloseGoal, useDeleteGoal, useEditGoal, useGoals, type FinishedGoal, type Goal, type GoalsResponse, type UnconfirmedIncome } from "./api";
 import { badgeText, categoryLabel, goalHeadline, goalIcon, moneyShort, progressOf, shortDate, useStateColors, type GoalColors } from "./format";
@@ -103,23 +103,44 @@ export default function GoalsPage() {
 
     const page = isDark ? "#0a0a0a" : "#F6F7FB";
 
+    // The glass header floats over the page, like on the tabs. Starts at its real size, so nothing jumps.
+    const safeTop = useSafeTop();
+    const [headerHeight, setHeaderHeight] = useState(() => backHeaderHeightEstimate(safeTop));
+    const topInset = headerHeight + 8;
+    const remountKey = useRemountOnThemeRefocus();
+
+    // The spinner shows only while you pull; background refreshes update quietly
+    const scrollRef = useRef<ScrollView>(null);
+    const listRef = useRef({
+        scrollToOffset: ({ offset, animated }: { offset: number; animated?: boolean }) =>
+            scrollRef.current?.scrollTo({ y: offset, animated }),
+    });
+    const { pulling, onRefresh, onScroll, onDragStart, onDragEnd, onRest } = usePullRefresh(listRef, () => q.refetch());
+
     return (
-        <View style={{ flex: 1, backgroundColor: page }}>
-            <SubpageHeader
+        <View key={remountKey} style={{ flex: 1, backgroundColor: page }}>
+            <LargeTitleHeader
                 title="Goals"
                 backLabel="Dashboard"
+                onBack={() => router.back()}
                 isDark={isDark}
-                right={
-                    <Pressable onPress={() => setEditing(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="New goal">
-                        <GlassView isInteractive tintColor={accentColor(isDark)} colorScheme={isDark ? "dark" : "light"} style={s.plus}>
-                            <Ionicons name="add" size={24} color="#fff" />
-                        </GlassView>
-                    </Pressable>
-                }
+                onHeight={setHeaderHeight}
+                actions={[{ icon: "add", label: "New goal", primary: true, onPress: () => setEditing(null) }]}
             />
             <ScrollView
-                contentContainerStyle={[s.body, { paddingBottom: insets.bottom + 110 }]}
-                refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} tintColor={T.muted} />}
+                ref={scrollRef}
+                // The header floats over the page and we pad for it
+                contentInsetAdjustmentBehavior="never"
+                automaticallyAdjustContentInsets={false}
+                showsVerticalScrollIndicator={false}
+                alwaysBounceVertical
+                scrollEventThrottle={16}
+                onScroll={onScroll}
+                onScrollBeginDrag={onDragStart}
+                onScrollEndDrag={onDragEnd}
+                onMomentumScrollEnd={onRest}
+                contentContainerStyle={[s.body, { paddingTop: topInset, paddingBottom: insets.bottom + 110 }]}
+                refreshControl={<RefreshControl refreshing={pulling} onRefresh={onRefresh} tintColor={T.muted} progressViewOffset={topInset} />}
             >
                 {q.isLoading && !q.data ? <ActivityIndicator style={{ marginTop: 40 }} color={T.muted} /> : null}
 
@@ -484,8 +505,7 @@ function MoneyFlow({ summary, T, isDark }: { summary: GoalsResponse["summary"]; 
 }
 
 const s = StyleSheet.create({
-    body: { paddingHorizontal: 16, gap: 12, paddingTop: 8 },
-    plus: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+    body: { paddingHorizontal: 16, gap: 12 },
     card: { borderRadius: 16, padding: 16 },
     unconfirmed: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14 },
     head: { flexDirection: "row", alignItems: "center", gap: 12 },

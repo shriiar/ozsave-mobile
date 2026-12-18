@@ -34,6 +34,7 @@ yarn-error.*
 .env*.local
 
 # typescript
+.test-build/
 *.tsbuildinfo
 
 # generated native folders

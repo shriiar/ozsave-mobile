@@ -8,7 +8,18 @@
 import { RawReceipt } from "./types";
 import { round2, TOTAL_TOLERANCE } from "./normalize";
 
-type Kind = "product" | "total" | "subtotal" | "tax" | "payment" | "change" | "discount" | "fee" | "summary" | "info";
+type Kind =
+  | "product"
+  | "total"
+  | "subtotal"
+  | "tax"
+  | "payment"
+  | "change"
+  | "discount"
+  | "fee"
+  | "void"
+  | "summary"
+  | "info";
 
 type Qty = { count: number; unit: number };
 
@@ -22,6 +33,10 @@ type Entry = {
   qtyText: string | null;
   /** Line number, to keep items in receipt order. */
   line: number;
+  /** The price had to be repaired ("1O.5O", "3:00"), so it might be wrong */
+  fixed: boolean;
+  /** Something that looks like a price but can't be read ("5.5e", ". 00") */
+  damagedPrice: boolean;
 };
 
 type Item = { name: string; amount: number; category: string };
@@ -29,12 +44,20 @@ type Adjustment = { label: string; amount: number };
 
 /* ---------- money ---------- */
 
-// OCR often reads 0 as O and 1 as l/I inside prices ("1O.5O", "$l.99").
+// OCR often reads 0 as O and 1 as l/I inside prices ("1O.5O", "$l.99"), and the point as a colon
+// at the end of an item's row ("Coca-Cola 1.25L   3:00"; not a time like 14:32 on a date line).
 function fixOcrInMoney(line: string): string {
-  return line.replace(/\$?\s?[\dOoIl]{1,5}[.,][\dOoIl]{2}(?![\dA-Za-z])/g, (tok) =>
+  let out = line.replace(/\$?\s?[\dOoIl]{1,5}[.,][\dOoIl]{2}(?![\dA-Za-z])/g, (tok) =>
     /\d/.test(tok) ? tok.replace(/[Oo]/g, "0").replace(/[Il]/g, "1") : tok
   );
+  if (letters(out) >= 3 && !/\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\b(TIME|DATE|AM|PM)\b/i.test(out)) {
+    out = out.replace(/(\s)(\d{1,4}):(\d{2})\s*$/, "$1$2.$3");
+  }
+  return out;
 }
+
+// A row that ends in something price-like that can't be read: "5.5e", ". 00", "1.-", "$3.8"
+const DAMAGED_PRICE = /(?:\s|^)\$?(?:\d{1,4}[.,]\d?[A-Za-z]|\.+\s?\d{2}|\d{1,4}[.,]-|\d{1,4}[.,]\d)\s*$/;
 
 function parseMoney(token: string): number | null {
   let t = token.replace(/[$\s]/g, "");
@@ -50,16 +73,20 @@ function parseMoney(token: string): number | null {
 const PRICE_AT_END =
   /(^|[\s:=])(-\s?)?\$?\s?(\d{1,5}(?:,\d{3})*[.,]\d{2})(\s?-|\s?CR)?(?:\s*(?:[*#^~]{1,2}|[A-Z]{1,2}|GST|TAX))?\s*$/i;
 
+// "3 x Long Black @ 4.50": count and name in front, unit price after
+const QTY_FRONT = /^(\d{1,3})\s*[xX×]\s+(.+?)\s+@\s*\$?\s?(\d+[.,]\d{2})(?:\s*(?:EA|EACH))?(?=\s|$)/i;
+
 const QTY_LINE =
   /(?:^|[\s(])(?:QTY\s*)?(\d+(?:[.,]\d+)?)\s*(KG|G|L|EA)?\s*(?:NET\s*)?(?:@|X|×|\*)\s*\$?\s?(\d+[.,]\d{2,3})\s*(?:\/\s*(?:KG|EA|EACH|G|L)|EACH|EA|PER\s*KG)?/i;
 
 /* ---------- line kinds ---------- */
 
 const RE = {
+  void: /\b(VOID(ED)?|CANCEL(LED)?|ERROR\s+CORRECT(ION)?|ITEM\s+REMOVED|REFUND(ED)?|RETURN(ED)?)\b/,
   summary:
     /\bTOTAL\s+(SAVINGS?|DISCOUNTS?|ITEMS?|QTY|QUANTITY|GST|TAX|INCL|INCLUDES|POINTS|NO)\b|\b(ITEMS?|QTY)\s+(SOLD|PURCHASED|COUNT)\b|\bNO\.?\s+OF\s+ITEMS\b|\bYOU\s+SAVED\b|\bSAVED\b|\bPOINTS\b/,
   subtotal: /\bSUB[\s-]?TOTAL\b/,
-  info: /\b(ABN|ACN|TAX\s+INVOICE|INVOICE|RECEIPT|PH|TEL|FAX|WWW|HTTPS?|STORE\s*(NO|#|ID)|TERMINAL|TERM|TRANS(ACTION)?|TXN|REF|CASHIER|OPERATOR|SERVED\s+BY|REG(ISTER)?|LANE|POS|THANK|THANKS|WELCOME|HOURS|FLYBUYS|EVERYDAY\s+REWARDS|MEMBER(SHIP)?|CUSTOMER|COPY|DATE|TIME|ORDER\s*(NO|#)|DOCKET|INV|PTY|LTD)\b|\bSTORE\s+\d+|\.COM|\.AU\b/,
+  info: /\b(ABN|ACN|TAX\s+INVOICE|INVOICE|RECEIPT|PH|TEL|FAX|WWW|HTTPS?|STORE\s*(NO|#|ID)|TERMINAL|TERM|TRANS(ACTION)?|TXN|REF|CASHIER|OPERATOR|SERVED\s+BY|REG(ISTER)?|LANE|POS|THANK|THANKS|WELCOME|(?:OPENING|TRADING|STORE)\s+HOURS|FLYBUYS|EVERYDAY\s+REWARDS|MEMBER(SHIP)?|CUSTOMER|COPY|DATE|TIME|ORDER\s*(NO|#)|DOCKET|INV|PTY|LTD)\b|\bSTORE\s+\d+|\.COM|\.AU\b/,
   payment:
     /\b(EFTPOS|VISA|MASTER\s?CARD|AMEX|AMERICAN\s+EXPRESS|DEBIT|CREDIT|CASH|TENDER(ED)?|PAYMENT|PAID|APPLE\s?PAY|GOOGLE\s?PAY|PAYWAVE|PAYPASS|CONTACTLESS|APPROVED|AUTH(ORI[SZ]ED)?|GIFT\s+CARD)\b/,
   change: /\b(CHANGE|ROUNDING|ROUND(ED)?)\b/,
@@ -68,7 +95,7 @@ const RE = {
     /\b(TOTAL|AMOUNT\s+DUE|BALANCE\s+DUE|TOTAL\s+DUE|AMOUNT\s+PAYABLE|TO\s+PAY|GRAND\s+TOTAL|BALANCE|NETT?\s+TOTAL|SALE\s+TOTAL|AMOUNT)\b/,
   fee: /\b(SURCHARGE|CARD\s+FEE|SERVICE\s+(FEE|CHARGE)|DELIVERY(\s+FEE)?|GRATUITY|BOOKING\s+FEE|PUBLIC\s+HOLIDAY)\b|^\s*TIPS?\b(?!\s*TOP)/,
   discount:
-    /\b(DISCOUNT|DISC|SAVE|SAVING|SAVINGS|PROMO(TION)?|COUPON|VOUCHER|LESS|MARKDOWN|MULTI\s?BUY|PRICE\s+DROP|REDUCED|OFFER|STAFF)\b/,
+    /\b(DISCOUNT|DISC|SAVE|SAVING|SAVINGS|PROMO(TION)?|PROMOTIONAL|COUPON|VOUCHER|LESS|MARKDOWN|MULTI[\s-]?BUY|PRICE\s+DROP|REDUCED|OFFER|STAFF|REDEEM(ED)?)\b/,
 };
 
 function letters(s: string): number {
@@ -77,6 +104,7 @@ function letters(s: string): number {
 
 function classify(text: string): Kind {
   const u = text.toUpperCase();
+  if (RE.void.test(u)) return "void";
   if (RE.summary.test(u)) return "summary";
   if (RE.subtotal.test(u)) return "subtotal";
   if (RE.info.test(u)) return "info";
@@ -93,7 +121,8 @@ function classify(text: string): Kind {
 }
 
 function parseLine(raw: string, index: number): Entry {
-  const line = fixOcrInMoney(raw.replace(/\s+/g, " ").trim());
+  const plain = raw.replace(/\s+/g, " ").trim();
+  const line = fixOcrInMoney(plain);
 
   let qty: Qty | null = null;
   let qtyText: string | null = null;
@@ -104,6 +133,17 @@ function parseLine(raw: string, index: number): Entry {
     if (count > 0 && count < 1000 && unit !== null && unit > 0) {
       qty = { count, unit };
       qtyText = q[0].trim();
+    }
+  }
+
+  let front: string | null = null;
+  if (!qty) {
+    const f = line.match(QTY_FRONT);
+    const unit = f ? parseMoney(f[3]) : null;
+    if (f && unit !== null && unit > 0 && letters(f[2]) >= 3) {
+      qty = { count: Number(f[1]), unit };
+      qtyText = `${f[1]} @ $${f[3]}`;
+      front = f[2];
     }
   }
 
@@ -121,11 +161,15 @@ function parseLine(raw: string, index: number): Entry {
   }
 
   // The quantity part isn't part of the name
-  if (qty) text = text.replace(QTY_LINE, " ").replace(/[()]/g, " ").trim();
+  if (front) text = front;
+  else if (qty) text = text.replace(QTY_LINE, " ").replace(/[()]/g, " ").trim();
   text = text.replace(/[.\-_=:]{2,}/g, " ").replace(/\s+/g, " ").trim();
 
   const kind: Kind = text ? classify(text) : "product";
-  return { text, amount, kind, qty, qtyText, line: index };
+  const fixed = amount !== null && line !== plain;
+  const damagedPrice = amount === null && !qty && DAMAGED_PRICE.test(line);
+  if (damagedPrice) text = text.replace(DAMAGED_PRICE, "").trim();
+  return { text, amount, kind, qty, qtyText, line: index, fixed, damagedPrice };
 }
 
 /* ---------- product blocks ---------- */
@@ -364,7 +408,7 @@ function firstNameLine(lines: string[]): string | null {
   for (const line of lines.slice(0, 5)) {
     const t = line.trim();
     if (t.length < 3 || t.length > 32) continue;
-    if (letters(t) < 3 || /\d{3,}/.test(t)) continue;
+    if (letters(t) < 3 || /\d{3,}/.test(t) || /\d[.,]\d{2}\b/.test(t)) continue;
     if (RE.info.test(t.toUpperCase())) continue;
     if (/\b(ST|STREET|RD|ROAD|AVE|PDE|HWY|VIC|NSW|QLD|WA|SA|TAS|ACT|NT|SHOP|LEVEL|CENTRE|PLAZA)\b/i.test(t)) continue;
     return cleanItemName(t);
@@ -428,44 +472,115 @@ export function guessCategory(name: string, storeCategory: string | null): strin
 
 /* ---------- the parser ---------- */
 
-export function parseReceiptLocally(rawLines: string[]): RawReceipt {
+/** "incl", "inc.", "includes", "included": GST already inside the prices */
+const INCLUDES = /\bINC(L(UDE[SD]?)?)?\b\.?/;
+
+/** What the parser found, with what it isn't sure of, for checkReceipt to weigh against the total. */
+export type LocalReading = RawReceipt & {
+  subtotal: number | null;
+  /** GST printed on the receipt; included = "GST included in total" (most Australian receipts) */
+  tax: { amount: number; included: boolean } | null;
+  rounding: number | null;
+  /** Item rows whose price can't be read ("Helga's Bread  5.5e") */
+  priceless: string[];
+};
+
+type Found = { name: string; amount: number; line: number; unsure?: string };
+
+export function parseReceiptLocally(rawLines: string[]): LocalReading {
   const lines = groupReceiptLines(rawLines);
   const entries = lines.map((line, i) => parseLine(line, i));
   const { store, category: storeCategory } = findStore(lines);
 
-  const found: { name: string; amount: number; line: number }[] = [];
+  const found: Found[] = [];
   const adjustments: Adjustment[] = [];
-  const looseAmounts: number[] = []; // prices that never matched a name
+  const loose: { text: string; amount: number }[] = []; // prices that never matched a name
+  const priceless: Entry[] = [];
   let total: number | null = null;
   let subtotal: number | null = null;
+  let tax: { amount: number; included: boolean } | null = null;
+  let rounding: number | null = null;
   let totalSeen = false;
+  let refund = false;
+  /** "TOTAL INCL GST 39.05": the total on some receipts, the GST on others. Decided at the end. */
+  const totalOrTax: number[] = [];
 
   let pending: Entry[] = []; // names and labels whose price comes later (two-column receipts)
   let run: number[] = []; // prices on their own lines, in a row
   let skipAmount: number | null = null; // a quantity line's total that the price column repeats
+  /** The last product taken, while nothing but its own detail lines came after it */
+  let lastProduct: Found | null = null;
 
-  const take = (label: Entry, amount: number) => {
+  const discount = (label: string, amount: number, line: number) => {
+    const value = -Math.abs(amount);
+    // A discount printed right under its item comes off that item ("Tim Tam 5.00 / Price reduced -1.50")
+    if (lastProduct && line - lastProduct.line <= 2 && lastProduct.amount + value >= 0.01) {
+      lastProduct.amount = round2(lastProduct.amount + value);
+      lastProduct = null;
+      return;
+    }
+    adjustments.push({ label: cleanItemName(label) || "Discount", amount: value });
+  };
+
+  const take = (label: Entry, amount: number, unsure?: string) => {
+    const words = label.text.toUpperCase();
     switch (label.kind) {
-      case "product":
+      case "product": {
         if (totalSeen) return; // after the total: payment details, offers
-        if (amount < 0) adjustments.push({ label: cleanItemName(label.text) || "Discount", amount });
-        else found.push({ name: label.text, amount, line: label.line });
+        if (amount < 0) {
+          // A minus on an item's row: an item taken off again, or a discount
+          const undone = [...found].reverse().find((f) => Math.abs(f.amount + amount) < 0.005);
+          if (undone) found.splice(found.indexOf(undone), 1);
+          else discount(label.text, amount, label.line);
+          lastProduct = null;
+          return;
+        }
+        const item: Found = { name: label.text, amount, line: label.line };
+        const why = unsure ?? (label.fixed ? "The price was hard to read" : garbled(label.text));
+        if (why) item.unsure = why;
+        found.push(item);
+        lastProduct = item;
         return;
+      }
+      case "void": {
+        // "VOID Milk -3.10": take the item off. A whole refund receipt: money back, not a cost.
+        if (/\bREFUND\b/.test(words) && (amount < 0 || /\bTOTAL\b/.test(words))) refund = true;
+        const undone = [...found].reverse().find((f) => Math.abs(f.amount - Math.abs(amount)) < 0.005);
+        if (undone) found.splice(found.indexOf(undone), 1);
+        lastProduct = null;
+        return;
+      }
       case "total":
-        if (total === null && amount > 0) total = amount;
-        totalSeen = true;
+        if (amount < 0) refund = true;
+        if (total === null && amount > 0 && !INCLUDES.test(words)) total = amount;
+        else if (total === null && amount > 0) totalOrTax.push(amount);
+        totalSeen = totalSeen || total !== null;
+        lastProduct = null;
         return;
       case "subtotal":
         if (subtotal === null && amount > 0) subtotal = amount;
+        lastProduct = null;
+        return;
+      case "tax":
+        if (tax === null && amount > 0) tax = { amount, included: INCLUDES.test(words) };
+        return;
+      case "change":
+        if (/\bROUND/.test(words) && Math.abs(amount) <= 0.04) rounding = amount;
         return;
       case "discount":
-        adjustments.push({ label: cleanItemName(label.text) || "Discount", amount: -Math.abs(amount) });
+        discount(label.text, amount, label.line);
         return;
       case "fee":
         adjustments.push({ label: cleanItemName(label.text) || "Fee", amount: Math.abs(amount) });
+        lastProduct = null;
+        return;
+      case "info":
+        // Loyalty dollars and vouchers are often printed with the member's card details: a minus is a saving
+        if (amount < 0 && !totalSeen) discount(label.text, amount, label.line);
+        else if (!totalSeen) loose.push({ text: label.text, amount });
         return;
       default:
-        return; // GST, payment, change, totals of savings: not part of the cost
+        return; // payment, totals of savings: not part of the cost
     }
   };
 
@@ -485,13 +600,26 @@ export function parseReceiptLocally(rawLines: string[]): RawReceipt {
       // Line names and prices up from the bottom: names at the top without a price are usually the header.
       const n = Math.min(pending.length, run.length);
       const names = pending.slice(pending.length - n);
-      names.forEach((label, i) => take(label, run[i]));
-      looseAmounts.push(...run.slice(n));
+      // Names and prices that don't pair up evenly: each pairing is a guess
+      const uneven = pending.length !== run.length ? "Matched to its price by position" : undefined;
+      names.forEach((label, i) => take(label, run[i], uneven));
+      pending.slice(0, pending.length - n).forEach(notePriceless);
+      run.slice(n).forEach((amount) => loose.push({ text: "", amount }));
     } else {
-      looseAmounts.push(...run);
+      run.forEach((amount) => loose.push({ text: "", amount }));
     }
     pending = [];
     run = [];
+  };
+
+  // A row with an unreadable price, or a name without a price among the items (not the shop's header)
+  const notePriceless = (e: Entry) => {
+    if (!totalSeen && e.kind === "product" && letters(e.text) >= 4 && (e.damagedPrice || found.length > 0)) priceless.push(e);
+  };
+
+  const dropPending = () => {
+    pending.forEach(notePriceless);
+    pending = [];
   };
 
   for (const e of entries) {
@@ -520,6 +648,11 @@ export function parseReceiptLocally(rawLines: string[]): RawReceipt {
 
     if (e.amount === null) {
       flushRun();
+      if (e.damagedPrice) {
+        dropPending();
+        notePriceless(e);
+        continue;
+      }
       if (e.kind !== "info" && (e.kind !== "product" || letters(e.text) >= 3)) pending.push(e);
       continue;
     }
@@ -534,13 +667,11 @@ export function parseReceiptLocally(rawLines: string[]): RawReceipt {
     }
 
     flushRun();
-    if (e.kind === "info") {
-      looseAmounts.push(e.amount);
-      continue;
-    }
+    dropPending();
     take(e, e.amount);
   }
   flushRun();
+  dropPending();
   found.sort((a, b) => a.line - b.line);
 
   // A price equal to everything before it is an unlabelled subtotal / total, not a product.
@@ -552,31 +683,35 @@ export function parseReceiptLocally(rawLines: string[]): RawReceipt {
     }
   }
 
-  const sum = sumOf;
-  const adjSum = sum(adjustments);
+  const adjSum = sumOf(adjustments);
+  const counted = round2(sumOf(found) + adjSum);
 
-  // No printed total? Use the subtotal, or a stray price that matches the items.
+  // "TOTAL INCL GST": the total when it matches the items, otherwise the GST
+  for (const amount of totalOrTax) {
+    if (total === null && Math.abs(amount - counted) <= TOTAL_TOLERANCE) total = amount;
+    else if (tax === null && amount < counted / 5) tax = { amount, included: true };
+  }
+
+  // No printed total? Use the subtotal (with what came after it), or a stray price that matches the items.
   if (total === null) {
     if (subtotal !== null) total = round2(subtotal + adjSum);
     else {
-      const target = round2(sum(found) + adjSum);
-      const match = looseAmounts.find((a) => Math.abs(a - target) <= TOTAL_TOLERANCE);
-      if (match !== undefined) total = match;
+      const match = loose.find((a) => Math.abs(a.amount - counted) <= TOTAL_TOLERANCE && found.length >= 2);
+      if (match) {
+        total = match.amount;
+        loose.splice(loose.indexOf(match), 1);
+      }
     }
   }
 
-  // Doesn't add up? If dropping exactly one line fixes it, that line wasn't a product.
-  if (total !== null && found.length >= 3) {
-    const diff = round2(sum(found) + adjSum - total);
-    if (Math.abs(diff) > TOTAL_TOLERANCE) {
-      const culprits = found.filter((it) => Math.abs(it.amount - diff) <= 0.005);
-      if (culprits.length === 1) found.splice(found.indexOf(culprits[0]), 1);
-    }
-  }
-
-  const items: Item[] = found.map((it) => {
+  const items = found.map((it) => {
     const name = cleanItemName(it.name);
-    return { name, amount: it.amount, category: guessCategory(name, storeCategory) };
+    return {
+      name,
+      amount: it.amount,
+      category: guessCategory(name, storeCategory),
+      ...(it.unsure ? { unsure: it.unsure } : {}),
+    };
   });
 
   return {
@@ -585,5 +720,22 @@ export function parseReceiptLocally(rawLines: string[]): RawReceipt {
     items,
     adjustments,
     total,
+    loose,
+    refund,
+    subtotal,
+    tax,
+    rounding,
+    priceless: priceless.map((e) => cleanItemName(e.text)).filter((n) => n.length >= 3),
   };
+}
+
+/** A name that OCR mangled ("Bab_ ..", "Tir", "Eane 12nk"): too few letters, or junk marks in it. */
+function garbled(text: string): string | undefined {
+  const t = text.trim();
+  const l = letters(t);
+  const visible = t.replace(/\s/g, "").length;
+  if (l < 3 || /[_~|]|[-.]{2,}|[^\x20-\x7EÀ-ſ’'&%$#@!*()\/+,.:-]/.test(t) || l / Math.max(1, visible) < 0.5) {
+    return "The name was hard to read";
+  }
+  return undefined;
 }

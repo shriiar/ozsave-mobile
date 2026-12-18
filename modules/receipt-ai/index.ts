@@ -21,11 +21,17 @@ export type AppleAiReceipt = {
   total?: number;
 };
 
+/** Measurements of the photo for plain-words tips (see src/modules/receipt/types.ts PhotoQuality) */
+export type ReceiptPhotoQuality = Record<string, unknown>;
+
 type ReceiptAiNative = {
   readReceiptRows(uri: string): Promise<string[]>;
+  /** Newer builds only: rows plus photo measurements */
+  readReceipt?(uri: string): Promise<{ rows: string[]; quality: ReceiptPhotoQuality }>;
   availability(): AppleAiAvailability;
   prewarm(): void;
   parseReceipt(text: string): Promise<string>;
+  log?(message: string): void;
 };
 
 const native = Platform.OS === "ios" ? requireOptionalNativeModule<ReceiptAiNative>("ReceiptAi") : null;
@@ -37,6 +43,29 @@ export const canReadReceiptRows = !!native;
 export async function readReceiptRows(uri: string): Promise<string[]> {
   if (!native) throw new Error("On-device receipt reading isn't available in this build.");
   return native.readReceiptRows(uri);
+}
+
+/** Rows plus photo measurements; falls back to rows only on a build without the newer native code. */
+export async function readReceiptWithQuality(uri: string): Promise<{ rows: string[]; quality: ReceiptPhotoQuality | null }> {
+  if (!native) throw new Error("On-device receipt reading isn't available in this build.");
+  if (native.readReceipt) {
+    const { rows, quality } = await native.readReceipt(uri);
+    return { rows, quality: quality ?? null };
+  }
+  return { rows: await native.readReceiptRows(uri), quality: null };
+}
+
+/**
+ * Which reader was used and why, in the device log (Console.app, or `log stream` on the Simulator), in
+ * every build, plus the Metro console in development. Never put receipt text in here.
+ */
+export function logScan(message: string): void {
+  if (__DEV__) console.log(`[receipt] ${message}`);
+  try {
+    native?.log?.(message);
+  } catch {
+    // Logging must never break a scan
+  }
 }
 
 export function appleAiAvailability(): AppleAiAvailability {
@@ -64,4 +93,10 @@ export async function parseReceiptWithAppleAi(lines: string[]): Promise<AppleAiR
   if (!native) throw new Error("Apple Intelligence isn't available on this device.");
   const json = await native.parseReceipt(lines.join("\n"));
   return JSON.parse(json) as AppleAiReceipt;
+}
+
+/** The code at the start of a native failure: "[assetsMissing] ..." -> "assetsMissing" */
+export function appleAiFailureCode(error: unknown): string {
+  const message = String((error as any)?.message ?? error ?? "");
+  return message.match(/\[([A-Za-z]+)\]/)?.[1] ?? (/isn.t available/i.test(message) ? "unavailable" : "failed");
 }

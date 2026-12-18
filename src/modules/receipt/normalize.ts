@@ -1,7 +1,7 @@
 // src/modules/receipt/normalize.ts
 // Checks and tidies what a reader returned (Apple Intelligence or the app's own parser), so every item
 // can be saved through POST /cost/add.
-import { COST_CATEGORIES, ParsedReceipt, ParsedReceiptAdjustment, ParsedReceiptItem, RawReceipt, ReceiptEngine } from "./types";
+import { COST_CATEGORIES, ParsedReceiptAdjustment, ParsedReceiptItem, RawReceipt, ReceiptEngine } from "./types";
 
 // Same limits as CostItemDto on the server.
 export const COST_NAME_MIN = 3;
@@ -59,21 +59,29 @@ export function toIsoDate(value: unknown): string | null {
   return value;
 }
 
-export function normalizeReceipt(raw: RawReceipt, engine: ReceiptEngine): ParsedReceipt {
-  const warnings: string[] = [];
+/** An item after tidying, still marked if the reader wasn't sure of it. */
+export type CheckedItem = ParsedReceiptItem & { unsure?: string };
 
-  const items: ParsedReceiptItem[] = [];
+/** A reader's result, tidied so every item could be saved through POST /cost/add. Not yet checked against the total. */
+export type NormalizedReceipt = {
+  store: string | null;
+  date: string | null;
+  items: CheckedItem[];
+  adjustments: ParsedReceiptAdjustment[];
+  total: number | null;
+  engine: ReceiptEngine;
+};
+
+export function normalizeReceipt(raw: RawReceipt, engine: ReceiptEngine): NormalizedReceipt {
+  const items: CheckedItem[] = [];
   for (const it of Array.isArray(raw?.items) ? raw.items : []) {
     const amount = toMoney(it?.amount);
-    const name = toCostName(it?.name);
-    if (amount === null || amount < COST_AMOUNT_MIN || amount > COST_AMOUNT_MAX) {
-      warnings.push(`Skipped "${name}": no valid price`);
-      continue;
-    }
+    if (amount === null || amount < COST_AMOUNT_MIN || amount > COST_AMOUNT_MAX) continue;
     items.push({
-      name,
+      name: toCostName(it?.name),
       amount,
       category: CATEGORIES.includes(String(it?.category)) ? String(it?.category) : "other",
+      ...(it?.unsure ? { unsure: String(it.unsure) } : {}),
     });
   }
 
@@ -84,42 +92,23 @@ export function normalizeReceipt(raw: RawReceipt, engine: ReceiptEngine): Parsed
     adjustments.push({ label: String(adj?.label ?? "Adjustment").trim().slice(0, 40) || "Adjustment", amount });
   }
 
-  const itemsSum = round2(items.reduce((sum, item) => sum + item.amount, 0));
-  const adjustmentsSum = round2(adjustments.reduce((sum, adj) => sum + adj.amount, 0));
-  const calculatedTotal = round2(itemsSum + adjustmentsSum);
   const rawTotal = toMoney(raw?.total);
-  const total = rawTotal !== null && rawTotal > 0 ? rawTotal : null;
-
-  if (items.length === 0) {
-    warnings.push("No items found. Try a clearer photo or add the cost manually.");
-  }
-  if (total === null) {
-    warnings.push("Could not find the receipt total. Please check the amounts.");
-  } else if (Math.abs(calculatedTotal - total) > TOTAL_TOLERANCE) {
-    warnings.push(
-      `Items add up to $${calculatedTotal.toFixed(2)} but the receipt total is $${total.toFixed(2)}. Please check the amounts.`
-    );
-  }
-
   const store = typeof raw?.store === "string" && raw.store.trim() ? raw.store.trim().slice(0, 40) : null;
-
   return {
     store,
     date: toIsoDate(raw?.date),
     items,
     adjustments,
-    itemsSum,
-    adjustmentsSum,
-    calculatedTotal,
-    total,
-    warnings,
+    total: rawTotal !== null && rawTotal > 0 ? rawTotal : null,
     engine,
   };
 }
 
 /** True when the items (plus discounts and fees) add up to the printed total. */
-export function addsUp(r: ParsedReceipt): boolean {
-  return r.total !== null && r.items.length > 0 && Math.abs(r.calculatedTotal - r.total) <= TOTAL_TOLERANCE;
+export function addsUp(r: { total: number | null; items: { amount: number }[]; adjustments: { amount: number }[] }): boolean {
+  if (r.total === null || !r.items.length) return false;
+  const counted = round2(r.items.reduce((s, it) => s + it.amount, 0) + r.adjustments.reduce((s, a) => s + a.amount, 0));
+  return Math.abs(counted - r.total) <= TOTAL_TOLERANCE;
 }
 
 /** How often each price appears at the end of a row ("... 11.20"). */
@@ -138,7 +127,7 @@ function rowPriceCounts(lines: string[]): Map<string, number> {
  * The on-device model sometimes lists a product twice. Drop a repeat (same price as the item before it)
  * when the receipt doesn't print that price that many times.
  */
-export function dropRepeatedItems<T extends { amount?: number }>(items: T[], lines: string[]): T[] {
+export function dropRepeatedItems<T extends { amount?: number | string }>(items: T[], lines: string[]): T[] {
   const printed = rowPriceCounts(lines);
   const kept: T[] = [];
   const keptCount = new Map<string, number>();

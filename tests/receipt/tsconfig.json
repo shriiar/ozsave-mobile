@@ -1,0 +1,29 @@
+{
+  // Builds the receipt logic and its tests for Node: `npm run test:receipt`
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "rootDir": "../..",
+    "outDir": "../../.test-build",
+    "types": ["node"],
+    "lib": ["ES2020"]
+  },
+  "include": [
+    "*.ts",
+    "fixtures/*.ts",
+    "fixtures/*.json",
+    // The receipt logic that runs without a phone (not useReceiptScan.ts, which needs React Native)
+    "../../src/modules/receipt/types.ts",
+    "../../src/modules/receipt/normalize.ts",
+    "../../src/modules/receipt/localParser.ts",
+    "../../src/modules/receipt/reconcile.ts",
+    "../../src/modules/receipt/photoCheck.ts",
+    "../../src/modules/receipt/combine.ts",
+    "../../src/modules/receipt/pipeline.ts"
+  ]
+}

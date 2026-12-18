@@ -1,8 +1,14 @@
 import ExpoModulesCore
 import UIKit
+import os
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
+
+/// Which reader ran and why, for diagnosing scans on a phone or in the Simulator. Numbers and reasons only,
+/// never receipt text. Read it in Console.app, or:
+///   xcrun simctl spawn booted log stream --level info --predicate 'subsystem == "com.shriiar.ozsave"'
+let receiptLog = Logger(subsystem: "com.shriiar.ozsave", category: "ReceiptAI")
 
 /// Reads a receipt's OCR text into items with Apple's on-device model (Apple Intelligence, iOS 26+).
 /// Nothing leaves the phone. On phones without Apple Intelligence, JS falls back to its own parser.
@@ -24,6 +30,24 @@ public class ReceiptAiModule: Module {
       )
     }
 
+    /// The rows plus measurements of the photo (brightness, blur, size...) for plain-words photo tips.
+    AsyncFunction("readReceipt") { (uri: String) throws -> [String: Any] in
+      let path = uri.hasPrefix("file://") ? (URL(string: uri)?.path ?? uri) : uri
+      guard let image = UIImage(contentsOfFile: path), let cg = image.cgImage else {
+        throw ReceiptPhotoException()
+      }
+      let started = Date()
+      let result = try ReceiptOcr.recognize(
+        cg,
+        orientation: CGImagePropertyOrientation(image.imageOrientation),
+        width: Double(image.size.width),
+        height: Double(image.size.height)
+      )
+      let rows = (result["rows"] as? [String])?.count ?? 0
+      receiptLog.info("read photo: \(rows) rows in \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+      return result
+    }
+
     /// "available", or why not: "deviceNotEligible", "appleIntelligenceNotEnabled", "modelNotReady",
     /// "unavailable" (another reason) or "unsupportedOS" (older than iOS 26).
     Function("availability") { () -> String in
@@ -33,6 +57,11 @@ public class ReceiptAiModule: Module {
       }
       #endif
       return "unsupportedOS"
+    }
+
+    /// The app's own notes on which reader it used and why (no receipt text), into the same log.
+    Function("log") { (message: String) in
+      receiptLog.notice("\(message, privacy: .public)")
     }
 
     /// Loads the model ahead of time, so the first scan is quicker. Safe to call when unavailable.
@@ -52,6 +81,7 @@ public class ReceiptAiModule: Module {
         return try await ReceiptAiParser.parse(text)
       }
       #endif
+      receiptLog.notice("Apple Intelligence: not on this iOS version")
       throw ReceiptAiUnavailableException()
     }
   }
@@ -63,6 +93,8 @@ final class ReceiptAiUnavailableException: Exception, @unchecked Sendable {
   }
 }
 
+/// The message starts with a code in brackets ("[assetsMissing] ...") so the app can tell a problem
+/// that will last (no model on this device) from a one-off (took too long).
 final class ReceiptAiFailedException: GenericException<String>, @unchecked Sendable {
   override var reason: String {
     "Apple Intelligence couldn't read the receipt: \(param)"
@@ -134,45 +166,98 @@ enum ReceiptAiParser {
   Rules:
   - One item per product row. The amount is the line total at the end of the row, never the unit price.
   - If a row has no price at the end, the amount is quantity × unit price ("2 @ 2.75" is 5.50).
-  - Ignore subtotal, GST, payment method, card, EFTPOS, change, cash, rounding and loyalty lines.
-  - Discounts and savings are adjustments with negative amounts, not items.
+  - Weighed items: the amount is the line total, not the price per kg.
+  - Ignore subtotal, GST, payment method, card, EFTPOS, change, cash, rounding and loyalty points lines.
+  - Discounts, price reductions, multi-buy and loyalty savings are adjustments with negative amounts, not items.
+  - Card surcharges, delivery fees and tips are adjustments with positive amounts, not items.
+  - A voided or cancelled product is not an item.
   - Never invent items or prices that are not in the text. List each product once.
   """
 
-  /// The model can get stuck repeating itself; never let a scan wait longer than this.
-  static let timeoutSeconds: UInt64 = 20
+  /// The model can get stuck repeating itself; never let a scan wait longer than this. Longer receipts
+  /// get longer: about 15 s plus half a second a row, at most 60 s.
+  static func timeoutSeconds(rows: Int) -> UInt64 {
+    UInt64(min(60, 15 + rows / 2))
+  }
+
+  /// Receipts list wine, cigarettes and medicines; the default filter can refuse those. Turning text into
+  /// a list is what this setting is for.
+  static var model: SystemLanguageModel {
+    SystemLanguageModel(guardrails: .permissiveContentTransformations)
+  }
 
   static func availability() -> String {
-    switch SystemLanguageModel.default.availability {
+    let value: String
+    switch model.availability {
     case .available:
-      return "available"
+      value = "available"
     case .unavailable(.deviceNotEligible):
-      return "deviceNotEligible"
+      value = "deviceNotEligible"
     case .unavailable(.appleIntelligenceNotEnabled):
-      return "appleIntelligenceNotEnabled"
+      value = "appleIntelligenceNotEnabled"
     case .unavailable(.modelNotReady):
-      return "modelNotReady"
+      value = "modelNotReady"
     case .unavailable:
-      return "unavailable"
+      value = "unavailable"
     }
+    receiptLog.info("Apple Intelligence availability: \(value, privacy: .public)")
+    return value
   }
 
   static func prewarm() {
-    guard case .available = SystemLanguageModel.default.availability else { return }
-    LanguageModelSession(instructions: instructions).prewarm()
+    guard case .available = model.availability else { return }
+    LanguageModelSession(model: model, instructions: instructions).prewarm()
+  }
+
+  /// A short code for why it failed, then the error chain (domains and codes only, no receipt text).
+  /// "assetsMissing": the model says it's available but its files aren't on the device. This is what
+  /// the Simulator does when the Mac's own Apple Intelligence model isn't downloaded.
+  static func describe(_ error: Error) -> String {
+    var chain: [String] = []
+    var next: NSError? = error as NSError
+    while let e = next, chain.count < 6 {
+      chain.append("\(e.domain) \(e.code)")
+      next = (e.userInfo[NSUnderlyingErrorKey] as? NSError) ?? (e.userInfo[NSMultipleUnderlyingErrorsKey] as? [NSError])?.first
+    }
+    let trail = chain.joined(separator: " > ")
+    if let g = error as? LanguageModelSession.GenerationError {
+      let code: String
+      switch g {
+      case .exceededContextWindowSize: code = "contextTooLong"
+      case .assetsUnavailable: code = "assetsUnavailable"
+      case .guardrailViolation: code = "guardrail"
+      case .unsupportedGuide: code = "unsupportedGuide"
+      case .unsupportedLanguageOrLocale: code = "unsupportedLanguage"
+      case .decodingFailure: code = "decodingFailure"
+      case .rateLimited: code = "rateLimited"
+      case .concurrentRequests: code = "busy"
+      case .refusal: code = "refusal"
+      @unknown default: code = "generationError"
+      }
+      return "[\(code)] \(trail)"
+    }
+    if trail.contains("ModelManager") || trail.contains("OnDeviceInferenceAssetRepository") || trail.contains("SensitiveContentAnalysisML") {
+      return "[assetsMissing] \(trail)"
+    }
+    return "[failed] \(trail)"
   }
 
   static func parse(_ text: String) async throws -> String {
-    guard case .available = SystemLanguageModel.default.availability else {
+    guard case .available = model.availability else {
+      receiptLog.notice("Apple Intelligence: not available, \(availability(), privacy: .public)")
       throw ReceiptAiUnavailableException()
     }
 
+    let rows = text.split(separator: "\n").count
+    let limit = timeoutSeconds(rows: rows)
+    let started = Date()
+    receiptLog.notice("Apple Intelligence: reading \(rows) rows (limit \(limit)s)")
     let prompt = "Receipt text:\n\(text)"
     let receipt: AIReceipt
     do {
       receipt = try await withThrowingTaskGroup(of: AIReceipt.self) { group in
         group.addTask {
-          let session = LanguageModelSession(instructions: instructions)
+          let session = LanguageModelSession(model: model, instructions: instructions)
           return try await session.respond(
             to: prompt,
             generating: AIReceipt.self,
@@ -180,7 +265,7 @@ enum ReceiptAiParser {
           ).content
         }
         group.addTask {
-          try await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
+          try await Task.sleep(nanoseconds: limit * 1_000_000_000)
           throw ReceiptAiTimeoutError()
         }
         defer { group.cancelAll() }
@@ -188,10 +273,15 @@ enum ReceiptAiParser {
         return first
       }
     } catch is ReceiptAiTimeoutError {
-      throw ReceiptAiFailedException("took longer than \(timeoutSeconds)s")
+      receiptLog.error("Apple Intelligence: [timeout] after \(limit)s")
+      throw ReceiptAiFailedException("[timeout] took longer than \(limit)s")
     } catch {
-      throw ReceiptAiFailedException(String(describing: error))
+      let why = describe(error)
+      receiptLog.error("Apple Intelligence failed: \(why, privacy: .public)")
+      throw ReceiptAiFailedException(why)
     }
+    let secs = String(format: "%.1f", Date().timeIntervalSince(started))
+    receiptLog.notice("Apple Intelligence: \(receipt.items.count) items in \(secs, privacy: .public)s")
 
     let json: [String: Any] = [
       "store": receipt.store,

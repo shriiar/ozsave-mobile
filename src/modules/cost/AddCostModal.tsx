@@ -672,7 +672,8 @@ export default function AddCostModal({ open, onClose }: Props) {
 
     const [items, setItems] = useState<ItemForm[]>([makeItem()]);
     const [receipt, setReceipt] = useState<ParsedReceipt | null>(null);
-    const [error, setError] = useState<{ title: string; message: string } | null>(null);
+    // `scan`: a scan problem, shown under the scan / receipt card where the user just tapped
+    const [error, setError] = useState<{ title: string; message: string; scan?: boolean } | null>(null);
     /** Field errors stay hidden until the first Save press, then update live as fields are fixed. */
     const [showErrors, setShowErrors] = useState(false);
     const scrollRef = useRef<ScrollView>(null);
@@ -714,6 +715,12 @@ export default function AddCostModal({ open, onClose }: Props) {
     }, [open]);
 
     const total = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+    /** Scanned receipt: what the items (as edited) plus discounts and fees come to, against the printed total */
+    const receiptGap = (() => {
+        if (!receipt || receipt.total === null) return null;
+        const counted = Math.round((total + receipt.adjustments.reduce((s, a) => s + a.amount, 0)) * 100) / 100;
+        return Math.abs(receipt.total - counted) > 0.02 ? { counted, total: receipt.total } : null;
+    })();
 
     /** Anything typed, picked or scanned? Then closing needs a confirm (they'd need to scan again). */
     const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
@@ -841,44 +848,73 @@ export default function AddCostModal({ open, onClose }: Props) {
         }, REVEAL_STEP_MS);
     }
 
-    async function runReceiptScan(source: ReceiptScanSource) {
+    /** `addTo`: the photo is the rest of a long receipt, joined to the one already scanned */
+    async function runReceiptScan(source: ReceiptScanSource, addTo?: ParsedReceipt | null) {
         setError(null);
         try {
-            const parsed = await receiptScan.scan(source);
+            const parsed = await receiptScan.scan(source, addTo);
             if (!parsed) return; // cancelled
-            if (!parsed.items.length) {
+            if (!parsed.items.length && !parsed.suggestions.length) {
+                // The photo tip says why in plain words ("too dark", "not a receipt"...)
+                const tip = parsed.photoTips[0];
+                scrollRef.current?.scrollTo({ y: 0, animated: true });
                 setError({
-                    title: "Nothing to scan",
-                    message: "We couldn’t find anything bought in that photo. Scan a shopping receipt, or add the cost yourself.",
+                    scan: true,
+                    title: tip?.problem === "notReceipt" ? "Not a receipt" : "Nothing to scan",
+                    message:
+                        tip?.message ??
+                        parsed.warnings[0] ??
+                        "We couldn’t find anything bought in that photo. Scan a shopping receipt, or add the cost yourself.",
                 });
                 return;
             }
             scrollRef.current?.scrollTo({ y: 0, animated: false });
             fillFromReceipt(parsed);
         } catch (e: any) {
+            scrollRef.current?.scrollTo({ y: 0, animated: true });
             setError({
+                scan: true,
                 title: e?.nothingToScan ? "Nothing to scan" : "Couldn’t scan receipt",
                 message: e?.response?.data?.message || e?.message || "Please try again or add the cost manually.",
             });
         }
     }
 
-    async function openScanMenu() {
+    /** `addRest`: take a second picture of a long or cut-off receipt and join it to this one */
+    async function openScanMenu(addRest = false) {
+        const addTo = addRest ? receipt : null;
+        const title = addRest ? "Add the rest of the receipt" : "Scan receipt";
+        const message = addRest
+            ? "Take a picture of the part that’s missing, with a few lines from the first picture."
+            : "Lay it flat in good light, with just the items in the picture.";
         if (Platform.OS === "ios") {
             ActionSheetIOS.showActionSheetWithOptions(
-                { title: "Scan receipt", options: ["Take photo", "Choose from gallery", "Cancel"], cancelButtonIndex: 2 },
+                { title, message, options: ["Take photo", "Choose from gallery", "Cancel"], cancelButtonIndex: 2 },
                 (i) => {
-                    if (i === 0) runReceiptScan("camera");
-                    if (i === 1) runReceiptScan("library");
+                    if (i === 0) runReceiptScan("camera", addTo);
+                    if (i === 1) runReceiptScan("library", addTo);
                 }
             );
             return;
         }
-        Alert.alert("Scan receipt", undefined, [
-            { text: "Take photo", onPress: () => runReceiptScan("camera") },
-            { text: "Choose from gallery", onPress: () => runReceiptScan("library") },
+        Alert.alert(title, message, [
+            { text: "Take photo", onPress: () => runReceiptScan("camera", addTo) },
+            { text: "Choose from gallery", onPress: () => runReceiptScan("library", addTo) },
             { text: "Cancel", style: "cancel" },
         ]);
+    }
+
+    /** "+ Add" on a suggestion: it becomes an item like the others, and leaves the list */
+    function addSuggestion(index: number) {
+        if (!receipt) return;
+        const s = receipt.suggestions[index];
+        if (!s) return;
+        const notes = receipt.store ? `${receipt.store} receipt` : "";
+        setItems((prev) => [
+            ...prev.filter((it) => it.name.trim() || it.amount),
+            makeItem({ name: s.name, amount: s.amount.toFixed(2), category: s.category, notes }),
+        ]);
+        setReceipt({ ...receipt, suggestions: receipt.suggestions.filter((_, i) => i !== index) });
     }
 
     /* ---- validation ---- */
@@ -1004,7 +1040,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                                             <Text style={[typography.caption1, { color: T.muted, marginTop: 4 }]}>{receipt.debugNote}</Text>
                                         ) : null}
                                     </View>
-                                    <Pressable disabled={busy} onPress={openScanMenu} hitSlop={8}>
+                                    <Pressable disabled={busy} onPress={() => openScanMenu()} hitSlop={8}>
                                         <Text style={[typography.subheadlineEmphasized, { color: T.accent }]}>Rescan</Text>
                                     </Pressable>
                                 </View>
@@ -1025,17 +1061,91 @@ export default function AddCostModal({ open, onClose }: Props) {
                                         Discounts and surcharges aren’t saved as items. Adjust an item if you want them split.
                                     </Text>
                                 ) : null}
-                                {receipt.warnings.map((w, i) => (
-                                    <View key={`warn-${i}`} style={[styles.warning, { backgroundColor: T.warnBg }]}>
+                                {/* Photo tips: a Retake (or Add the rest) when the photo stopped us reading it;
+                                    a quiet grey line when it still read fine */}
+                                {receipt.photoTips.map((tip) =>
+                                    tip.severity === "retake" ? (
+                                        <View key={`tip-${tip.problem}`} style={[styles.warning, { backgroundColor: T.warnBg }]}>
+                                            <Ionicons name="camera-outline" size={15} color={T.accent} />
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={[typography.footnote, { color: T.warnText }]}>{tip.message}</Text>
+                                                <Pressable
+                                                    disabled={busy}
+                                                    onPress={() => openScanMenu(!!tip.secondPhoto)}
+                                                    hitSlop={8}
+                                                    style={styles.tipButton}
+                                                    accessibilityRole="button"
+                                                >
+                                                    <Text style={[typography.footnoteEmphasized, { color: T.accent }]}>
+                                                        {tip.secondPhoto ? "Add the rest" : "Retake"}
+                                                    </Text>
+                                                </Pressable>
+                                            </View>
+                                        </View>
+                                    ) : (
+                                        <View key={`tip-${tip.problem}`} style={styles.tipNote}>
+                                            <Ionicons name="camera-outline" size={13} color={T.muted} />
+                                            <Text style={[typography.caption1, { color: T.muted, flex: 1 }]}>{tip.message}</Text>
+                                        </View>
+                                    )
+                                )}
+                                {/* The total check follows the items as they're edited or added */}
+                                {receiptGap ? (
+                                    <View style={[styles.warning, { backgroundColor: T.warnBg }]}>
                                         <Ionicons name="warning" size={14} color={T.accent} />
-                                        <Text style={[typography.footnote, { color: T.warnText, flex: 1 }]}>{w}</Text>
+                                        <Text style={[typography.footnote, { color: T.warnText, flex: 1 }]}>
+                                            {receiptGap.counted < receiptGap.total
+                                                ? `The items come to ${money(receiptGap.counted)}, but the receipt total is ${money(receiptGap.total)}.`
+                                                : `The items come to ${money(receiptGap.counted)}, more than the receipt total of ${money(receiptGap.total)}. Please check the amounts.`}
+                                        </Text>
                                     </View>
-                                ))}
+                                ) : null}
+                                {receipt.warnings
+                                    .filter((w) => !w.startsWith("The items come to"))
+                                    .map((w, i) => (
+                                        <View key={`warn-${i}`} style={[styles.warning, { backgroundColor: T.warnBg }]}>
+                                            <Ionicons name="warning" size={14} color={T.accent} />
+                                            <Text style={[typography.footnote, { color: T.warnText, flex: 1 }]}>{w}</Text>
+                                        </View>
+                                    ))}
+                                {/* Never guessed: things that might be on the receipt, for the user to add */}
+                                {receipt.suggestions.length ? (
+                                    <View style={{ paddingBottom: 6 }}>
+                                        <Text style={[styles.sectionTitle, styles.suggestTitle, { color: T.muted }]}>MIGHT BE ON THE RECEIPT</Text>
+                                        {receipt.suggestions.map((sg, i) => (
+                                            <View key={`sg-${i}-${sg.name}`}>
+                                                {i > 0 ? <Separator T={T} /> : null}
+                                                <View style={styles.suggestRow}>
+                                                    <View style={{ flex: 1 }}>
+                                                        <View style={styles.rowValue}>
+                                                            <Text style={[typography.subheadline, { color: T.text, flexShrink: 1 }]} numberOfLines={1}>
+                                                                {sg.name}
+                                                            </Text>
+                                                            <Text style={[typography.subheadline, { color: T.muted }]}>{money(sg.amount)}</Text>
+                                                        </View>
+                                                        <Text style={[typography.caption1, { color: T.muted, marginTop: 2 }]}>{sg.why}</Text>
+                                                    </View>
+                                                    <Pressable
+                                                        disabled={busy}
+                                                        onPress={() => addSuggestion(i)}
+                                                        hitSlop={8}
+                                                        accessibilityRole="button"
+                                                        accessibilityLabel={`Add ${sg.name}, ${money(sg.amount)}`}
+                                                        style={({ pressed }) => [styles.suggestAdd, { backgroundColor: T.accentSoft, opacity: pressed ? 0.7 : 1 }]}
+                                                    >
+                                                        <Ionicons name="add" size={15} color={T.accent} />
+                                                        <Text style={[typography.subheadlineEmphasized, { color: T.accent }]}>Add</Text>
+                                                    </Pressable>
+                                                </View>
+                                            </View>
+                                        ))}
+                                    </View>
+                                ) : null}
                             </Animated.View>
                         ) : (
                             <Pressable
                                 disabled={busy}
-                                onPress={openScanMenu}
+                                onPress={() => openScanMenu()}
                                 accessibilityState={{ disabled: busy }}
                                 style={({ pressed }) => [
                                     styles.card,
@@ -1055,6 +1165,16 @@ export default function AddCostModal({ open, onClose }: Props) {
                                 <Ionicons name="chevron-forward" size={18} color={T.placeholder} />
                             </Pressable>
                         )}
+
+                        {/* A scan that found nothing: right under the card the user tapped */}
+                        {error?.scan ? (
+                            <Animated.View entering={FadeIn.duration(ENTER_MS).easing(EASE)}>
+                                <View style={[styles.card, styles.errorCard, { backgroundColor: T.card, borderColor: T.danger }]}>
+                                    <Text style={[typography.subheadlineEmphasized, { color: T.danger }]}>{error.title}</Text>
+                                    <Text style={[typography.footnote, { color: T.danger, marginTop: 4 }]}>{error.message}</Text>
+                                </View>
+                            </Animated.View>
+                        ) : null}
 
                         {/* Whole receipt: the date (a scan fills it in) */}
                         <SectionHeader title={receipt ? "RECEIPT" : "DETAILS"} T={T} />
@@ -1272,7 +1392,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                         </Animated.View>
                         )}
 
-                        {error ? (
+                        {error && !error.scan ? (
                             <View style={[styles.card, styles.errorCard, { backgroundColor: T.card, borderColor: T.danger }]}>
                                 <Text style={[typography.subheadlineEmphasized, { color: T.danger }]}>{error.title}</Text>
                                 <Text style={[typography.footnote, { color: T.danger, marginTop: 4 }]}>{error.message}</Text>
@@ -1399,6 +1519,11 @@ const styles = StyleSheet.create({
     addItem: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 12 },
 
     warning: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginHorizontal: 12, marginBottom: 12, padding: 10, borderRadius: 10 },
+    tipButton: { alignSelf: "flex-start", marginTop: 6 },
+    tipNote: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingHorizontal: 16, paddingBottom: 10 },
+    suggestTitle: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 4 },
+    suggestRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
+    suggestAdd: { flexDirection: "row", alignItems: "center", gap: 3, paddingVertical: 6, paddingLeft: 9, paddingRight: 12, borderRadius: 999 },
 
     errorCard: { padding: 14, borderWidth: StyleSheet.hairlineWidth },
     fieldError: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10 },

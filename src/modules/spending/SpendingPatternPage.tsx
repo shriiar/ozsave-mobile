@@ -4,6 +4,7 @@
 //   Every week:    Groceries ~$70 a week · Woolies, about once a week
 //   Now and then:  Travel ~$120 each time · about every 6 weeks
 //   One-offs:      big buys kept out of your usual (tap to count one)
+//   Looks like a bill: paid every month at about the same price ("Add as bill")
 //   How this is worked out (tap to open)
 // Bills aren't here: they're counted on their own days.
 import React, { useRef, useState } from "react";
@@ -19,6 +20,7 @@ import { useRemountOnThemeRefocus } from "../../hooks/useRemountOnThemeRefocus";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
 import { shortDate } from "../goals/format";
 import { CAT, FALLBACK, catLabel } from "../dashboard/components/period/CategorySectionCard";
+import { BillNudge } from "./BillNudge";
 import { dollars, rangeText, useChooseOneOff, useSpendingPattern, type PatternCategory, type SpendingPattern } from "./api";
 
 export default function SpendingPatternPage() {
@@ -118,6 +120,17 @@ export default function SpendingPatternPage() {
                                 </View>
                                 <Text style={[typography.body, { color: T.text }]}>{dollars(o.amount)}</Text>
                             </Pressable>
+                        ))}
+                    </Section>
+                ) : null}
+
+                {p?.looksMonthly.length ? (
+                    <Section title="Looks like a bill" note="Paid about the same every month. Add it as a bill and it's planned for on its own day." T={T}>
+                        {p.looksMonthly.map((m, i) => (
+                            <View key={m.name}>
+                                {i > 0 ? <View style={[s.rowSep, { backgroundColor: T.separator }]} /> : null}
+                                <BillNudge item={m} variant="row" T={T} />
+                            </View>
                         ))}
                     </Section>
                 ) : null}

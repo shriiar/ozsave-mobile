@@ -24,7 +24,7 @@ import { usePullRefresh } from "../../hooks/usePullRefresh";
 import { useRemountOnThemeRefocus } from "../../hooks/useRemountOnThemeRefocus";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
 import { useCloseGoal, useDeleteGoal, useEditGoal, useGoals, type FinishedGoal, type Goal, type GoalsResponse, type UnconfirmedIncome } from "./api";
-import { badgeText, barLine, byAttention, categoryLabel, cutsFor, goalIcon, goalSentence, moneyShort, nearDate, progressOf, shortDate, useStateColors, type GoalColors } from "./format";
+import { badgeText, barLine, byAttention, categoryLabel, goalIcon, lowerTo, suggestionDetail, suggestionTitle, suggestionsFor, goalSentence, moneyShort, nearDate, progressOf, shortDate, useStateColors, type GoalColors } from "./format";
 import GoalModal from "./GoalModal";
 import MoreTimeModal from "./MoreTimeModal";
 
@@ -78,6 +78,16 @@ export default function GoalsPage() {
         Alert.alert(`Move ${g.name} to ${shortDate(day)}?`, `You'll have the full ${moneyShort(g.target)} by then, and your other goals stay on course.`, [
             { text: "Cancel", style: "cancel" },
             { text: "Move date", onPress: () => editGoal.mutate({ id: g._id, payload: { deadline: day } }, { onError: fail("Couldn't move it") }) },
+        ]);
+    }
+
+    /** Short goal with nothing worth skipping: make it the amount it does reach by its date */
+    function askLower(g: Goal) {
+        const amount = lowerTo(g);
+        if (!amount) return;
+        Alert.alert(`Lower ${g.name} to ${moneyShort(amount)}?`, `That's what you'll have by ${shortDate(g.deadline)}. You can raise it again any time.`, [
+            { text: "Cancel", style: "cancel" },
+            { text: "Lower it", onPress: () => editGoal.mutate({ id: g._id, payload: { target: amount } }, { onError: fail("Couldn't change it") }) },
         ]);
     }
 
@@ -179,6 +189,7 @@ export default function GoalsPage() {
                         onMoreTime={() => setMoreTimeFor(g)}
                         onClose={() => askClose(g)}
                         onMoveDate={() => askMoveDate(g)}
+                        onLower={() => askLower(g)}
                         onBought={() => askBought(g)}
                         onNotYet={() => notYet(g)}
                     />
@@ -238,6 +249,7 @@ function GoalDetail({
     onMoreTime,
     onClose,
     onMoveDate,
+    onLower,
     onBought,
     onNotYet,
 }: {
@@ -249,15 +261,18 @@ function GoalDetail({
     onMoreTime: () => void;
     onClose: () => void;
     onMoveDate: () => void;
+    onLower: () => void;
     onBought: () => void;
     onNotYet: () => void;
 }) {
     const softBtn = isDark ? "rgba(255,255,255,0.10)" : "rgba(118,118,128,0.12)";
     const open = g.state !== "reached" && g.state !== "past";
     const [before, bold, after] = goalSentence(g);
-    const cuts = g.state === "short" ? cutsFor(g) : [];
+    const cuts = g.state === "short" ? suggestionsFor(g) : [];
     const gap = Math.ceil(g.gap - 0.005);
     const covered = Math.min(gap, cuts.reduce((sum, w) => sum + Math.round(w.saves), 0));
+    // Nothing to skip that's worth it: offer a smaller goal it does reach
+    const lower = g.state === "short" && !cuts.length ? lowerTo(g) : null;
 
     return (
         <Pressable
@@ -295,25 +310,30 @@ function GoalDetail({
                     {g.moveTo ? (
                         <FixRow icon="calendar-outline" title={`Move the date to ${nearDate(g.moveTo)}`} detail="Closes the whole gap" onPress={onMoveDate} T={T} />
                     ) : null}
+                    {lower ? (
+                        <FixRow icon="remove-circle-outline" title={`Lower it to ${moneyShort(lower)}`} detail={`What you'll have by ${nearDate(g.deadline)}`} onPress={onLower} T={T} />
+                    ) : null}
                     {cuts.map((w) => (
-                        <View key={w.category} style={s.wayRow}>
-                            {/* Spending half as much on it: in dollars, so there's nothing to work out */}
+                        <View key={`${w.kind}-${w.category}`} style={s.wayRow}>
                             <View style={{ flex: 1, minWidth: 0 }}>
-                                <Text style={[typography.subheadline, { color: T.text }]}>{categoryLabel(w.category)}</Text>
-                                <Text style={[typography.footnote, { color: T.muted, marginTop: 1 }]}>
-                                    {moneyShort(Math.round(w.weekly / 2))} a week instead of {moneyShort(Math.round(w.weekly))}
-                                </Text>
+                                <Text style={[typography.subheadline, { color: T.text }]}>{suggestionTitle(w, g.deadline)}</Text>
+                                <Text style={[typography.footnote, { color: T.muted, marginTop: 1 }]}>{suggestionDetail(w)}</Text>
                             </View>
-                            <Text style={[typography.subheadline, { color: isDark ? "#30D158" : "#248A3D", fontVariant: ["tabular-nums"] }]}>
-                                +{moneyShort(Math.round(w.saves))}
-                            </Text>
+                            <View style={{ alignItems: "flex-end" }}>
+                                <Text style={[typography.subheadline, { color: isDark ? "#30D158" : "#248A3D", fontVariant: ["tabular-nums"] }]}>
+                                    +{moneyShort(Math.round(w.saves))}
+                                </Text>
+                                <Text style={[typography.caption1, { color: T.muted, marginTop: 1 }]}>by {nearDate(g.deadline)}</Text>
+                            </View>
                         </View>
                     ))}
                     <Text style={[typography.footnote, { color: T.muted, marginTop: 4 }]}>
                         {cuts.length
-                            ? `Cutting back covers ${moneyShort(covered)} of the ${moneyShort(gap)}`
-                            : g.moveTo
-                              ? "Or tap the goal to change the amount"
+                            ? covered >= gap
+                                ? "Doing these closes the whole gap"
+                                : `These cover ${moneyShort(covered)} of the ${moneyShort(gap)}`
+                            : g.moveTo || lower
+                              ? "Or tap the goal to change it yourself"
                               : "Tap the goal to change the amount or the date"}
                     </Text>
                 </View>

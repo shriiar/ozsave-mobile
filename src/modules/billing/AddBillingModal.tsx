@@ -43,9 +43,13 @@ import {
 
 type Member = { _id: string; name: string; email: string };
 
+/** Filled in ahead: "Add it as a bill?" from a cost logged every month */
+export type BillPreset = { name: string; amount: number; category: string; startDate: string };
+
 type Props = {
     open: boolean;
     onClose: () => void;
+    preset?: BillPreset | null;
 };
 
 export type Frequency = "weekly" | "monthly" | "yearly";
@@ -158,7 +162,7 @@ export function repeatSummary(frequency: Frequency, startDate: string, hasEnd: b
     return `${start}, then ${every}${end}.`;
 }
 
-export default function AddBillingModal({ open, onClose }: Props) {
+export default function AddBillingModal({ open, onClose, preset }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
@@ -177,11 +181,11 @@ export default function AddBillingModal({ open, onClose }: Props) {
     const makeInitial = (): BillingForm => {
         const today = ymdToday();
         return {
-            name: "",
-            amount: "",
-            category: "",
+            name: preset?.name.slice(0, 20) ?? "",
+            amount: preset ? preset.amount.toFixed(2) : "",
+            category: preset?.category ?? "",
             frequency: "monthly",
-            startDate: today,
+            startDate: preset?.startDate ?? today,
             hasEnd: false,
             endDate: addMonths(today, 12),
             paidBy: currentUserId ?? "",

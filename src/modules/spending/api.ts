@@ -126,3 +126,64 @@ export function checkReason(c: NonNullable<SpendingPattern["check"]>, label: (ca
     if (c.reason === "missing_category" && c.category) return `You usually log ${label(c.category).toLowerCase()}, but none last week.`;
     return "Fewer costs than usual were logged last week.";
 }
+
+/* ---------- Add Cost name hints ---------- */
+
+/** A name you've used in the last 6 months, spelled the way you usually do, with its usual category */
+export type CostName = { name: string; category: string; count: number };
+
+/** Under the spending key, so adding a cost refreshes it with everything else */
+export function useCostNames(enabled: boolean) {
+    return useQuery({
+        queryKey: [...SPENDING_KEY, "names"],
+        queryFn: () => apiRequest<ApiEnvelope<CostName[]>>("GET", "/spending-pattern/names").then((r) => r.data),
+        enabled,
+        staleTime: 5 * 60 * 1000,
+        retry: 1,
+    });
+}
+
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Names that start with what's typed, or have a word that does ("eats" finds "Uber Eats"); most used first.
+ *  The one already typed in full isn't offered again. */
+export function matchNames(names: CostName[], typed: string, max = 3): CostName[] {
+    const q = plain(typed);
+    if (!q) return [];
+    return names
+        .filter((n) => {
+            const whole = plain(n.name);
+            if (!whole || whole === q) return false;
+            return whole.startsWith(q) || n.name.toLowerCase().split(/[^a-z0-9]+/).some((w) => w && w.startsWith(q));
+        })
+        .slice(0, max);
+}
+
+/* ---------- "Add it as a bill?" ---------- */
+
+export type LooksMonthly = SpendingPattern["looksMonthly"][number];
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** n months after a 'YYYY-MM-DD', kept inside the month (31 Jan + 1 → 28 Feb) */
+function monthsAfter(ymd: string, n: number) {
+    const [y, m, d] = ymd.split("-").map(Number);
+    const first = new Date(y, m - 1 + n, 1);
+    const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+    return `${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(Math.min(d, last))}`;
+}
+
+/** Add Bill filled in from a cost logged every month: due next on the first month-day on or after today */
+export function billPresetFor(m: LooksMonthly) {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    let startDate = today;
+    for (let k = 1; k <= 24; k++) {
+        const next = monthsAfter(m.lastDate, k);
+        if (next >= today) {
+            startDate = next;
+            break;
+        }
+    }
+    return { name: m.name, amount: m.amount, category: m.category, startDate };
+}

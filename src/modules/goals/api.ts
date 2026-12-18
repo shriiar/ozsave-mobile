@@ -29,7 +29,10 @@ export type Goal = {
     reachDate: string | null;
     daysLeft: number;
     weeklyAllowance: number;
+    /** Old halving suggestions: the server now always sends none */
     ways: { category: string; weekly: number; saves: number }[];
+    /** Short goals: real things to skip, from their own spending pattern (at most 3, biggest first) */
+    suggestions?: GoalSuggestion[];
     stillToFind: number;
     /** Short: a date that gets it there without making another goal short (null if there isn't one) */
     moveTo?: string | null;
@@ -38,6 +41,18 @@ export type Goal = {
     paysLeft?: number;
     /** Reached, and they said "Not yet" (not bought): stop asking */
     notYet?: boolean;
+};
+
+/** skip_weekly: "Skip 1 Uber Eats a week" · one_fewer: "One fewer trip before 3 Mar" */
+export type GoalSuggestion = {
+    kind: "skip_weekly" | "one_fewer";
+    category: string;
+    /** Only when one name clearly repeats ("Uber Eats") */
+    name: string | null;
+    /** What one usually costs them */
+    each: number;
+    /** What it adds by the goal's date */
+    saves: number;
 };
 
 /** A goal the person closed: shown under "Finished goals" */
@@ -64,7 +79,16 @@ export type GoalsResponse = {
         weeklyAllowance: number | null;
         usualWeeklySpend: number;
         /** Usual spending outside bills: your typical week of the last 12 */
-        spending?: { weekly: number; fortnightly: number; monthly: number; weeksUsed: number };
+        spending?: {
+            status?: "learning" | "building" | "solid" | "stale";
+            weekly: number;
+            low?: number | null;
+            high?: number | null;
+            nowAndThenWeekly?: number;
+            /** What goals plan with: the top of the usual week plus now-and-then spending */
+            planWeekly?: number;
+            weeksUsed: number;
+        };
         /** Paydays that passed without being confirmed; `counted` while still in the forecast (7 days) */
         unconfirmedIncome?: UnconfirmedIncome[];
         historyDays: number;

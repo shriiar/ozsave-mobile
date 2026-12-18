@@ -5,6 +5,7 @@
 //   up to 2 categories already past the top of their usual week ("Eating out $64 · usual ~$35")
 //   a big buy this week: "+ $1,400 TV · one-off, not counted" (tap to count it)
 //   last week looked light: "Was it a normal week?" Quiet week / Missed some / Add what I missed
+//   otherwise, a cost paid every month: "Spotify looks like a monthly bill" · Add it as a bill
 //   footer: "Based on 8 normal weeks" · Your pattern ›
 // Under 2 normal weeks it's still learning: this week's total and a line saying so.
 // Always this week, whatever period the Dashboard shows. Tapping opens the pattern page.
@@ -17,6 +18,7 @@ import { typography } from "../../theme/typography";
 import { accentAlpha, accentColor } from "../../theme/accent";
 import { useStateColors, shortDate } from "../goals/format";
 import { CAT, FALLBACK, catLabel } from "../dashboard/components/period/CategorySectionCard";
+import { BillNudge } from "./BillNudge";
 import { checkReason, dollars, PACE_LABEL, rangeText, useAnswerWeek, useChooseOneOff, useSpendingPattern, type SpendingPattern, type WeekAnswer } from "./api";
 
 type Props = {
@@ -80,7 +82,7 @@ export function SpendingPatternCard({ header = null, wrap = (c) => c }: Props) {
                     ) : (
                         <ThisWeek p={p} T={T} isDark={isDark} />
                     )}
-                    {p.check ? <WeekCheck check={p.check} T={T} /> : null}
+                    {p.check ? <WeekCheck check={p.check} T={T} /> : p.looksMonthly[0] ? <BillNudge item={p.looksMonthly[0]} variant="card" T={T} /> : null}
                     <View style={[s.sep, { backgroundColor: T.sep }]} />
                     <Pressable onPress={openPage} style={({ pressed }) => [s.footer, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button" accessibilityLabel="Open your spending pattern">
                         <Text style={[typography.footnote, { color: T.muted, flex: 1 }]} numberOfLines={1}>

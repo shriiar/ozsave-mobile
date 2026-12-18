@@ -44,6 +44,7 @@ import { accentAlpha, accentColor } from "../../theme/accent";
 import type { ParsedReceipt } from "../receipt/types";
 import { useReceiptScan, ReceiptScanSource } from "../receipt/useReceiptScan";
 import { useShowScanModel } from "../receipt/useShowScanModel";
+import { matchNames, useCostNames, type CostName } from "../spending/api";
 
 /** `left`: on an old cost but no longer in the house (shown as "Ben (left)"). */
 type Member = { _id: string; name: string; email: string; left?: boolean };
@@ -528,6 +529,37 @@ export function DateRow({
     );
 }
 
+/** Names used before that match what's being typed: tap one to fill the name and its usual category */
+function NameHints({ hints, onPick, T }: { hints: CostName[]; onPick: (h: CostName) => void; T: Tokens }) {
+    if (!hints.length) return null;
+    return (
+        <View style={styles.hints}>
+            {hints.map((h) => {
+                const cat = CATEGORY_OPTIONS.find((c) => c.key === h.category);
+                return (
+                    <Pressable
+                        key={h.name}
+                        onPress={() => onPick(h)}
+                        style={({ pressed }) => [styles.hint, { backgroundColor: T.chip, opacity: pressed ? 0.7 : 1 }]}
+                        accessibilityRole="button"
+                        accessibilityLabel={cat ? `${h.name}, ${cat.label}` : h.name}
+                    >
+                        {cat ? <Ionicons name={cat.icon as any} size={13} color={T.muted} /> : null}
+                        <Text style={[typography.footnoteEmphasized, { color: T.text }]} numberOfLines={1}>
+                            {h.name}
+                        </Text>
+                        {cat ? (
+                            <Text style={[typography.footnote, { color: T.muted }]} numberOfLines={1}>
+                                {cat.label}
+                            </Text>
+                        ) : null}
+                    </Pressable>
+                );
+            })}
+        </View>
+    );
+}
+
 /** Category as a compact pill that opens a list (no wheel that hijacks scrolling). */
 export function CategoryPill({
     value,
@@ -647,6 +679,9 @@ export default function AddCostModal({ open, onClose }: Props) {
     const fieldY = useRef<Record<string, number>>({}); // y of each card inside the scroll content
 
     const add = useAddCost();
+    /** Names used before, offered under the item being typed ("ub" → Uber Eats · Eating out) */
+    const costNames = useCostNames(open);
+    const [typingKey, setTypingKey] = useState<string | null>(null);
     const saving = add.isPending;
     const receiptScan = useReceiptScan();
     /** Test builds: name the model that read the receipt */
@@ -1123,9 +1158,15 @@ export default function AddCostModal({ open, onClose }: Props) {
                                     ) : null}
                                     <TextInput
                                         value={it.name}
-                                        onChangeText={(v) => updateItem(it.key, { name: v })}
+                                        onChangeText={(v) => {
+                                            updateItem(it.key, { name: v });
+                                            setTypingKey(it.key);
+                                        }}
                                         placeholder="What was it?"
                                         placeholderTextColor={itErr.name ? T.danger : T.placeholder}
+                                        // Names are mostly shop names (Woolies, Guzman): autocorrect mangles them, and it
+                                        // would overwrite a name picked from the hints below
+                                        autoCorrect={false}
                                         maxLength={20}
                                         editable={!busy}
                                         style={[styles.nameInput, { color: T.text }]}
@@ -1143,6 +1184,17 @@ export default function AddCostModal({ open, onClose }: Props) {
                                         />
                                     </View>
                                 </View>
+                                {typingKey === it.key && !busy ? (
+                                    <NameHints
+                                        hints={matchNames(costNames.data ?? [], it.name)}
+                                        onPick={(h) => {
+                                            // The name as they usually spell it, and its usual category unless one's chosen
+                                            updateItem(it.key, { name: h.name.slice(0, 20), category: it.category || h.category });
+                                            setTypingKey(null);
+                                        }}
+                                        T={T}
+                                    />
+                                ) : null}
                                 {itErr.name || itErr.amount ? (
                                     <View style={{ paddingBottom: 10 }}>
                                         <FieldError message={itErr.name} T={T} style={{ paddingTop: 0, paddingBottom: 0 }} />
@@ -1324,6 +1376,8 @@ const styles = StyleSheet.create({
     itemTop: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, minHeight: 52, gap: 10 },
     badge: { height: 22, minWidth: 22, paddingHorizontal: 6, borderRadius: 11, alignItems: "center", justifyContent: "center" },
     nameInput: { flex: 1, ...typography.body, paddingVertical: 14 },
+    hints: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16, paddingBottom: 12, marginTop: -4 },
+    hint: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, maxWidth: "100%" },
     amountWrap: { flexDirection: "row", alignItems: "center", gap: 2 },
     amountInput: { ...typography.bodyEmphasized, minWidth: 64, textAlign: "right", paddingVertical: 14 },
 

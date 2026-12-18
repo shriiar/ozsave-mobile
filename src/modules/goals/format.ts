@@ -2,7 +2,7 @@
 // How goals read and look: state badges, icons, dates and the plain-English lines under each goal.
 import { useMemo } from "react";
 import type { Ionicons } from "@expo/vector-icons";
-import type { Goal, GoalState } from "./api";
+import type { Goal, GoalState, GoalSuggestion } from "./api";
 
 export const GOAL_ICONS: { key: string; icon: keyof typeof Ionicons.glyphMap; label: string }[] = [
     { key: "savings", icon: "wallet-outline", label: "Savings" },
@@ -102,11 +102,33 @@ export const barLine = (g: Goal) => `${moneyShort(Math.floor(g.saved))} put asid
 const ATTENTION: Record<GoalState, number> = { short: 0, tight: 1, on_track: 2, reached: 3, past: 4 };
 export const byAttention = (a: Goal, b: Goal) => ATTENTION[a.state] - ATTENTION[b.state] || a.deadline.localeCompare(b.deadline);
 
-/** Cuts worth suggesting on a short goal: not subscriptions (nobody pays half a subscription), at least $5 and
- *  a twentieth of the gap, at most two */
-export function cutsFor(g: Goal) {
-    const min = Math.max(5, g.gap * 0.05);
-    return g.ways.filter((w) => w.category !== "subscriptions" && w.saves >= min).slice(0, 2);
+/** Things to skip on a short goal, from the server (already filtered: each adds at least $20 or a tenth of the gap) */
+export const suggestionsFor = (g: Goal): GoalSuggestion[] => g.suggestions ?? [];
+
+/** What one of a category is called in "Skip 1 ___ a week" / "One fewer ___" */
+const ONE_OF: Record<string, string> = {
+    eating_out: "meal out",
+    shopping: "shopping trip",
+    entertainment: "night out",
+    personal_care: "personal care buy",
+    travel: "trip",
+};
+
+/** "Skip 1 Uber Eats a week" · "One fewer trip before 3 Mar" */
+export function suggestionTitle(w: GoalSuggestion, deadline: string) {
+    const thing = w.name ?? ONE_OF[w.category] ?? categoryLabel(w.category).toLowerCase();
+    return w.kind === "skip_weekly" ? `Skip 1 ${thing} a week` : `One fewer ${thing} before ${nearDate(deadline)}`;
+}
+
+/** "About $15 each" · "About $120 each time" */
+export const suggestionDetail = (w: GoalSuggestion) => `About ${moneyShort(Math.round(w.each))} ${w.kind === "skip_weekly" ? "each" : "each time"}`;
+
+/** A lower amount the goal reaches by its date: what it will have, rounded down to $10 but never below what's
+ *  already put aside (null if that's nothing) */
+export function lowerTo(g: Goal) {
+    const p = Math.floor(g.projected);
+    const amount = Math.max(p >= 100 ? Math.floor(p / 10) * 10 : p, Math.floor(g.saved));
+    return amount >= 1 && amount < g.target ? amount : null;
 }
 
 /** The badge: "On track", "$900 short" */

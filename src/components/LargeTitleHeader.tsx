@@ -5,11 +5,12 @@
 // without one (Costs, Income, Bills). The top, title and buttons stay as they are.
 //
 // A page opened inside a tab (Goals) passes `backLabel`: the same glass bar, as one row with a
-// "‹ Dashboard" button on the left, the title in the middle and the buttons on the right.
+// "‹ Dashboard" button on the left, the title in the middle (beside the button when it won't fit there)
+// and the buttons on the right.
 //
 // Glass rule: never animate opacity on anything that contains a GlassView (it breaks the glass on
 // iOS 26.1+). Only the subtitle text fades when it slides.
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GlassView } from "./Glass";
 import { Ionicons } from "@expo/vector-icons";
@@ -124,6 +125,16 @@ export function LargeTitleHeader({
     children?: React.ReactNode;
 }) {
     const safeTop = useSafeTop();
+    // Back-button pages: the title is centred on the screen when it fits between the buttons, and moves into
+    // the space beside the back button when it doesn't (narrower phones, longer titles), like iOS does
+    const [rowW, setRowW] = useState(0);
+    const [backW, setBackW] = useState(0);
+    const [titleW, setTitleW] = useState(0);
+    const measured = rowW > 0 && backW > 0 && titleW > 0;
+    const leftSide = backW + GAP;
+    const rightSide = actions.length * (BTN + GAP);
+    const side = Math.max(leftSide, rightSide);
+    const titlePad = titleW + 2 * side <= rowW ? { paddingLeft: side, paddingRight: side } : { paddingLeft: leftSide, paddingRight: rightSide };
     const textPrimary = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
     const textMuted = isDark ? "rgba(148,163,184,0.95)" : "#64748B";
 
@@ -182,10 +193,11 @@ export function LargeTitleHeader({
             }}
             style={[styles.header, { paddingTop: safeTop + 6 }]}
         >
-            <View style={styles.row}>
+            <View style={styles.row} onLayout={backLabel ? (e) => setRowW(e.nativeEvent.layout.width) : undefined}>
                 {backLabel ? (
                     <>
                         <Pressable
+                            onLayout={(e) => setBackW(e.nativeEvent.layout.width)}
                             onPress={onBack}
                             hitSlop={8}
                             accessibilityRole="button"
@@ -197,9 +209,22 @@ export function LargeTitleHeader({
                             </GlassView>
                         </Pressable>
                         <View style={{ flex: 1 }} />
-                        {/* Centred on the screen, whatever the buttons' widths */}
-                        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backTitle]}>
-                            <Text numberOfLines={1} accessibilityRole="header" style={[typography.title3, { color: textPrimary, fontWeight: "700" }]}>
+                        {/* The title's full width, measured out of sight */}
+                        <Text
+                            aria-hidden
+                            accessibilityElementsHidden
+                            importantForAccessibility="no-hide-descendants"
+                            onLayout={(e) => setTitleW(Math.ceil(e.nativeEvent.layout.width))}
+                            style={[typography.title3, styles.measure, { fontWeight: "700" }]}
+                        >
+                            {title}
+                        </Text>
+                        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backTitle, titlePad]}>
+                            <Text
+                                numberOfLines={1}
+                                accessibilityRole="header"
+                                style={[typography.title3, { color: textPrimary, fontWeight: "700", opacity: measured ? 1 : 0 }]}
+                            >
                                 {title}
                             </Text>
                         </View>
@@ -256,6 +281,10 @@ export function LargeTitleHeader({
     );
 }
 
+/** The row's gap, and a round button's size (styles.row, styles.btn) */
+const GAP = 10;
+const BTN = 36;
+
 const styles = StyleSheet.create({
     header: {
         position: "absolute",
@@ -267,10 +296,11 @@ const styles = StyleSheet.create({
         paddingBottom: 10,
         borderRadius: 18,
     },
-    row: { flexDirection: "row", alignItems: "center", gap: 10 },
+    row: { flexDirection: "row", alignItems: "center", gap: GAP },
     title: { fontSize: 28, fontWeight: "700", lineHeight: 34, letterSpacing: 0.2 },
     subtitle: { fontSize: 13, fontWeight: "400", lineHeight: 18, marginTop: 2 },
     back: { flexDirection: "row", alignItems: "center", gap: 2, height: 36, paddingLeft: 8, paddingRight: 14, borderRadius: 18, overflow: "hidden" },
     backTitle: { alignItems: "center", justifyContent: "center" },
-    btn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+    measure: { position: "absolute", left: 0, top: 0, opacity: 0 },
+    btn: { width: BTN, height: BTN, borderRadius: BTN / 2, alignItems: "center", justifyContent: "center", overflow: "hidden" },
 });

@@ -104,6 +104,20 @@ export const useChooseOneOff = () => usePatternMutation((v: { costId: string; co
 const down10 = (n: number) => Math.floor(n / 10) * 10;
 const up10 = (n: number) => Math.ceil(n / 10) * 10;
 
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The week's real dates: "Mon 14 – Sun 20 Dec", or "Mon 29 Dec – Sun 4 Jan" across a month */
+export function weekDates(from: string, to: string) {
+    const part = (ymd: string) => {
+        const [y, m, d] = ymd.split("-").map(Number);
+        return { day: DAY_SHORT[new Date(y, m - 1, d).getDay()], d, month: MONTH_SHORT[m - 1] };
+    };
+    const a = part(from);
+    const b = part(to);
+    return a.month === b.month ? `${a.day} ${a.d} – ${b.day} ${b.d} ${b.month}` : `${a.day} ${a.d} ${a.month} – ${b.day} ${b.d} ${b.month}`;
+}
+
 /** "$180–$240", rounded out to $10 so it reads as the guide it is ("about $140" when that's all it is) */
 export function rangeText(u: { low: number; high: number }) {
     const lo = down10(u.low);

@@ -18,7 +18,7 @@ import { LargeTitleHeader, backHeaderHeightEstimate, useSafeTop } from "../../co
 import { usePullRefresh } from "../../hooks/usePullRefresh";
 import { useRemountOnThemeRefocus } from "../../hooks/useRemountOnThemeRefocus";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
-import { shortDate } from "../goals/format";
+import { shortDate, useStateColors } from "../goals/format";
 import { CAT, FALLBACK, catLabel } from "../dashboard/components/period/CategorySectionCard";
 import { BillNudge } from "./BillNudge";
 import { dollars, rangeText, useChooseOneOff, useSpendingPattern, type PatternCategory, type SpendingPattern } from "./api";
@@ -142,7 +142,7 @@ export default function SpendingPatternPage() {
                         <Ionicons name={howOpen ? "chevron-up" : "chevron-down"} size={14} color={T.muted} />
                     </Pressable>
                 ) : null}
-                {p && howOpen ? <HowItWorks T={T} /> : null}
+                {p && howOpen ? <HowItWorks T={T} isDark={isDark} weeks={p.normalWeeks} /> : null}
             </ScrollView>
         </View>
     );
@@ -216,21 +216,50 @@ function CategoryRow({ c, first, T, isDark }: { c: PatternCategory; first: boole
     );
 }
 
-function HowItWorks({ T }: { T: Tokens }) {
-    const lines = [
-        "It looks at your last 12 weeks, Monday to Sunday, using your share of the costs you add. Bills are left out: they're counted on their own days.",
-        "Only normal weeks count. A week where only a coffee got logged says nothing about what you spent, so weeks that look light are left out unless you tell us it was a quiet week.",
-        "Big one-off buys, like a laptop, are kept out of your usual week. You can count one if it really is usual.",
-        "Things you buy most weeks are shown per week. Things you buy now and then, like a trip, are shown as how often and how much.",
-        "Your usual week is a range: the middle of your normal weeks, with recent weeks counting most. Goals plan with the top of it, to be safe.",
-        "It only ever uses your own costs.",
+/** How the usual week is worked out, as steps on a line (the same look as Goals' "How your goals fill up") */
+function HowItWorks({ T, isDark, weeks }: { T: Tokens; isDark: boolean; weeks: number }) {
+    const colors = useStateColors(isDark);
+    const steps: { icon: keyof typeof Ionicons.glyphMap; title: string; detail: string; c: { fg: string; bg: string } }[] = [
+        {
+            icon: "calendar-outline",
+            title: "Your last 12 weeks",
+            detail: "Monday to Sunday, using your share of the costs you add. Only your own costs.",
+            c: { fg: T.accent, bg: T.accentSoft },
+        },
+        {
+            icon: "checkmark",
+            title: "Only normal weeks count",
+            detail: "A week where only a coffee got logged is left out, unless you say it was a quiet week.",
+            c: colors.on_track,
+        },
+        {
+            icon: "remove",
+            title: "Bills and big one-offs stay out",
+            detail: "Bills are counted on their own days. You can count a one-off if it really is usual.",
+            c: colors.past,
+        },
+        {
+            icon: "stats-chart",
+            title: "Your usual week is a range",
+            detail: `The middle of your ${weeks > 1 ? `${weeks} ` : ""}normal weeks, recent ones counting most. Goals plan with the top of it, to be safe.`,
+            c: { fg: T.accent, bg: T.accentSoft },
+        },
     ];
     return (
-        <View style={[s.card, { backgroundColor: T.card, paddingVertical: 12 }]}>
-            {lines.map((l, i) => (
-                <View key={i} style={s.howRow}>
-                    <Text style={[typography.footnote, { color: T.muted }]}>•</Text>
-                    <Text style={[typography.footnote, { color: T.text, flex: 1 }]}>{l}</Text>
+        <View style={[s.card, s.flow, { backgroundColor: T.card }]}>
+            <Text style={[typography.subheadlineEmphasized, { color: T.text, marginBottom: 12 }]}>How your usual week is worked out</Text>
+            {steps.map((st, i) => (
+                <View key={st.title} style={s.flowRow}>
+                    <View style={s.flowRail}>
+                        <View style={[s.flowDot, { backgroundColor: st.c.bg }]}>
+                            <Ionicons name={st.icon} size={15} color={st.c.fg} />
+                        </View>
+                        {i < steps.length - 1 ? <View style={[s.flowLine, { backgroundColor: T.separator }]} /> : null}
+                    </View>
+                    <View style={[s.flowText, i < steps.length - 1 && { paddingBottom: 14 }]}>
+                        <Text style={[typography.body, { color: T.text }]}>{st.title}</Text>
+                        <Text style={[typography.footnote, { color: T.muted, marginTop: 1 }]}>{st.detail}</Text>
+                    </View>
                 </View>
             ))}
         </View>
@@ -247,5 +276,10 @@ const s = StyleSheet.create({
     rowSep: { position: "absolute", top: 0, right: 0, left: 16 + 30 + 12, height: StyleSheet.hairlineWidth },
     catIcon: { width: 30, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center" },
     howLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 18 },
-    howRow: { flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingVertical: 5 },
+    flow: { padding: 16 },
+    flowRow: { flexDirection: "row", gap: 12 },
+    flowRail: { alignItems: "center", width: 30 },
+    flowDot: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
+    flowLine: { width: 2, flex: 1, marginVertical: 3, borderRadius: 1 },
+    flowText: { flex: 1, minWidth: 0, paddingTop: 4 },
 });

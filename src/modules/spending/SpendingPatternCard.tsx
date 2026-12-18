@@ -1,6 +1,6 @@
 // src/modules/spending/SpendingPatternCard.tsx
-// "Your spending" on the Dashboard, right after Goals: this week (Monday to Sunday) against your usual.
-//   This week so far · pace badge (On track / Spending faster than usual / Quieter than usual)
+// "Your week" on the Dashboard, right after Goals: this week (Monday to Sunday) against your usual.
+//   This week's real dates ("Mon 14 – Sun 20 Dec") · pace badge (On track / Spending faster than usual / Quieter than usual)
 //   $142 of a usual $180–$240 week, and a bar
 //   up to 2 categories already past the top of their usual week ("Eating out $64 · usual ~$35")
 //   a big buy this week: "+ $1,400 TV · one-off, not counted" (tap to count it)
@@ -19,7 +19,7 @@ import { accentAlpha, accentColor } from "../../theme/accent";
 import { useStateColors, shortDate } from "../goals/format";
 import { CAT, FALLBACK, catLabel } from "../dashboard/components/period/CategorySectionCard";
 import { BillNudge } from "./BillNudge";
-import { checkReason, dollars, PACE_LABEL, rangeText, useAnswerWeek, useChooseOneOff, useSpendingPattern, type SpendingPattern, type WeekAnswer } from "./api";
+import { checkReason, dollars, PACE_LABEL, rangeText, useAnswerWeek, useChooseOneOff, useSpendingPattern, weekDates, type SpendingPattern, type WeekAnswer } from "./api";
 
 type Props = {
     /** The section title above the card; hidden along with the card */
@@ -108,9 +108,9 @@ function Top({ children, label }: { children: React.ReactNode; label: string }) 
 
 function Learning({ p, T }: { p: SpendingPattern; T: CardTokens }) {
     return (
-        <Top label="Your spending this week">
+        <Top label={`Your spending this week, ${weekDates(p.thisWeek.from, p.thisWeek.to)}`}>
             <View style={s.top}>
-                <Text style={[typography.footnote, { color: T.muted }]}>This week so far</Text>
+                <Text style={[typography.footnote, { color: T.muted }]}>{weekDates(p.thisWeek.from, p.thisWeek.to)}</Text>
                 <Text style={[typography.title2, { color: T.text, marginTop: 2 }]}>{dollars(p.thisWeek.spent)}</Text>
                 <Text style={[typography.footnote, { color: T.muted, marginTop: 6 }]}>
                     We're learning your usual spending. Keep adding your costs and it'll show here after 2 normal weeks.
@@ -167,10 +167,11 @@ function ThisWeek({ p, T, isDark }: { p: SpendingPattern; T: CardTokens; isDark:
 
     return (
         <>
-            <Top label="Your spending this week">
+            <Top label={`Your spending this week, ${weekDates(w.from, w.to)}`}>
                 <View style={s.top}>
                     <View style={s.row}>
-                        <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>This week so far</Text>
+                        {/* Real dates: the card is always this week, whatever period the dashboard shows */}
+                        <Text style={[typography.footnote, { color: T.muted, flex: 1 }]} numberOfLines={1}>{weekDates(w.from, w.to)}</Text>
                         {badge && w.pace ? (
                             <View style={[s.badge, { backgroundColor: badge.bg }]}>
                                 <Text style={[typography.caption1, { color: badge.fg, fontWeight: "600" }]}>{PACE_LABEL[w.pace]}</Text>

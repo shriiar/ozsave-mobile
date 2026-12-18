@@ -123,12 +123,12 @@ export function suggestionTitle(w: GoalSuggestion, deadline: string) {
 /** "About $15 each" · "About $120 each time" */
 export const suggestionDetail = (w: GoalSuggestion) => `About ${moneyShort(Math.round(w.each))} ${w.kind === "skip_weekly" ? "each" : "each time"}`;
 
-/** A lower amount the goal reaches by its date: what it will have, rounded down to $10 but never below what's
- *  already put aside (null if that's nothing) */
+/** A lower amount the goal reaches by its date: what it will have, rounded down to $10. Only when more is still
+ *  coming for it: "lower it to what you already have" isn't a plan (null then) */
 export function lowerTo(g: Goal) {
     const p = Math.floor(g.projected);
-    const amount = Math.max(p >= 100 ? Math.floor(p / 10) * 10 : p, Math.floor(g.saved));
-    return amount >= 1 && amount < g.target ? amount : null;
+    const amount = p >= 100 ? Math.floor(p / 10) * 10 : p;
+    return amount > Math.floor(g.saved) && amount < g.target ? amount : null;
 }
 
 /** The badge: "On track", "$900 short" */

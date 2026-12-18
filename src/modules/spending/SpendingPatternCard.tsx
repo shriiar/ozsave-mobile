@@ -1,5 +1,5 @@
 // src/modules/spending/SpendingPatternCard.tsx
-// "Your week" on the Dashboard, right after Goals: this week (Monday to Sunday) against your usual.
+// "Your spending pattern" on the Dashboard, right after Goals: this week (Monday to Sunday) against your usual.
 //   This week's real dates ("Mon 14 – Sun 20 Dec") · pace badge (On track / Spending faster than usual / Quieter than usual)
 //   $142 of a usual $180–$240 week, and a bar
 //   up to 2 categories already past the top of their usual week ("Eating out $64 · usual ~$35")

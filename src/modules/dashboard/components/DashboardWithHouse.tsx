@@ -468,7 +468,7 @@ export default function DashboardWithHouse({
         <SpendingPatternCard
           header={
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-              Your week
+              Your spending pattern
             </Text>
           }
           wrap={(card) => (

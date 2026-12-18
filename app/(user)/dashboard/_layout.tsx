@@ -1,7 +1,7 @@
 // app/(user)/dashboard/_layout.tsx
 //
 // The Home tab is its own small stack, like Profile and Income: pages opened from the Dashboard (Goals)
-// slide in on top of it (Goals, Your spending) with a "‹ Dashboard" back button, while the tab bar stays visible underneath.
+// slide in on top of it (Goals, Spending pattern) with a round back arrow, while the tab bar stays visible underneath.
 // Swipe back works too.
 import React from "react";
 import { View } from "react-native";

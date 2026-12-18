@@ -4,9 +4,9 @@
 // you scroll down, the extra row under the title folds up (the Dashboard), or the subtitle does on pages
 // without one (Costs, Income, Bills). The top, title and buttons stay as they are.
 //
-// A page opened inside a tab (Goals) passes `backLabel`: the same glass bar, as one row with a
-// "‹ Dashboard" button on the left, the title in the middle (beside the button when it won't fit there)
-// and the buttons on the right.
+// A page opened inside a tab (Goals) passes `backLabel`: the same glass bar, as one row with a round
+// back arrow on the left (read out as "Back to Dashboard"), the title in the middle (beside the arrow
+// when it won't fit there) and the buttons on the right.
 //
 // Glass rule: never animate opacity on anything that contains a GlassView (it breaks the glass on
 // iOS 26.1+). Only the subtitle text fades when it slides.
@@ -203,9 +203,9 @@ export function LargeTitleHeader({
                             accessibilityRole="button"
                             accessibilityLabel={`Back to ${backLabel}`}
                         >
-                            <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.back}>
-                                <Ionicons name="chevron-back" size={20} color={accentColor(isDark)} />
-                                <Text style={[typography.body, { color: accentColor(isDark) }]}>{backLabel}</Text>
+                            {/* A round arrow, the same size as the buttons on the right, so the title can sit in the middle */}
+                            <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={styles.btn}>
+                                <Ionicons name="chevron-back" size={20} color={textPrimary} style={{ marginLeft: -2 }} />
                             </GlassView>
                         </Pressable>
                         <View style={{ flex: 1 }} />
@@ -299,7 +299,6 @@ const styles = StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center", gap: GAP },
     title: { fontSize: 28, fontWeight: "700", lineHeight: 34, letterSpacing: 0.2 },
     subtitle: { fontSize: 13, fontWeight: "400", lineHeight: 18, marginTop: 2 },
-    back: { flexDirection: "row", alignItems: "center", gap: 2, height: 36, paddingLeft: 8, paddingRight: 14, borderRadius: 18, overflow: "hidden" },
     backTitle: { alignItems: "center", justifyContent: "center" },
     measure: { position: "absolute", left: 0, top: 0, opacity: 0 },
     btn: { width: BTN, height: BTN, borderRadius: BTN / 2, alignItems: "center", justifyContent: "center", overflow: "hidden" },

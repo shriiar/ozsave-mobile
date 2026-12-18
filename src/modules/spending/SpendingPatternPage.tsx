@@ -1,5 +1,5 @@
 // src/modules/spending/SpendingPatternPage.tsx
-// Your spending pattern: a page in the Home tab, opened from the Dashboard's "Your spending" card.
+// Your spending pattern: a page in the Home tab, opened from the Dashboard's "Your spending pattern" card.
 //   Usual week: $180–$240, based on 8 normal weeks (plus ~$20 a week on things you buy now and then)
 //   Every week:    Groceries ~$70 a week · Woolies, about once a week
 //   Now and then:  Travel ~$120 each time · about every 6 weeks
@@ -66,7 +66,7 @@ export default function SpendingPatternPage() {
 
     return (
         <View key={remountKey} style={{ flex: 1, backgroundColor: page }}>
-            <LargeTitleHeader title="Your spending" backLabel="Dashboard" onBack={() => router.back()} isDark={isDark} onHeight={setHeaderHeight} />
+            <LargeTitleHeader title="Spending pattern" backLabel="Dashboard" onBack={() => router.back()} isDark={isDark} onHeight={setHeaderHeight} />
             <ScrollView
                 ref={scrollRef}
                 contentInsetAdjustmentBehavior="never"

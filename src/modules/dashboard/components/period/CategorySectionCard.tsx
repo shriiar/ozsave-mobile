@@ -40,8 +40,8 @@ type Props = {
 const PREVIEW_COUNT = 5;
 
 // iOS system colours (dark variants are a touch brighter), one per category so a
-// category keeps its colour whatever else is in the period.
-const CAT: Record<string, { icon: keyof typeof Ionicons.glyphMap; light: string; dark: string }> = {
+// category keeps its colour whatever else is in the period. Shared with the spending pattern.
+export const CAT: Record<string, { icon: keyof typeof Ionicons.glyphMap; light: string; dark: string }> = {
     groceries: { icon: "cart-outline", light: "#34C759", dark: "#30D158" },
     rent: { icon: "home-outline", light: "#FF3B30", dark: "#FF453A" },
     utilities: { icon: "flash-outline", light: "#32ADE6", dark: "#64D2FF" },
@@ -57,7 +57,7 @@ const CAT: Record<string, { icon: keyof typeof Ionicons.glyphMap; light: string;
     insurance: { icon: "shield-checkmark-outline", light: "#007AFF", dark: "#0A84FF" },
     travel: { icon: "airplane-outline", light: "#8E6FF7", dark: "#9D84FF" },
 };
-const FALLBACK = { icon: "pricetag-outline" as const, light: "#8E8E93", dark: "#98989D" };
+export const FALLBACK = { icon: "pricetag-outline" as const, light: "#8E8E93", dark: "#98989D" };
 
 const LABEL_OVERRIDES: Record<string, string> = {
     transport: "Public transport",
@@ -65,7 +65,7 @@ const LABEL_OVERRIDES: Record<string, string> = {
     travel: "Travel and holidays",
 };
 
-function catLabel(raw: string) {
+export function catLabel(raw: string) {
     const key = String(raw ?? "").trim().toLowerCase();
     if (!key) return "Other";
     if (LABEL_OVERRIDES[key]) return LABEL_OVERRIDES[key];

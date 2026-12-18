@@ -50,6 +50,8 @@ export function invalidateDashboard(queryClient: QueryClient) {
   return Promise.all([
     // Goals forecast from the same costs, income and bills
     queryClient.invalidateQueries({ queryKey: ["goals"], refetchType: "active" }),
+    // The spending pattern comes from the same costs
+    queryClient.invalidateQueries({ queryKey: ["spendingPattern"], refetchType: "active" }),
     queryClient.invalidateQueries({
       queryKey: dashboardKeys.periodRoot, // ["dashboardPeriod"]
       exact: false,

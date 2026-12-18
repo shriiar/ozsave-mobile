@@ -39,6 +39,7 @@ import DashboardAiSummaryModal from "./period/DashboardAiSummaryModal";
 import { BillingSavingsPlannerCard } from "./period/BillingSavingsPlannerCard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GoalsCard } from "../../goals/GoalsCard";
+import { SpendingPatternCard } from "../../spending/SpendingPatternCard";
 import { typography } from "../../../theme/typography";
 import { periodBounds } from "../period";
 
@@ -290,6 +291,7 @@ export default function DashboardWithHouse({
       await Promise.all([
         onRefresh(),
         queryClient.refetchQueries({ queryKey: ["goals"] }),
+        queryClient.refetchQueries({ queryKey: ["spendingPattern"] }),
         !house ? queryClient.refetchQueries({ queryKey: ["myJoinRequest"] }) : null,
       ]);
     } finally {
@@ -458,6 +460,19 @@ export default function DashboardWithHouse({
           }
           wrap={(card) => (
             <AnimatedCard delay={45} revision={revision}>
+              {card}
+            </AnimatedCard>
+          )}
+        />
+
+        <SpendingPatternCard
+          header={
+            <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+              Your spending
+            </Text>
+          }
+          wrap={(card) => (
+            <AnimatedCard delay={52} revision={revision}>
               {card}
             </AnimatedCard>
           )}

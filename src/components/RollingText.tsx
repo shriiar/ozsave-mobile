@@ -82,7 +82,8 @@ export function RollingText({
     }, []);
     const chars = Array.from(text);
     return (
-        <View style={{ flexDirection: "row" }} accessible={false}>
+        // One element for VoiceOver, read as the whole amount (not character by character)
+        <View style={{ flexDirection: "row" }} accessible accessibilityRole="text" accessibilityLabel={text}>
             {chars.map((ch, i) => (
                 <RollingChar
                     key={chars.length - i}

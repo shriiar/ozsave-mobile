@@ -10,6 +10,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, Pressable, ScrollView, LayoutChangeEvent, ViewStyle, StyleProp } from "react-native";
 import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { EASE, MOVE_MS, fadeIn, smoothLayout } from "./motion";
+import { RollingText, useRollDirection } from "../../../../components/RollingText";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
 import { accentColor } from "../../../../theme/accent";
@@ -178,6 +179,7 @@ export function DashboardBarChart({
     const readLabel = sel ? dayTitle(sel.dayKey) : metric === "spent" ? `Spent ${periodWord}` : `Income ${periodWord}`;
     const readValue = sel ? (metric === "spent" ? sel.cost : sel.manual) : total;
     const readExpected = sel ? sel.estimate : totalExpected;
+    const readDir = useRollDirection(readValue);
     /** Only show expected income (line, key) when this period has any; otherwise it's just noise. */
     const hasExpected = metric === "income" && totalExpected > 0;
 
@@ -208,13 +210,20 @@ export function DashboardBarChart({
             </View>
 
             {/* Readout */}
-            <Reanimated.View key={`${metric}:${periodKey}:${selected ?? "all"}`} entering={fadeIn} style={styles.readout}>
-                <Text style={[typography.footnote, { color: T.muted }]}>{readLabel}</Text>
-                <Text style={[styles.readValue, { color: T.text }]}>{money(readValue)}</Text>
+            {/* Readout: the label fades to its new words, the amount rolls (like the summary card's) */}
+            <View style={styles.readout}>
+                <Reanimated.View key={`${metric}:${periodKey}:${selected ?? "all"}`} entering={fadeIn}>
+                    <Text style={[typography.footnote, { color: T.muted }]}>{readLabel}</Text>
+                </Reanimated.View>
+                <View style={styles.readValueGap}>
+                    <RollingText text={money(readValue)} height={28} dir={readDir} style={[styles.readValue, { color: T.text }]} />
+                </View>
                 {hasExpected ? (
-                    <Text style={[typography.footnote, { color: T.muted }]}>{money(readExpected)} not received yet</Text>
+                    <Reanimated.View key={`ex:${metric}:${periodKey}:${selected ?? "all"}`} entering={fadeIn}>
+                        <Text style={[typography.footnote, { color: T.muted }]}>{money(readExpected)} not received yet</Text>
+                    </Reanimated.View>
                 ) : null}
-            </Reanimated.View>
+            </View>
 
             {/* Bars (+ weekday and date under each); scrolls when the period is longer than a week */}
             <View onLayout={(e: LayoutChangeEvent) => setViewW(e.nativeEvent.layout.width)}>
@@ -358,7 +367,8 @@ const styles = StyleSheet.create({
     segThumb: { position: "absolute", top: 2, bottom: 2, left: 2, width: SEG_W, borderRadius: 7, borderWidth: StyleSheet.hairlineWidth },
 
     readout: { marginTop: 14, marginBottom: 10 },
-    readValue: { fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"], marginTop: 1 },
+    readValue: { fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"] },
+    readValueGap: { marginTop: 1 },
 
     chart: { height: CHART_H, flexDirection: "row", alignItems: "flex-end", borderBottomWidth: StyleSheet.hairlineWidth },
     slot: { height: CHART_H, alignItems: "center", justifyContent: "flex-end" },

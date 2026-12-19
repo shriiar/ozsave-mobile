@@ -4,7 +4,8 @@
 //   N paydays to check · $Y not confirmed      (only when there are some, and not already in
 //                                              "Needs your attention")
 // Spent and Income each have a short line against the period before: "$81 less than last week".
-// Each part opens the list it comes from.
+// Each part opens the list it comes from. The three amounts roll to their new value when the dates change
+// (the same motion as the house code on Profile): up when it went up, down when it went down.
 import React, { useMemo } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { useRouter } from "expo-router";
@@ -12,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
 import { accentColor } from "../../../../theme/accent";
+import { RollingText, useRollDirection } from "../../../../components/RollingText";
 
 type Props = {
     rangeLabel: string;
@@ -32,9 +34,12 @@ type Props = {
     previous?: { label: string; cost: number; income: number } | null;
     /** "Needs your attention" already lists paydays to check */
     hidePaydays?: boolean;
+    /** Today is in these dates: income is "so far"; for past dates it's just "Income" */
+    isCurrent?: boolean;
 };
 
-/** "$81 less than last week", "Same as last week", "Nothing last week"; null when both are nothing */
+/** label: "last week", "the 2 weeks before", "in November".
+ *  "$81 less than last week", "About the same as last week", "Nothing last week"; null when both are nothing */
 function versus(now: number, before: number, label: string) {
     const a = Math.round(now * 100);
     const b = Math.round(before * 100);
@@ -83,6 +88,9 @@ export function PeriodSummaryCards(props: Props) {
 
     const openIncome = () => router.push({ pathname: "/income" });
     const count = props.toConfirmCount;
+    const spentDir = useRollDirection(props.totalCost);
+    const incomeDir = useRollDirection(props.manualIncome);
+    const toComeDir = useRollDirection(props.toCome);
     const prev = props.previous;
     // Spending less is good (green), more is worse (red); for income it's the other way round
     const spentVs = prev ? versus(props.totalCost, prev.cost, prev.label) : null;
@@ -101,9 +109,9 @@ export function PeriodSummaryCards(props: Props) {
             >
                 <View style={{ flex: 1 }}>
                     <Text style={[typography.subheadline, { color: T.muted }]}>Spent</Text>
-                    <Text style={[styles.spentValue, { color: T.text }]} numberOfLines={1} adjustsFontSizeToFit>
-                        {money(props.totalCost)}
-                    </Text>
+                    <View style={styles.valueGap}>
+                        <RollingText text={money(props.totalCost)} height={41} dir={spentDir} style={[styles.spentValue, { color: T.text }]} />
+                    </View>
                     {spentVs ? (
                         <Text style={[typography.footnote, { color: vsColor(spentVs.dir, false) }]}>{spentVs.text}</Text>
                     ) : null}
@@ -118,14 +126,14 @@ export function PeriodSummaryCards(props: Props) {
                 onPress={openIncome}
                 style={({ pressed }) => [pressed ? { backgroundColor: T.pressed } : null]}
                 accessibilityRole="button"
-                accessibilityLabel={`Income so far ${money(props.manualIncome)}, still to come ${money(props.toCome)}. Open income`}
+                accessibilityLabel={`${props.isCurrent === false ? "Income" : "Income so far"} ${money(props.manualIncome)}, still to come ${money(props.toCome)}. Open income`}
             >
                 <View style={styles.incomeRow}>
                     <View style={styles.incomeCell}>
-                        <Text style={[typography.footnote, { color: T.muted }]}>Income so far</Text>
-                        <Text style={[styles.incomeValue, { color: T.income }]} numberOfLines={1} adjustsFontSizeToFit>
-                            {money(props.manualIncome)}
-                        </Text>
+                        <Text style={[typography.footnote, { color: T.muted }]}>{props.isCurrent === false ? "Income" : "Income so far"}</Text>
+                        <View style={styles.valueGap}>
+                            <RollingText text={money(props.manualIncome)} height={22} dir={incomeDir} style={[styles.incomeValue, { color: T.income }]} />
+                        </View>
                         {incomeVs ? (
                             <Text style={[typography.caption1, { color: vsColor(incomeVs.dir, true) }]} numberOfLines={2}>
                                 {incomeVs.text}
@@ -135,9 +143,9 @@ export function PeriodSummaryCards(props: Props) {
                     <View style={[styles.vSeparator, { backgroundColor: T.separator }]} />
                     <View style={styles.incomeCell}>
                         <Text style={[typography.footnote, { color: T.muted }]}>Still to come</Text>
-                        <Text style={[styles.incomeValue, { color: T.text }]} numberOfLines={1} adjustsFontSizeToFit>
-                            {money(props.toCome)}
-                        </Text>
+                        <View style={styles.valueGap}>
+                            <RollingText text={money(props.toCome)} height={22} dir={toComeDir} style={[styles.incomeValue, { color: T.text }]} />
+                        </View>
                     </View>
                 </View>
                 {props.perDay ? (
@@ -172,12 +180,13 @@ export function PeriodSummaryCards(props: Props) {
 const styles = StyleSheet.create({
     card: { borderRadius: 16, overflow: "hidden" },
     spent: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 14 },
-    spentValue: { fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.4, fontVariant: ["tabular-nums"], marginTop: 2 },
+    spentValue: { fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.4, fontVariant: ["tabular-nums"] },
+    valueGap: { marginTop: 2 },
     separator: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
     incomeRow: { flexDirection: "row" },
     incomeCell: { flex: 1, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
     vSeparator: { width: StyleSheet.hairlineWidth, marginVertical: 10 },
-    incomeValue: { ...typography.bodyEmphasized, fontVariant: ["tabular-nums"], marginTop: 2 },
+    incomeValue: { ...typography.bodyEmphasized, fontVariant: ["tabular-nums"] },
     perDay: { paddingHorizontal: 16, paddingBottom: 12 },
     confirmRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 12 },
 });

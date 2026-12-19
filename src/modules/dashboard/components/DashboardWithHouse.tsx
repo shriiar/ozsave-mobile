@@ -1,8 +1,9 @@
-import React, { useCallback, useMemo, useState, useEffect, useRef } from "react";
+import React, { useCallback, useLayoutEffect, useMemo, useState, useEffect, useRef } from "react";
 import Toast from "react-native-toast-message";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Animated,
+  Easing,
   View,
   Text,
   StyleSheet,
@@ -31,6 +32,8 @@ import DashboardBalancesCard from "./period/DashboardBalancesCard";
 import { JoinHouseCard, useJoinCardHidden } from "./period/JoinHouseCard";
 import { NeedsAttentionCard, useAttentionItems } from "./period/NeedsAttentionCard";
 import { Ionicons } from "@expo/vector-icons";
+import Reanimated from "react-native-reanimated";
+import { MOVE_MS, sectionIn, sectionOut, smoothLayout } from "./period/motion";
 import { WidgetStack } from "./period/WidgetStack";
 import { SmartAlertsCard } from "./period/SmartAlertsCard";
 import { InsightsGridCard } from "./period/InsightsGridCard";
@@ -201,6 +204,15 @@ function AnimatedCard({
   );
 }
 
+/** One part of the dashboard (heading + card). Eases to its new place and size instead of jumping. */
+function Section({ children }: { children: React.ReactNode }) {
+  return (
+    <Reanimated.View layout={smoothLayout} style={{ gap: 10 }}>
+      {children}
+    </Reanimated.View>
+  );
+}
+
 export default function DashboardWithHouse({
   house,
   period,
@@ -319,6 +331,22 @@ export default function DashboardWithHouse({
       useNativeDriver: true,
     }).start();
   }, [showSwitching, contentFade]);
+  const shownPeriodRef = useRef<any>(null);
+  useLayoutEffect(() => {
+    if (!period) return;
+    const first = shownPeriodRef.current === null;
+    const changed = shownPeriodRef.current !== null && shownPeriodRef.current !== period;
+    shownPeriodRef.current = period;
+    if (first || !changed) return;
+    // a light dip only, so the summary's rolling numbers stay easy to see
+    contentFade.setValue(0.7);
+    Animated.timing(contentFade, {
+      toValue: 1,
+      duration: MOVE_MS,
+      easing: Easing.inOut(Easing.ease),
+      useNativeDriver: true,
+    }).start();
+  }, [period, contentFade]);
   const loadingText = `Loading ${relativeLabel.charAt(0).toLowerCase()}${relativeLabel.slice(1)}…`;
 
   const [viewportH, setViewportH] = useState(0);
@@ -385,11 +413,28 @@ export default function DashboardWithHouse({
 
   // "Needs your attention" is about now, so it only shows on the current week / 2 weeks / month
   const isCurrent = relativeLabel === "This week" || relativeLabel === "These 2 weeks" || relativeLabel === "This month";
-  // "Spent this week", "Spent last month"; further back it's "Spent in these dates"
+  // "Spent this week", "Spent last week", "Spent that week", "Spent in those 2 weeks", "Spent in October"
   const periodWord =
     isCurrent || relativeLabel === "Last week" || relativeLabel === "Last month"
       ? relativeLabel.charAt(0).toLowerCase() + relativeLabel.slice(1)
-      : "in these dates";
+      : range === "7d"
+        ? "that week"
+        : range === "14d"
+          ? "in those 2 weeks"
+          : `in ${MONTHS_LONG[ymdParts(bounds.start).m - 1]}${ymdParts(bounds.start).y !== new Date().getFullYear() ? ` ${ymdParts(bounds.start).y}` : ""}`;
+  // The summary card's "vs" lines: "$16 more than last week", "Nothing in November"
+  const compareWith =
+    range === "7d" ? (isCurrent ? "last week" : "the week before")
+    : range === "14d" ? "the 2 weeks before"
+    : `in ${previousLabel}`;
+  // The bills card shows the month the dates fall in (weeks: this month; months: that month)
+  const billsHeading = useMemo(() => {
+    const m = String(period?.billingSavingsPlanner?.month ?? "");
+    const [y, mm] = m.split("-").map(Number);
+    const now = new Date();
+    if (!y || !mm || (y === now.getFullYear() && mm === now.getMonth() + 1)) return "Bills this month";
+    return `Bills in ${MONTHS_LONG[mm - 1]}${y !== now.getFullYear() ? ` ${y}` : ""}`;
+  }, [period?.billingSavingsPlanner?.month]);
   const balancesY = useRef(0);
   const openBalances = useCallback(() => {
     scrollRef.current?.scrollTo({ y: Math.max(0, balancesY.current - 4), animated: true });
@@ -457,12 +502,15 @@ export default function DashboardWithHouse({
         {/* Not in a house: how to split costs with others (join with a house code, or start a house).
             It can be closed; Profile always has it. */}
         {!house && joinCard.hidden === false ? (
-          <AnimatedCard delay={0} revision={revision}>
-            <JoinHouseCard onClose={joinCard.hide} />
-          </AnimatedCard>
+          <Section>
+            <AnimatedCard delay={0} revision={revision}>
+              <JoinHouseCard onClose={joinCard.hide} />
+            </AnimatedCard>
+          </Section>
         ) : null}
 
         {/* 1. The shown dates at a glance, each against the period before */}
+        <Section>
         <AnimatedCard delay={30} revision={revision}>
           <PeriodSummaryCards
             rangeLabel={rangeMeta.label}
@@ -477,29 +525,32 @@ export default function DashboardWithHouse({
             previous={
               period?.comparison?.prev
                 ? {
-                    label: previousLabel,
+                    label: compareWith,
                     cost: Number(period.comparison.prev.cost ?? 0),
                     income: Number(period.comparison.prev.income?.manual ?? 0),
                   }
                 : null
             }
             hidePaydays={attention.length > 0}
+            isCurrent={isCurrent}
           />
         </AnimatedCard>
+        </Section>
 
         {/* 2. What wants a tap now (only for the current dates, and only when there's something) */}
         {attention.length > 0 ? (
-          <>
+          <Reanimated.View entering={sectionIn} exiting={sectionOut} layout={smoothLayout} style={{ gap: 10 }}>
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
               Needs your attention
             </Text>
             <AnimatedCard delay={40} revision={revision}>
               <NeedsAttentionCard items={attention} />
             </AnimatedCard>
-          </>
+          </Reanimated.View>
         ) : null}
 
         {/* 3. Money in and out for the shown dates: bars per day, then by category or by pay */}
+        <Section>
         <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
           Money in and out
         </Text>
@@ -531,8 +582,10 @@ export default function DashboardWithHouse({
             </View>
           )}
         </AnimatedCard>
+        </Section>
 
         {/* 4. The bigger picture: not tied to the dates above */}
+        <Section>
         <GoalsCard
           header={
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
@@ -545,6 +598,8 @@ export default function DashboardWithHouse({
             </AnimatedCard>
           )}
         />
+        </Section>
+        <Section>
         <SpendingPatternCard
           header={
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
@@ -557,22 +612,25 @@ export default function DashboardWithHouse({
             </AnimatedCard>
           )}
         />
+        </Section>
+        <Section>
         <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-          Bills this month
+          {billsHeading}
         </Text>
         <AnimatedCard delay={100} revision={revision}>
           <BillingSavingsPlannerCard data={period?.billingSavingsPlanner} />
         </AnimatedCard>
+        </Section>
         {/* Balances (who owes who) belong to a house; always all-time, not tied to the shown dates */}
         {house ? (
-          <View onLayout={(e) => (balancesY.current = e.nativeEvent.layout.y)} style={{ gap: 10 }}>
+          <Reanimated.View layout={smoothLayout} onLayout={(e) => (balancesY.current = e.nativeEvent.layout.y)} style={{ gap: 10 }}>
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
               Balances
             </Text>
             <AnimatedCard delay={110} revision={revision}>
               <DashboardBalancesCard house={house as any} />
             </AnimatedCard>
-          </View>
+          </Reanimated.View>
         ) : null}
         {/* <AnimatedCard delay={180} revision={revision}>
           <WidgetStack height={400}>

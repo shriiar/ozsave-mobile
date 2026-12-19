@@ -4,8 +4,12 @@
 // weekday and date underneath. Bars are calm grey; the tapped day turns orange. Income shows received
 // as a solid bar and not received yet (still to come or not confirmed) as a faint outline behind it.
 // `renderBelow` adds what goes with the tab under the bars (spending by category, or income by pay).
+// Motion (one ease-in-out, see motion.ts): the Spent / Income thumb slides, bars and the average line ease
+// to their new heights, the readout and the list underneath fade in, and the card eases to its new height.
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, StyleSheet, Pressable, ScrollView, LayoutChangeEvent } from "react-native";
+import { View, Text, StyleSheet, Pressable, ScrollView, LayoutChangeEvent, ViewStyle, StyleProp } from "react-native";
+import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { EASE, MOVE_MS, fadeIn, smoothLayout } from "./motion";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
 import { accentColor } from "../../../../theme/accent";
@@ -59,6 +63,46 @@ function DashedLine({ color, width }: { color: string; width: number }) {
     );
 }
 
+/** A number that eases to its target (from 0 the first time, so bars grow in) */
+function useEased(target: number) {
+    const v = useSharedValue(0);
+    useEffect(() => {
+        v.value = withTiming(target, { duration: MOVE_MS, easing: EASE });
+    }, [target, v]);
+    return v;
+}
+
+/** A view whose height eases */
+function EasedHeight({ height, style }: { height: number; style: StyleProp<ViewStyle> }) {
+    const h = useEased(height);
+    const a = useAnimatedStyle(() => ({ height: h.value }));
+    return <Reanimated.View style={[style, a]} />;
+}
+
+/** A view whose distance from the bottom eases */
+function EasedBottom({ bottom, style, children, pointerEvents }: { bottom: number; style: StyleProp<ViewStyle>; children?: React.ReactNode; pointerEvents?: "none" }) {
+    const b = useEased(bottom);
+    const a = useAnimatedStyle(() => ({ bottom: b.value }));
+    return (
+        <Reanimated.View pointerEvents={pointerEvents} style={[style, a]}>
+            {children}
+        </Reanimated.View>
+    );
+}
+
+/** A view whose distance from the top eases */
+function EasedTop({ top, style, children }: { top: number; style: StyleProp<ViewStyle>; children?: React.ReactNode }) {
+    const t = useEased(top);
+    const a = useAnimatedStyle(() => ({ top: t.value }));
+    return (
+        <Reanimated.View pointerEvents="none" style={[style, a]}>
+            {children}
+        </Reanimated.View>
+    );
+}
+
+const SEG_W = 84;
+
 export function DashboardBarChart({
     data,
     periodWord = "this period",
@@ -97,6 +141,13 @@ export function DashboardBarChart({
         [isDark]
     );
 
+    // The Spent | Income thumb slides between the two
+    const thumbX = useSharedValue(0);
+    useEffect(() => {
+        thumbX.value = withTiming(metric === "spent" ? 0 : SEG_W, { duration: MOVE_MS, easing: EASE });
+    }, [metric, thumbX]);
+    const thumbStyle = useAnimatedStyle(() => ({ transform: [{ translateX: thumbX.value }] }));
+
     const n = data.length;
     const slotW = viewW ? viewW / DAYS_IN_VIEW : 0;
     const contentW = slotW * n;
@@ -131,19 +182,20 @@ export function DashboardBarChart({
     const hasExpected = metric === "income" && totalExpected > 0;
 
     return (
-        <View style={[styles.card, { backgroundColor: T.card }]}>
+        <Reanimated.View layout={smoothLayout} style={[styles.card, { backgroundColor: T.card }]}>
             {/* Spent | Income */}
             <View style={[styles.segment, { backgroundColor: T.segBg }]}>
+                <Reanimated.View
+                    pointerEvents="none"
+                    style={[styles.segThumb, { backgroundColor: T.segThumb, borderColor: T.segRing }, thumbStyle]}
+                />
                 {(["spent", "income"] as Metric[]).map((m) => {
                     const active = metric === m;
                     return (
                         <Pressable
                             key={m}
                             onPress={() => setMetric(m)}
-                            style={[
-                                styles.segItem,
-                                active ? { backgroundColor: T.segThumb, borderWidth: StyleSheet.hairlineWidth, borderColor: T.segRing } : null,
-                            ]}
+                            style={styles.segItem}
                             accessibilityRole="button"
                             accessibilityState={{ selected: active }}
                         >
@@ -156,13 +208,13 @@ export function DashboardBarChart({
             </View>
 
             {/* Readout */}
-            <View style={styles.readout}>
+            <Reanimated.View key={`${metric}:${periodKey}:${selected ?? "all"}`} entering={fadeIn} style={styles.readout}>
                 <Text style={[typography.footnote, { color: T.muted }]}>{readLabel}</Text>
                 <Text style={[styles.readValue, { color: T.text }]}>{money(readValue)}</Text>
                 {hasExpected ? (
                     <Text style={[typography.footnote, { color: T.muted }]}>{money(readExpected)} not received yet</Text>
                 ) : null}
-            </View>
+            </Reanimated.View>
 
             {/* Bars (+ weekday and date under each); scrolls when the period is longer than a week */}
             <View onLayout={(e: LayoutChangeEvent) => setViewW(e.nativeEvent.layout.width)}>
@@ -179,9 +231,9 @@ export function DashboardBarChart({
                             <View style={[styles.chart, { borderBottomColor: T.baseline }]}>
                                 {/* Average line across the whole period */}
                                 {avg > 0 ? (
-                                    <View pointerEvents="none" style={[styles.avgWrap, { bottom: avgY }]}>
+                                    <EasedBottom pointerEvents="none" bottom={avgY} style={styles.avgWrap}>
                                         <DashedLine color={T.avg} width={contentW} />
-                                    </View>
+                                    </EasedBottom>
                                 ) : null}
 
                                 {data.map((d, i) => {
@@ -198,17 +250,15 @@ export function DashboardBarChart({
                                         >
                                             {/* Expected income: faint outline behind the received bar */}
                                             {ex > 0 ? (
-                                                <View
-                                                    style={[
-                                                        styles.expected,
-                                                        { width: barW, height: h(ex), borderColor: isSel ? accent : T.bar },
-                                                    ]}
+                                                <EasedHeight
+                                                    height={h(ex)}
+                                                    style={[styles.expected, { width: barW, borderColor: isSel ? accent : T.bar }]}
                                                 />
                                             ) : null}
-                                            <View
+                                            <EasedHeight
+                                                height={v > 0 ? h(v) : ex > 0 ? 0 : STUB_H}
                                                 style={{
                                                     width: barW,
-                                                    height: v > 0 ? h(v) : ex > 0 ? 0 : STUB_H,
                                                     backgroundColor: v > 0 || isSel ? (isSel ? accent : T.bar) : T.stub,
                                                     borderTopLeftRadius: 5,
                                                     borderTopRightRadius: 5,
@@ -218,12 +268,10 @@ export function DashboardBarChart({
                                             />
                                             {/* Received more than expected: the outline is hidden behind the bar, so mark the expected level */}
                                             {ex > 0 && v > ex ? (
-                                                <View
+                                                <EasedBottom
                                                     pointerEvents="none"
-                                                    style={[
-                                                        styles.expectedMark,
-                                                        { width: barW + 8, bottom: h(ex) - 1, backgroundColor: isSel ? T.text : T.mark },
-                                                    ]}
+                                                    bottom={h(ex) - 1}
+                                                    style={[styles.expectedMark, { width: barW + 8, backgroundColor: isSel ? T.text : T.mark }]}
                                                 />
                                             ) : null}
                                         </Pressable>
@@ -268,9 +316,9 @@ export function DashboardBarChart({
 
                 {/* Average value, pinned to the right edge while the bars scroll underneath */}
                 {avg > 0 && slotW > 0 ? (
-                    <Text pointerEvents="none" style={[styles.avgLabel, { color: T.muted, top: CHART_H - avgY - 16 }]}>
-                        avg {money(avg)}
-                    </Text>
+                    <EasedTop top={CHART_H - avgY - 16} style={styles.avgLabelWrap}>
+                        <Text style={[styles.avgLabel, { color: T.muted }]}>avg {money(avg)}</Text>
+                    </EasedTop>
                 ) : null}
             </View>
 
@@ -293,10 +341,12 @@ export function DashboardBarChart({
             {renderBelow ? (
                 <>
                     <View style={[styles.belowSep, { backgroundColor: T.baseline }]} />
-                    {renderBelow(metric)}
+                    <Reanimated.View key={metric} entering={fadeIn}>
+                        {renderBelow(metric)}
+                    </Reanimated.View>
                 </>
             ) : null}
-        </View>
+        </Reanimated.View>
     );
 }
 
@@ -304,7 +354,8 @@ const styles = StyleSheet.create({
     card: { borderRadius: 16, padding: 16, overflow: "hidden" },
 
     segment: { flexDirection: "row", alignSelf: "flex-start", borderRadius: 9, padding: 2 },
-    segItem: { width: 84, alignItems: "center", justifyContent: "center", paddingVertical: 5, borderRadius: 7 },
+    segItem: { width: SEG_W, alignItems: "center", justifyContent: "center", paddingVertical: 5, borderRadius: 7 },
+    segThumb: { position: "absolute", top: 2, bottom: 2, left: 2, width: SEG_W, borderRadius: 7, borderWidth: StyleSheet.hairlineWidth },
 
     readout: { marginTop: 14, marginBottom: 10 },
     readValue: { fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"], marginTop: 1 },
@@ -315,7 +366,8 @@ const styles = StyleSheet.create({
     expectedMark: { position: "absolute", height: 2, borderRadius: 1 },
 
     avgWrap: { position: "absolute", left: 0, right: 0, zIndex: 1 },
-    avgLabel: { ...typography.caption2, position: "absolute", right: 0, paddingLeft: 4, fontVariant: ["tabular-nums"] },
+    avgLabelWrap: { position: "absolute", right: 0 },
+    avgLabel: { ...typography.caption2, paddingLeft: 4, fontVariant: ["tabular-nums"] },
     dashRow: { flexDirection: "row", gap: 3, overflow: "hidden" },
     dash: { width: 4, height: 1 },
 

@@ -152,5 +152,14 @@ export function useStateColors(isDark: boolean) {
     );
 }
 
+/** Days before its date when a short goal turns red; before that it shows amber (behind, with time to catch up). */
+export const GOAL_URGENT_DAYS = 30;
+
+/** A goal's colours: a short goal is amber while there's time, red once its date is close. */
+export function goalColors(colors: Record<GoalState, GoalColors>, g: Pick<Goal, "state" | "daysLeft">): GoalColors {
+    if (g.state === "short" && g.daysLeft > GOAL_URGENT_DAYS) return colors.tight;
+    return colors[g.state];
+}
+
 /** 0–1, how full the bar is */
 export const progressOf = (g: Goal) => (g.target > 0 ? Math.max(0, Math.min(1, g.saved / g.target)) : 0);

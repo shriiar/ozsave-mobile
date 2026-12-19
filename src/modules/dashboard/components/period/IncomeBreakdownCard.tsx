@@ -9,14 +9,15 @@ import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
 import type { IncomeByPayItem } from "./types";
 
-type Props = { items: IncomeByPayItem[] };
+/** embedded: inside another card (Money in and out), so no card, no "Received" heading (the chart shows the total) */
+type Props = { items: IncomeByPayItem[]; embedded?: boolean };
 
 function money(n: number) {
     const v = Number.isFinite(n) ? n : 0;
     return `$${v.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function IncomeBreakdownCard({ items }: Props) {
+export function IncomeBreakdownCard({ items, embedded = false }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const router = useRouter();
@@ -37,6 +38,13 @@ export function IncomeBreakdownCard({ items }: Props) {
     const received = items.reduce((s, r) => s + r.received, 0);
     const total = items.reduce((s, r) => s + r.total, 0);
 
+    if (!items.length && embedded) {
+        return (
+            <Text style={[typography.subheadline, { color: T.muted, paddingTop: 14 }]}>
+                No income in these dates. Set up your pay on the Income tab.
+            </Text>
+        );
+    }
     if (!items.length) {
         return (
             <Pressable onPress={() => router.push({ pathname: "/income" })} style={({ pressed }) => [styles.card, styles.empty, { backgroundColor: pressed ? T.pressed : T.card }]} accessibilityRole="button">
@@ -48,15 +56,17 @@ export function IncomeBreakdownCard({ items }: Props) {
     }
 
     return (
-        <View style={[styles.card, { backgroundColor: T.card }]}>
-            <View style={styles.head}>
-                <Text style={[typography.footnote, { color: T.muted }]}>Received</Text>
-                <Text style={[styles.headValue, { color: T.text }]}>
-                    {money(received)}
-                    {total > received ? <Text style={[typography.footnote, { color: T.muted }]}>{`  of ${money(total)}`}</Text> : null}
-                </Text>
-            </View>
-            {items.map((r) => {
+        <View style={embedded ? styles.embedded : [styles.card, { backgroundColor: T.card }]}>
+            {embedded ? null : (
+                <View style={styles.head}>
+                    <Text style={[typography.footnote, { color: T.muted }]}>Received</Text>
+                    <Text style={[styles.headValue, { color: T.text }]}>
+                        {money(received)}
+                        {total > received ? <Text style={[typography.footnote, { color: T.muted }]}>{`  of ${money(total)}`}</Text> : null}
+                    </Text>
+                </View>
+            )}
+            {items.map((r, i) => {
                 const pct = r.total > 0 ? Math.min(1, r.received / r.total) : 0;
                 return (
                     <Pressable
@@ -66,7 +76,7 @@ export function IncomeBreakdownCard({ items }: Props) {
                         accessibilityRole="button"
                         accessibilityLabel={`${r.name}, ${money(r.received)} received${r.notReceived > 0 ? `, ${money(r.notReceived)} not yet` : ""}`}
                     >
-                        <View style={[styles.sep, { backgroundColor: T.separator }]} />
+                        {embedded && i === 0 ? null : <View style={[styles.sep, { backgroundColor: T.separator }]} />}
                         <View style={{ flex: 1, gap: 6 }}>
                             <View style={styles.rowTop}>
                                 <Text style={[typography.body, { color: T.text, flex: 1 }]} numberOfLines={1}>
@@ -91,6 +101,7 @@ export function IncomeBreakdownCard({ items }: Props) {
 
 const styles = StyleSheet.create({
     card: { borderRadius: 16, overflow: "hidden" },
+    embedded: { marginHorizontal: -16, marginBottom: -16, paddingTop: 2 },
     empty: { flexDirection: "row", alignItems: "center", gap: 10, padding: 16 },
     head: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 },
     headValue: { ...typography.title3, fontWeight: "700", fontVariant: ["tabular-nums"], marginTop: 2 },

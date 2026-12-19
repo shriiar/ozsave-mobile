@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useRef } from "react";
+import React, { useCallback, useMemo, useState, useEffect, useRef } from "react";
 import Toast from "react-native-toast-message";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -29,7 +29,8 @@ import { IncomeBreakdownCard } from "./period/IncomeBreakdownCard";
 import { PeriodSummaryCards } from "./period/PeriodSummaryCards";
 import DashboardBalancesCard from "./period/DashboardBalancesCard";
 import { JoinHouseCard, useJoinCardHidden } from "./period/JoinHouseCard";
-import { TrendVsPreviousCard } from "./period/TrendVsPreviousCard";
+import { NeedsAttentionCard, useAttentionItems } from "./period/NeedsAttentionCard";
+import { Ionicons } from "@expo/vector-icons";
 import { WidgetStack } from "./period/WidgetStack";
 import { SmartAlertsCard } from "./period/SmartAlertsCard";
 import { InsightsGridCard } from "./period/InsightsGridCard";
@@ -382,6 +383,30 @@ export default function DashboardWithHouse({
     };
   }, [period]);
 
+  // "Needs your attention" is about now, so it only shows on the current week / 2 weeks / month
+  const isCurrent = relativeLabel === "This week" || relativeLabel === "These 2 weeks" || relativeLabel === "This month";
+  // "Spent this week", "Spent last month"; further back it's "Spent in these dates"
+  const periodWord =
+    isCurrent || relativeLabel === "Last week" || relativeLabel === "Last month"
+      ? relativeLabel.charAt(0).toLowerCase() + relativeLabel.slice(1)
+      : "in these dates";
+  const balancesY = useRef(0);
+  const openBalances = useCallback(() => {
+    scrollRef.current?.scrollTo({ y: Math.max(0, balancesY.current - 4), animated: true });
+  }, [scrollRef]);
+  const attentionAll = useAttentionItems({
+    inHouse: !!house,
+    paydaysToCheck: summary.toConfirmCount,
+    planner: period?.billingSavingsPlanner,
+    onOpenBalances: openBalances,
+  });
+  const attention = isCurrent ? attentionAll : [];
+
+  const hasMoneyInOut =
+    barData.some((d) => d.cost > 0 || d.manual > 0 || d.estimate > 0) ||
+    categoryPie.some((c) => c.amount > 0) ||
+    (period?.incomeByPay ?? []).length > 0;
+
   return (
     <View key={remountKey} style={[styles.screen, { backgroundColor: T.bg }]} onLayout={onLayout}>
       <DashboardHeader
@@ -429,7 +454,6 @@ export default function DashboardWithHouse({
         {/* <AnimatedCard delay={0} revision={revision}>
           <DashboardAiSummaryButton onPress={() => setSummaryOpen(true)} />
         </AnimatedCard> */}
-
         {/* Not in a house: how to split costs with others (join with a house code, or start a house).
             It can be closed; Profile always has it. */}
         {!house && joinCard.hidden === false ? (
@@ -438,6 +462,7 @@ export default function DashboardWithHouse({
           </AnimatedCard>
         ) : null}
 
+        {/* 1. The shown dates at a glance, each against the period before */}
         <AnimatedCard delay={30} revision={revision}>
           <PeriodSummaryCards
             rangeLabel={rangeMeta.label}
@@ -449,9 +474,65 @@ export default function DashboardWithHouse({
             toConfirmCount={summary.toConfirmCount}
             periodFrom={period?.start}
             periodTo={period?.end}
+            previous={
+              period?.comparison?.prev
+                ? {
+                    label: previousLabel,
+                    cost: Number(period.comparison.prev.cost ?? 0),
+                    income: Number(period.comparison.prev.income?.manual ?? 0),
+                  }
+                : null
+            }
+            hidePaydays={attention.length > 0}
           />
         </AnimatedCard>
 
+        {/* 2. What wants a tap now (only for the current dates, and only when there's something) */}
+        {attention.length > 0 ? (
+          <>
+            <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+              Needs your attention
+            </Text>
+            <AnimatedCard delay={40} revision={revision}>
+              <NeedsAttentionCard items={attention} />
+            </AnimatedCard>
+          </>
+        ) : null}
+
+        {/* 3. Money in and out for the shown dates: bars per day, then by category or by pay */}
+        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+          Money in and out
+        </Text>
+        <AnimatedCard delay={60} revision={revision}>
+          {hasMoneyInOut ? (
+            <DashboardBarChart
+              data={barData}
+              periodWord={periodWord}
+              renderBelow={(metric) =>
+                metric === "spent" ? (
+                  <CategorySectionCard
+                    embedded
+                    pie={categoryPie}
+                    categoryInsights={categoryInsights}
+                    periodFrom={period?.start}
+                    periodTo={period?.end}
+                  />
+                ) : (
+                  <IncomeBreakdownCard embedded items={period?.incomeByPay ?? []} />
+                )
+              }
+            />
+          ) : (
+            <View style={[styles.quietCard, { backgroundColor: isDark ? "#1C1C1E" : "#FFFFFF" }]}>
+              <Ionicons name="bar-chart-outline" size={20} color={T.muted} />
+              <Text style={[typography.subheadline, { color: T.muted, flex: 1 }]}>
+                {period ? "Nothing spent or earned in these dates." : "Add costs and income to see where your money goes."}
+              </Text>
+            </View>
+          )}
+        </AnimatedCard>
+
+        {/* 4. The bigger picture: not tied to the dates above */}
         <GoalsCard
           header={
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
@@ -459,12 +540,11 @@ export default function DashboardWithHouse({
             </Text>
           }
           wrap={(card) => (
-            <AnimatedCard delay={45} revision={revision}>
+            <AnimatedCard delay={80} revision={revision}>
               {card}
             </AnimatedCard>
           )}
         />
-
         <SpendingPatternCard
           header={
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
@@ -472,77 +552,28 @@ export default function DashboardWithHouse({
             </Text>
           }
           wrap={(card) => (
-            <AnimatedCard delay={52} revision={revision}>
+            <AnimatedCard delay={90} revision={revision}>
               {card}
             </AnimatedCard>
           )}
         />
-
         <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-          Trends
+          Bills this month
         </Text>
-
-        <AnimatedCard delay={60} revision={revision}>
-          <DashboardBarChart data={barData} />
-        </AnimatedCard>
-
-        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-          Bills
-        </Text>
-
-        <AnimatedCard delay={90} revision={revision}>
+        <AnimatedCard delay={100} revision={revision}>
           <BillingSavingsPlannerCard data={period?.billingSavingsPlanner} />
         </AnimatedCard>
-
-        {/* Balances (who owes who) belong to a house */}
+        {/* Balances (who owes who) belong to a house; always all-time, not tied to the shown dates */}
         {house ? (
-          <>
+          <View onLayout={(e) => (balancesY.current = e.nativeEvent.layout.y)} style={{ gap: 10 }}>
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
               Balances
             </Text>
-
-            {/* Who owes who (always all-time, not tied to the selected range) */}
-            <AnimatedCard delay={105} revision={revision}>
+            <AnimatedCard delay={110} revision={revision}>
               <DashboardBalancesCard house={house as any} />
             </AnimatedCard>
-          </>
+          </View>
         ) : null}
-
-        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-          Breakdown
-        </Text>
-
-        <AnimatedCard delay={120} revision={revision}>
-          <CategorySectionCard
-            pie={categoryPie}
-            categoryInsights={categoryInsights}
-            periodFrom={period?.start}
-            periodTo={period?.end}
-          />
-        </AnimatedCard>
-
-        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-          Income
-        </Text>
-
-        <AnimatedCard delay={150} revision={revision}>
-          <IncomeBreakdownCard items={period?.incomeByPay ?? []} />
-        </AnimatedCard>
-
-        <AnimatedCard delay={180} revision={revision}>
-          <TrendVsPreviousCard
-            previousLabel={previousLabel}
-            summary={
-              period?.summary ?? {
-                cost: 0,
-                income: { manual: 0, estimate: 0 },
-                netConfirmed: 0,
-              }
-            }
-            comparison={period?.comparison ?? null}
-          />
-        </AnimatedCard>
-
         {/* <AnimatedCard delay={180} revision={revision}>
           <WidgetStack height={400}>
             <SmartAlertsCard alerts={period?.smartAlerts ?? []} />
@@ -550,18 +581,6 @@ export default function DashboardWithHouse({
             <IncomeInsightsCard data={period ?? {}} />
           </WidgetStack>
         </AnimatedCard> */}
-
-        {!period ? (
-          <AnimatedCard delay={0} revision={revision}>
-            <View style={styles.emptyState}>
-              <Text style={[styles.emptyTitle, { color: T.text }]}>No analytics yet</Text>
-              <Text style={[styles.emptySub, { color: T.muted }]}>
-                Start adding costs and income to see your dashboard fill up.
-              </Text>
-            </View>
-          </AnimatedCard>
-        ) : null}
-
         </Animated.View>
 
         <View style={{ flexGrow: 1 }} />
@@ -580,6 +599,13 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 10,
     flexGrow: 1,
+  },
+  quietCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: 16,
+    padding: 16,
   },
   sectionHeader: {
     textTransform: "uppercase",

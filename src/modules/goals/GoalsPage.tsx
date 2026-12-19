@@ -24,7 +24,7 @@ import { usePullRefresh } from "../../hooks/usePullRefresh";
 import { useRemountOnThemeRefocus } from "../../hooks/useRemountOnThemeRefocus";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
 import { useCloseGoal, useDeleteGoal, useEditGoal, useGoals, type FinishedGoal, type Goal, type GoalsResponse, type UnconfirmedIncome } from "./api";
-import { badgeText, barLine, byAttention, categoryLabel, goalIcon, lowerTo, suggestionDetail, suggestionTitle, suggestionsFor, goalSentence, moneyShort, nearDate, progressOf, shortDate, useStateColors, type GoalColors } from "./format";
+import { badgeText, barLine, byAttention, categoryLabel, goalIcon, lowerTo, suggestionDetail, suggestionTitle, suggestionsFor, goalSentence, moneyShort, nearDate, progressOf, shortDate, useStateColors, goalColors, type GoalColors } from "./format";
 import GoalModal from "./GoalModal";
 import MoreTimeModal from "./MoreTimeModal";
 
@@ -182,7 +182,7 @@ export default function GoalsPage() {
                     <GoalDetail
                         key={g._id}
                         goal={g}
-                        c={colors[g.state]}
+                        c={goalColors(colors, g)}
                         T={T}
                         isDark={isDark}
                         onEdit={() => setEditing(g)}

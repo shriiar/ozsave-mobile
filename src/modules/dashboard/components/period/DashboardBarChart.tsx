@@ -3,6 +3,7 @@
 // Bars are always week-sized (7 fit the card); 2 weeks and a month scroll sideways. Each bar has its
 // weekday and date underneath. Bars are calm grey; the tapped day turns orange. Income shows received
 // as a solid bar and not received yet (still to come or not confirmed) as a faint outline behind it.
+// `renderBelow` adds what goes with the tab under the bars (spending by category, or income by pay).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, Pressable, ScrollView, LayoutChangeEvent } from "react-native";
 import { useTheme } from "../../../../context/ThemeContext";
@@ -17,7 +18,7 @@ export type BarPoint = {
     estimate: number;
 };
 
-type Metric = "spent" | "income";
+export type Metric = "spent" | "income";
 
 const CHART_H = 140;
 const STUB_H = 3; // days with nothing still show a sliver, so the period reads as N days
@@ -58,7 +59,16 @@ function DashedLine({ color, width }: { color: string; width: number }) {
     );
 }
 
-export function DashboardBarChart({ data }: { data: BarPoint[] }) {
+export function DashboardBarChart({
+    data,
+    periodWord = "this period",
+    renderBelow,
+}: {
+    data: BarPoint[];
+    /** "this week", "these 2 weeks", "this month", "in these dates": for "Spent this week" */
+    periodWord?: string;
+    renderBelow?: (metric: Metric) => React.ReactNode;
+}) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const accent = accentColor(isDark);
@@ -114,7 +124,7 @@ export function DashboardBarChart({ data }: { data: BarPoint[] }) {
 
     // Readout: the tapped day, or the whole period
     const sel = selected !== null ? data[selected] : null;
-    const readLabel = sel ? dayTitle(sel.dayKey) : metric === "spent" ? "Spent this period" : "Income this period";
+    const readLabel = sel ? dayTitle(sel.dayKey) : metric === "spent" ? `Spent ${periodWord}` : `Income ${periodWord}`;
     const readValue = sel ? (metric === "spent" ? sel.cost : sel.manual) : total;
     const readExpected = sel ? sel.estimate : totalExpected;
     /** Only show expected income (line, key) when this period has any; otherwise it's just noise. */
@@ -279,6 +289,13 @@ export function DashboardBarChart({ data }: { data: BarPoint[] }) {
                 {n > DAYS_IN_VIEW ? <Text style={[typography.caption1, { color: T.faint }]}>Swipe for more days</Text> : null}
             </View>
             ) : null}
+
+            {renderBelow ? (
+                <>
+                    <View style={[styles.belowSep, { backgroundColor: T.baseline }]} />
+                    {renderBelow(metric)}
+                </>
+            ) : null}
         </View>
     );
 }
@@ -309,4 +326,5 @@ const styles = StyleSheet.create({
     footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 10, minHeight: 16 },
     key: { flexDirection: "row", alignItems: "center", gap: 6 },
     keySwatch: { width: 10, height: 10, borderRadius: 3 },
+    belowSep: { height: StyleSheet.hairlineWidth, marginTop: 14, marginHorizontal: -16 },
 });

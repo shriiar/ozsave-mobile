@@ -35,6 +35,8 @@ type Props = {
     // jump to Cost pre-filtered to exactly what was tapped.
     periodFrom?: string;
     periodTo?: string;
+    /** Inside another card (Money in and out): no card of its own, no empty message box */
+    embedded?: boolean;
 };
 
 const PREVIEW_COUNT = 5;
@@ -137,7 +139,16 @@ export function CategorySectionCard(props: Props) {
             },
         });
 
+    const cardStyle = props.embedded ? styles.embedded : [styles.card, { backgroundColor: T.card }];
+
     if (rows.length === 0) {
+        if (props.embedded) {
+            return (
+                <Text style={[typography.subheadline, styles.embeddedEmpty, { color: T.muted }]}>
+                    No spending in these dates.
+                </Text>
+            );
+        }
         return (
             <View style={[styles.card, { backgroundColor: T.card }]}>
                 <View style={styles.emptyRow}>
@@ -191,24 +202,26 @@ export function CategorySectionCard(props: Props) {
     };
 
     return (
-        <View style={[styles.card, { backgroundColor: T.card }]}>
+        <View style={cardStyle}>
             <View style={styles.top}>
                 <Text style={[typography.footnote, { color: T.muted }]}>
                     {props.categoryInsights?.headline || "Spent by category"}
                 </Text>
-                {/* One bar split by category, widest first */}
-                <View style={[styles.bar, { backgroundColor: T.track }]}>
-                    {rows.map((r, i) => (
-                        <View
-                            key={r.category}
-                            style={{
-                                flex: r.share,
-                                backgroundColor: r.color,
-                                marginLeft: i === 0 ? 0 : 2,
-                            }}
-                        />
-                    ))}
-                </View>
+                {/* One bar split by category, widest first (left out under the chart: one set of bars is enough) */}
+                {props.embedded ? null : (
+                    <View style={[styles.bar, { backgroundColor: T.track }]}>
+                        {rows.map((r, i) => (
+                            <View
+                                key={r.category}
+                                style={{
+                                    flex: r.share,
+                                    backgroundColor: r.color,
+                                    marginLeft: i === 0 ? 0 : 2,
+                                }}
+                            />
+                        ))}
+                    </View>
+                )}
             </View>
 
             <View style={[styles.sep, { backgroundColor: T.sep }]} />
@@ -237,6 +250,8 @@ const ICON = 30;
 
 const styles = StyleSheet.create({
     card: { borderRadius: 16, paddingHorizontal: 16, overflow: "hidden" },
+    embedded: { marginBottom: -16 },
+    embeddedEmpty: { paddingTop: 14 },
     top: { paddingTop: 14, paddingBottom: 14 },
     bar: { flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", marginTop: 10 },
 

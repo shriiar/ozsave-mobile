@@ -10,7 +10,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
 import { accentAlpha, accentColor } from "../../theme/accent";
 import { useGoals } from "./api";
-import { badgeText, byAttention, goalIcon, moneyShort, progressOf, shortDate, useStateColors } from "./format";
+import { badgeText, byAttention, goalIcon, moneyShort, progressOf, shortDate, useStateColors, goalColors } from "./format";
 import { router } from "expo-router";
 
 const PREVIEW = 3;
@@ -109,7 +109,7 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
                     accessibilityLabel="Open your goals"
                 >
                     {shown.map((g, i) => {
-                        const c = colors[g.state];
+                        const c = goalColors(colors, g);
                         return (
                             <View key={g._id}>
                                 {i > 0 ? <View style={[s.sep, { backgroundColor: T.sep }]} /> : null}

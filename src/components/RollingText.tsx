@@ -2,12 +2,17 @@
 // code on Profile): each changed character slides in while the old one slides out, in a small wave from
 // left to right. Characters are matched from the right, so "$41.23" → "$66.23" rolls only the dollars,
 // and a new leading digit drops in. `dir` 1 rolls up (new from below, for a bigger number), -1 rolls down.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { StyleProp, TextStyle, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring } from "react-native-reanimated";
 
 const SPRING = { damping: 13, stiffness: 190, mass: 0.8 };
 
+/**
+ * One character. Each change mounts a fresh pair (the new character rolling in, the old one rolling out),
+ * both already in their starting place in the same frame, so the character never blinks empty or pops
+ * to its new value before rolling.
+ */
 function RollingChar({
     ch,
     delay,
@@ -23,41 +28,48 @@ function RollingChar({
     animateIn: boolean;
     style: StyleProp<TextStyle>;
 }) {
-    const prev = useRef(ch);
-    const [old, setOld] = useState<string | null>(null);
-    const p = useSharedValue(animateIn ? 0 : 1); // 0 = old showing, 1 = new in place
-    const d = useSharedValue<number>(dir);
-
-    useEffect(() => {
-        if (animateIn) p.value = withDelay(delay, withSpring(1, SPRING));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    useEffect(() => {
-        if (prev.current === ch) return;
-        setOld(prev.current);
-        prev.current = ch;
-        d.value = dir;
-        p.value = 0;
-        p.value = withDelay(delay, withSpring(1, SPRING));
-    }, [ch, delay, dir, p, d]);
-
-    const inStyle = useAnimatedStyle(() => ({
-        transform: [{ translateY: (1 - p.value) * height * d.value }],
-        opacity: Math.min(1, p.value * 1.6),
-    }));
-    const outStyle = useAnimatedStyle(() => ({
-        transform: [{ translateY: -p.value * height * d.value }],
-        opacity: Math.max(0, 1 - p.value * 1.6),
-    }));
-
+    const gen = useRef<{ cur: string; old: string | null; n: number; dir: 1 | -1 }>({ cur: ch, old: null, n: 0, dir });
+    if (gen.current.cur !== ch) gen.current = { cur: ch, old: gen.current.cur, n: gen.current.n + 1, dir };
+    const g = gen.current;
     return (
         <View style={{ overflow: "hidden", height }}>
-            <Animated.Text style={[style, inStyle]}>{ch}</Animated.Text>
-            {old !== null ? (
-                <Animated.Text style={[style, { position: "absolute", left: 0, top: 0 }, outStyle]}>{old}</Animated.Text>
+            <Slide key={`in${g.n}`} ch={g.cur} out={false} roll={g.n > 0 || animateIn} delay={delay} height={height} dir={g.dir} style={style} />
+            {g.old !== null ? (
+                <Slide key={`out${g.n}`} ch={g.old} out roll delay={delay} height={height} dir={g.dir} style={style} />
             ) : null}
         </View>
+    );
+}
+
+function Slide({
+    ch,
+    out,
+    roll,
+    delay,
+    height,
+    dir,
+    style,
+}: {
+    ch: string;
+    out: boolean;
+    roll: boolean;
+    delay: number;
+    height: number;
+    dir: 1 | -1;
+    style: StyleProp<TextStyle>;
+}) {
+    const p = useSharedValue(roll ? 0 : 1); // 0 = where it starts, 1 = done
+    useEffect(() => {
+        if (roll) p.value = withDelay(delay, withSpring(1, SPRING));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    const anim = useAnimatedStyle(() =>
+        out
+            ? { transform: [{ translateY: -p.value * height * dir }], opacity: Math.max(0, 1 - p.value * 1.6) }
+            : { transform: [{ translateY: (1 - p.value) * height * dir }], opacity: Math.min(1, p.value * 1.6) },
+    );
+    return (
+        <Animated.Text style={[style, out ? { position: "absolute", left: 0, top: 0 } : null, anim]}>{ch}</Animated.Text>
     );
 }
 

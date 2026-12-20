@@ -8,6 +8,8 @@ import { anchorForRangeSwitch, periodBounds, shiftAnchor, todayYmd, type RangeKe
 
 type House = { _id: string; name: string };
 
+const RANGES: RangeKey[] = ["7d", "14d", "30d"];
+
 export default function DashboardProvider({ house }: { house: House | null }) {
   const [range, setRange] = useState<RangeKey>("7d");
   const [anchor, setAnchor] = useState(todayYmd());
@@ -48,18 +50,30 @@ export default function DashboardProvider({ house }: { house: House | null }) {
     [range, anchor],
   );
 
-  // Once a period is in, quietly load the one before it, so stepping back is instant
+  // Once a period is in, quietly load where a tap can go next: the dates before, the dates after (if
+  // they've started), and the same dates as Week / 2 weeks / Month. Then those taps are instant.
   const queryClient = useQueryClient();
   const loaded = !!period.data && !period.isPlaceholderData;
   useEffect(() => {
     if (!loaded) return;
-    const prev = shiftAnchor(range, anchor, -1);
-    queryClient.prefetchQuery({
-      queryKey: dashboardKeys.period(range, prev),
-      queryFn: () => DashboardApi.getPeriod({ range, anchor: prev }),
-      staleTime: 5 * 60 * 1000,
-    });
-  }, [loaded, range, anchor, queryClient]);
+    const today = todayYmd();
+    const next: [RangeKey, string][] = [[range, shiftAnchor(range, anchor, -1)]];
+    if (canGoForward) {
+      // as onNext moves it: never past today
+      const after = shiftAnchor(range, anchor, 1);
+      next.push([range, after > today ? today : after]);
+    }
+    for (const other of RANGES) {
+      if (other !== range) next.push([other, anchorForRangeSwitch(range, other, anchor, today)]);
+    }
+    for (const [r, a] of next) {
+      queryClient.prefetchQuery({
+        queryKey: dashboardKeys.period(r, a),
+        queryFn: () => DashboardApi.getPeriod({ range: r, anchor: a }),
+        staleTime: 5 * 60 * 1000,
+      });
+    }
+  }, [loaded, range, anchor, canGoForward, queryClient]);
 
   return (
     <DashboardWithHouse

@@ -1,9 +1,8 @@
-import React, { useCallback, useLayoutEffect, useMemo, useState, useEffect, useRef } from "react";
+import React, { useCallback, useMemo, useState, useEffect, useRef } from "react";
 import Toast from "react-native-toast-message";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Animated,
-  Easing,
   View,
   Text,
   StyleSheet,
@@ -33,7 +32,7 @@ import { JoinHouseCard, useJoinCardHidden } from "./period/JoinHouseCard";
 import { NeedsAttentionCard, useAttentionItems } from "./period/NeedsAttentionCard";
 import { Ionicons } from "@expo/vector-icons";
 import Reanimated from "react-native-reanimated";
-import { MOVE_MS, sectionIn, sectionOut, smoothLayout } from "./period/motion";
+import { sectionIn, sectionOut, smoothLayout } from "./period/motion";
 import { WidgetStack } from "./period/WidgetStack";
 import { SmartAlertsCard } from "./period/SmartAlertsCard";
 import { InsightsGridCard } from "./period/InsightsGridCard";
@@ -312,41 +311,18 @@ export default function DashboardWithHouse({
     }
   }
 
-  // Switching period: say what's loading and fade the old numbers back. Wait a beat first so a
-  // quick or preloaded period doesn't flash it.
+  // Switching period: the cards never dim or flash. The numbers roll and the cards ease to their new
+  // size when the new dates are in; if that takes a moment, a small pill says what's loading. Wait a
+  // beat first so a quick or preloaded period doesn't flash the pill either.
   const [showSwitching, setShowSwitching] = useState(false);
   useEffect(() => {
     if (!isSwitching) {
       setShowSwitching(false);
       return;
     }
-    const t = setTimeout(() => setShowSwitching(true), 150);
+    const t = setTimeout(() => setShowSwitching(true), 250);
     return () => clearTimeout(t);
   }, [isSwitching]);
-  const contentFade = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    Animated.timing(contentFade, {
-      toValue: showSwitching ? 0.45 : 1,
-      duration: showSwitching ? 180 : 220,
-      useNativeDriver: true,
-    }).start();
-  }, [showSwitching, contentFade]);
-  const shownPeriodRef = useRef<any>(null);
-  useLayoutEffect(() => {
-    if (!period) return;
-    const first = shownPeriodRef.current === null;
-    const changed = shownPeriodRef.current !== null && shownPeriodRef.current !== period;
-    shownPeriodRef.current = period;
-    if (first || !changed) return;
-    // a light dip only, so the summary's rolling numbers stay easy to see
-    contentFade.setValue(0.7);
-    Animated.timing(contentFade, {
-      toValue: 1,
-      duration: MOVE_MS,
-      easing: Easing.inOut(Easing.ease),
-      useNativeDriver: true,
-    }).start();
-  }, [period, contentFade]);
   const loadingText = `Loading ${relativeLabel.charAt(0).toLowerCase()}${relativeLabel.slice(1)}…`;
 
   const [viewportH, setViewportH] = useState(0);
@@ -495,7 +471,7 @@ export default function DashboardWithHouse({
           { minHeight: viewportH || undefined, paddingBottom: bottomSpace, paddingTop: topInset },
         ]}
       >
-        <Animated.View style={{ opacity: contentFade, gap: 10 }}>
+        <View style={{ gap: 10 }}>
         {/* <AnimatedCard delay={0} revision={revision}>
           <DashboardAiSummaryButton onPress={() => setSummaryOpen(true)} />
         </AnimatedCard> */}
@@ -639,7 +615,7 @@ export default function DashboardWithHouse({
             <IncomeInsightsCard data={period ?? {}} />
           </WidgetStack>
         </AnimatedCard> */}
-        </Animated.View>
+        </View>
 
         <View style={{ flexGrow: 1 }} />
       </ScrollView>

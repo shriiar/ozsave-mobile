@@ -1,0 +1,25 @@
+{
+  // Builds the voice add parser and its tests for Node: `npm run test:voice`
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "rootDir": "../..",
+    "outDir": "../../.test-build-voice",
+    "types": ["node"],
+    "lib": ["ES2020"]
+  },
+  "include": [
+    "*.ts",
+    "../../src/modules/voice/parseSpokenCost.ts",
+    "../../src/modules/voice/names.ts",
+    "../../src/modules/voice/merge.ts",
+    "../../src/modules/voice/learned.ts",
+    "../../src/modules/receipt/types.ts",
+    "../../src/modules/receipt/normalize.ts",
+    "../../src/modules/receipt/localParser.ts"
+  ]
+}

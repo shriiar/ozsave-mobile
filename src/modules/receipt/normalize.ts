@@ -7,7 +7,7 @@ import { COST_CATEGORIES, ParsedReceiptAdjustment, ParsedReceiptItem, RawReceipt
 export const COST_NAME_MIN = 3;
 export const COST_NAME_MAX = 20;
 const COST_AMOUNT_MIN = 0.01;
-const COST_AMOUNT_MAX = 100000;
+export const COST_AMOUNT_MAX = 100000;
 
 export const TOTAL_TOLERANCE = 0.02;
 

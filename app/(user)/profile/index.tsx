@@ -2,7 +2,7 @@
 //
 // Profile: a short page of rows, like the iPhone's Settings. Each opens its own page:
 //   your card → Account (Delete account) · HOUSE → House (code, members, requests, Leave house)
-//   · APPEARANCE (picker) · NOTIFICATIONS · Privacy Policy · Log out at the bottom
+//   · APPEARANCE (picker) · VOICE (engine, learned words) · NOTIFICATIONS · Privacy Policy · Log out at the bottom
 import React from "react";
 import { View, Text, Image, Pressable, StyleSheet, ScrollView, ActionSheetIOS, Alert, Platform } from "react-native";
 import { router } from "expo-router";
@@ -14,6 +14,7 @@ import { useBlocking } from "../../../src/components/BlockingOverlay";
 import { useTheme } from "../../../src/context/ThemeContext";
 import { AppearancePicker } from "../../../src/components/AppearancePicker";
 import { NotificationsToggle } from "../../../src/modules/notifications/NotificationsToggle";
+import { VoiceSettings } from "../../../src/modules/voice/VoiceSettings";
 import { HouseApi } from "../../../src/modules/house/api";
 import { JoinHouseCard } from "../../../src/modules/dashboard/components/period/JoinHouseCard";
 import { typography } from "../../../src/theme/typography";
@@ -151,6 +152,9 @@ export default function ProfileScreen() {
                 {/* Appearance */}
                 <SectionHeader title="APPEARANCE" T={T} />
                 <AppearancePicker />
+
+                {/* Voice: the mic's engine and what it has learned (this phone only) */}
+                <VoiceSettings userId={(user as any)?._id ?? null} T={T} />
 
                 {/* Notifications */}
                 <SectionHeader title="NOTIFICATIONS" T={T} />

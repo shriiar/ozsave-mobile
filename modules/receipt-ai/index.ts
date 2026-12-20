@@ -32,6 +32,20 @@ type ReceiptAiNative = {
   prewarm(): void;
   parseReceipt(text: string): Promise<string>;
   log?(message: string): void;
+  /** Newer builds only */
+  parseSpokenCost?(sentence: string, housemates: string[], today: string): Promise<string>;
+  prewarmVoice?(): void;
+};
+
+/** What the model makes of a spoken sentence, untrusted until checked (src/modules/voice/understand.ts) */
+export type AppleAiSpokenCost = {
+  name?: string;
+  amount?: number;
+  category?: string;
+  paidBy?: string;
+  sharedWith?: string[];
+  everyone?: boolean;
+  when?: string;
 };
 
 const native = Platform.OS === "ios" ? requireOptionalNativeModule<ReceiptAiNative>("ReceiptAi") : null;
@@ -99,4 +113,24 @@ export async function parseReceiptWithAppleAi(lines: string[]): Promise<AppleAiR
 export function appleAiFailureCode(error: unknown): string {
   const message = String((error as any)?.message ?? error ?? "");
   return message.match(/\[([A-Za-z]+)\]/)?.[1] ?? (/isn.t available/i.test(message) ? "unavailable" : "failed");
+}
+
+/** True when this build and phone can read spoken sentences with Apple Intelligence */
+export function canUnderstandSpeech(): boolean {
+  return !!native?.parseSpokenCost && isAppleAiAvailable();
+}
+
+/** Loads the model when the mic opens, so the sentence is read quickly after Done */
+export function prewarmVoiceAi(): void {
+  try {
+    native?.prewarmVoice?.();
+  } catch {
+    // Only slower
+  }
+}
+
+export async function parseSpokenCostWithAppleAi(sentence: string, housemates: string[], today: string): Promise<AppleAiSpokenCost> {
+  if (!native?.parseSpokenCost) throw new Error("Apple Intelligence isn't available on this device.");
+  const json = await native.parseSpokenCost(sentence, housemates, today);
+  return JSON.parse(json) as AppleAiSpokenCost;
 }

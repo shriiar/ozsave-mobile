@@ -53,7 +53,14 @@
         {
           "photosPermission": "OzSave needs access to your photos so you can pick a receipt to scan.",
           "cameraPermission": "OzSave needs access to your camera so you can take a photo of a receipt.",
-          "microphonePermission": false
+          "microphonePermission": "OzSave uses the microphone only while you tap the mic to say a cost. What you say stays on your phone."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "OzSave uses the microphone only while you tap the mic to say a cost. What you say stays on your phone.",
+          "speechRecognitionPermission": "OzSave only uses the speech recognition built into your phone, so what you say to add a cost stays on your phone."
         }
       ],
       [

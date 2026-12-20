@@ -325,7 +325,7 @@ export function cleanItemName(raw: string): string {
 
 /* ---------- store, date, category ---------- */
 
-type StoreInfo = { name: string; category: string };
+export type StoreInfo = { name: string; category: string };
 
 const STORES: [RegExp, StoreInfo][] = [
   [/\bCOLES\b/i, { name: "Coles", category: "groceries" }],
@@ -391,6 +391,18 @@ const CATEGORY_WORDS: [string, RegExp][] = [
   ],
   ["shopping", /\b(BATTERIES|GLOBE|BULB|CABLE|CHARGER|TOWEL|SHEETS|PILLOW|CANDLE|STATIONERY|PEN|NOTEBOOK|DETERGENT|BLEACH|SPONGES?|BIN\s+BAGS|GLADWRAP|FOIL|TISSUES|TOILET\s+PAPER|PAPER\s+TOWEL|DISHWASH)\b/i],
 ];
+
+/** A known shop named anywhere in the text ("seven eleven" must already be "7-eleven"). Used by voice add too. */
+export function storeInText(text: string): StoreInfo | null {
+  for (const [re, info] of STORES) if (re.test(text)) return info;
+  return null;
+}
+
+/** The category a word in the text points to ("petrol" -> private_transport), or null. Used by voice add too. */
+export function keywordCategory(text: string): string | null {
+  for (const [category, re] of CATEGORY_WORDS) if (re.test(text)) return category;
+  return null;
+}
 
 function findStore(lines: string[]): { store: string | null; category: string | null } {
   const top = lines.slice(0, 8).join("\n");

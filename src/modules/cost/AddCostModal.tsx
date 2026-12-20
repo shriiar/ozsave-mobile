@@ -20,6 +20,7 @@ import {
     ActionSheetIOS,
     Alert,
     Switch,
+    Linking,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { GlassView } from "../../components/Glass";
@@ -31,8 +32,11 @@ import Animated, {
     FadeOut,
     LinearTransition,
     LayoutAnimationConfig,
+    SlideInDown,
     useAnimatedStyle,
+    useReducedMotion,
     useSharedValue,
+    withRepeat,
     withTiming,
 } from "react-native-reanimated";
 import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
@@ -45,6 +49,11 @@ import type { ParsedReceipt } from "../receipt/types";
 import { useReceiptScan, ReceiptScanSource } from "../receipt/useReceiptScan";
 import { useShowScanModel } from "../receipt/useShowScanModel";
 import { matchNames, useCostNames, type CostName } from "../spending/api";
+import { MAX_SENTENCE, parseSpokenCost, type SpokenCost } from "../voice/parseSpokenCost";
+import { canChooseVoiceEngine, trainVoice, useListen } from "../voice/useListen";
+import { applyLearned, diffPairs, learnedWords } from "../voice/learned";
+import { learnFixes, useVoiceStore } from "../voice/voiceStore";
+import { understandSpokenCost } from "../voice/understand";
 
 /** `left`: on an old cost but no longer in the house (shown as "Ben (left)"). */
 type Member = { _id: string; name: string; email: string; left?: boolean };
@@ -626,6 +635,274 @@ export function CategoryPill({
     );
 }
 
+type Voice = ReturnType<typeof useListen>;
+
+/**
+ * Five calm bars that move with your voice while it listens. Each bar eases to its height instead of jumping,
+ * the middle ones reach highest, and they wobble a little against each other so it reads as a voice. When you
+ * pause they settle low and breathe slowly, so you can see it's still listening. Reduce Motion: no breathing,
+ * and the bars just follow the level.
+ */
+const BAR_SHAPE = [0.55, 0.8, 1, 0.8, 0.55];
+function LevelBars({ level, T }: { level: number; T: Tokens }) {
+    const reduceMotion = useReducedMotion();
+    const breath = useSharedValue(0);
+    React.useEffect(() => {
+        if (reduceMotion) return;
+        breath.value = withRepeat(withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.sin) }), -1, true);
+    }, [breath, reduceMotion]);
+    // A different little wobble for each bar, new with each level reading (about ten a second)
+    const now = Date.now() / 1000;
+    return (
+        <View style={styles.levelBars} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            {BAR_SHAPE.map((k, i) => {
+                const wobble = reduceMotion ? 1 : 0.78 + 0.22 * Math.sin(now * 9 + i * 1.7);
+                return <Bar key={i} shape={k} target={Math.min(1, level * wobble)} breath={breath} T={T} />;
+            })}
+        </View>
+    );
+}
+function Bar({ shape, target, breath, T }: { shape: number; target: number; breath: { value: number }; T: Tokens }) {
+    const level = useSharedValue(0);
+    React.useEffect(() => {
+        // Up quickly, down gently: speech starts sharp and fades
+        level.value = withTiming(target, { duration: target > level.value ? 110 : 260, easing: Easing.out(Easing.quad) });
+    }, [target, level]);
+    const style = useAnimatedStyle(() => {
+        const resting = 0.06 + 0.07 * breath.value;
+        return { height: 6 + 30 * shape * Math.max(resting, level.value) };
+    });
+    return <Animated.View style={[styles.levelBar, { backgroundColor: T.accent }, style]} />;
+}
+
+/**
+ * The listening panel: your words appear as you talk, it keeps listening through pauses, and Done fills in the
+ * form. Typing works too (and is all there is on phones that can't recognise speech on-device). The sentence
+ * is understood on the phone: Apple Intelligence when the phone has it, the app's own rules otherwise.
+ */
+function VoicePanel({
+    open,
+    text,
+    onChangeText,
+    voice,
+    reading,
+    onReceipt,
+    replacing,
+    onDone,
+    onCancel,
+    onEditWhileListening,
+    T,
+}: {
+    open: boolean;
+    text: string;
+    onChangeText: (v: string) => void;
+    voice: Voice;
+    /** Done was tapped: the sentence is being understood */
+    reading: boolean;
+    onReceipt: boolean;
+    /** Saying it again redoes the cost it filled: what that is, to say so ("Milk, $8.00") */
+    replacing: string | null;
+    onDone: () => void;
+    onCancel: () => void;
+    /** Tapping the words while it listens: stop listening so they can be fixed by typing */
+    onEditWhileListening: () => void;
+    T: Tokens;
+}) {
+    const typing = !voice.available;
+    const listening = voice.listening;
+    const title = reading ? "Reading it…" : listening ? "Listening…" : onReceipt ? "Add one more item" : "Say or type it";
+    const tip = listening
+        ? "Take your time. Tap Done when you’ve finished."
+        : voice.problem === "denied"
+          ? "OzSave can’t use the microphone. Turn on Microphone and Speech Recognition for OzSave in Settings, or type it."
+          : voice.problem === "nothing"
+            ? "Didn’t catch that. Tap the mic and try again, or type it."
+            : voice.problem === "failed"
+              ? "Voice isn’t working right now. You can type it instead."
+              : typing
+                ? "Type what you bought, how much, and who shares it."
+                : "Tap the mic to say it again, or fix the words by typing.";
+    const canDone = !reading && (listening || !!text.trim());
+    return (
+        <Modal visible={open} transparent animationType="fade" onRequestClose={onCancel}>
+            <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.panelWrap}>
+                <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} accessibilityLabel="Close" />
+                <Animated.View
+                    entering={SlideInDown.duration(280).easing(EASE)}
+                    style={[styles.panel, { backgroundColor: T.card }]}
+                    accessibilityViewIsModal
+                >
+                    <View style={styles.panelHead}>
+                        <Text style={[typography.headline, { color: T.text }]} accessibilityRole="header" accessibilityLiveRegion="polite">
+                            {title}
+                        </Text>
+                        <Text style={[typography.caption1, { color: T.muted }]}>Stays on your phone</Text>
+                    </View>
+                    {replacing && !reading ? (
+                        <View style={styles.rowValue}>
+                            <Ionicons name="refresh" size={13} color={T.muted} />
+                            <Text style={[typography.footnote, { color: T.muted, flex: 1 }]} numberOfLines={1}>
+                                This replaces {replacing}
+                            </Text>
+                        </View>
+                    ) : null}
+                    <Pressable disabled={!listening} onPress={onEditWhileListening} accessible={false}>
+                        <TextInput
+                            value={text}
+                            onChangeText={(v) => {
+                                if (voice.problem) voice.clearProblem();
+                                onChangeText(v);
+                            }}
+                            editable={!listening && !reading}
+                            pointerEvents={listening ? "none" : "auto"}
+                            autoFocus={typing}
+                            placeholder={listening ? "Start talking…" : "Milk $8 for Nirob and Anfal, paid by Nirob"}
+                            placeholderTextColor={T.placeholder}
+                            multiline
+                            maxLength={MAX_SENTENCE}
+                            scrollEnabled={false}
+                            style={[typography.title3, styles.panelText, { color: T.text, fontWeight: "400" }]}
+                            accessibilityLabel="What you said"
+                        />
+                    </Pressable>
+                    <View style={styles.panelMiddle}>
+                        {reading ? (
+                            <Animated.View entering={FadeIn.duration(200)} style={styles.rowValue}>
+                                <ActivityIndicator color={T.muted} />
+                            </Animated.View>
+                        ) : listening ? (
+                            <LevelBars level={voice.level} T={T} />
+                        ) : null}
+                    </View>
+                    {!reading ? (
+                        <Text style={[typography.footnote, { color: voice.problem ? T.text : T.muted }]} accessibilityLiveRegion="polite">
+                            {tip}
+                            {__DEV__ && voice.problem && voice.detail ? `\n[dev] ${voice.detail}` : ""}
+                        </Text>
+                    ) : null}
+                    {voice.problem === "denied" && !reading ? (
+                        <Pressable onPress={() => Linking.openSettings()} hitSlop={8} accessibilityRole="button">
+                            <Text style={[typography.footnoteEmphasized, { color: T.accent }]}>Open Settings</Text>
+                        </Pressable>
+                    ) : null}
+                    <View style={styles.panelButtons}>
+                        <Pressable
+                            onPress={onCancel}
+                            accessibilityRole="button"
+                            style={({ pressed }) => [styles.panelButton, { backgroundColor: T.chip, opacity: pressed ? 0.7 : 1 }]}
+                        >
+                            <Text style={[typography.bodyEmphasized, { color: T.text }]}>Cancel</Text>
+                        </Pressable>
+                        {voice.available && !listening && !reading ? (
+                            <Pressable
+                                onPress={() => {
+                                    Keyboard.dismiss();
+                                    voice.start();
+                                }}
+                                accessibilityRole="button"
+                                accessibilityLabel="Say it again"
+                                style={({ pressed }) => [styles.panelMic, { backgroundColor: T.accentSoft, opacity: pressed ? 0.7 : 1 }]}
+                            >
+                                <Ionicons name="mic" size={22} color={T.accent} />
+                            </Pressable>
+                        ) : null}
+                        <Pressable
+                            disabled={!canDone}
+                            onPress={onDone}
+                            accessibilityRole="button"
+                            accessibilityState={{ disabled: !canDone }}
+                            style={({ pressed }) => [
+                                styles.panelButton,
+                                { backgroundColor: T.accent, opacity: !canDone ? 0.4 : pressed ? 0.8 : 1 },
+                            ]}
+                        >
+                            <Text style={[typography.bodyEmphasized, { color: "#FFFFFF" }]}>Done</Text>
+                        </Pressable>
+                    </View>
+                </Animated.View>
+            </KeyboardAvoidingView>
+        </Modal>
+    );
+}
+
+/**
+ * After a sentence fills the form: only what's left to pick. "Who's Andalib?" offers the closest housemates,
+ * and an unclear category offers the likely ones. Nothing here when there's nothing to ask.
+ */
+function VoiceCheck({
+    heard,
+    showChoices,
+    members,
+    onPickCategory,
+    onPickName,
+    T,
+}: {
+    heard: SpokenCost;
+    showChoices: boolean;
+    members: Member[];
+    onPickCategory: (category: string) => void;
+    onPickName: (guess: number, memberId: string) => void;
+    T: Tokens;
+}) {
+    const choices = showChoices ? heard.categoryChoices : [];
+    const guesses = heard.nameGuesses ?? [];
+    if (!heard.notes.length && !choices.length && !guesses.length) return null;
+    const nameOf = (id: string) => firstName(members.find((m) => m._id === id)?.name) || "Someone";
+    return (
+        <Animated.View entering={FadeIn.duration(ENTER_MS).easing(EASE)} style={[styles.card, styles.checkCard, { backgroundColor: T.card }]}>
+            {heard.notes.map((n) => (
+                <View key={n} style={styles.rowValue}>
+                    <Ionicons name="information-circle-outline" size={14} color={T.muted} />
+                    <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>{n}</Text>
+                </View>
+            ))}
+            {guesses.map((g, gi) => (
+                <View key={`${g.heard}-${gi}`} style={{ gap: 8 }}>
+                    <Text style={[typography.footnote, { color: T.muted }]}>
+                        {g.role === "paidBy" ? `Who paid? I heard “${g.heard}”.` : `Who’s “${g.heard}”?`}
+                    </Text>
+                    <View style={styles.speakChoices}>
+                        {g.options.map((id) => (
+                            <Pressable
+                                key={id}
+                                onPress={() => onPickName(gi, id)}
+                                accessibilityRole="button"
+                                accessibilityLabel={g.role === "paidBy" ? `${nameOf(id)} paid` : `Add ${nameOf(id)}`}
+                                style={({ pressed }) => [styles.hint, { backgroundColor: T.chip, opacity: pressed ? 0.7 : 1 }]}
+                            >
+                                <Ionicons name="person-outline" size={13} color={T.muted} />
+                                <Text style={[typography.footnoteEmphasized, { color: T.text }]}>{nameOf(id)}</Text>
+                            </Pressable>
+                        ))}
+                    </View>
+                </View>
+            ))}
+            {choices.length ? (
+                <View style={{ gap: 8 }}>
+                    <Text style={[typography.footnote, { color: T.muted }]}>Which category is it?</Text>
+                    <View style={styles.speakChoices}>
+                        {choices.map((key) => {
+                            const cat = CATEGORY_OPTIONS.find((c) => c.key === key);
+                            if (!cat) return null;
+                            return (
+                                <Pressable
+                                    key={key}
+                                    onPress={() => onPickCategory(key)}
+                                    accessibilityRole="button"
+                                    style={({ pressed }) => [styles.hint, { backgroundColor: T.chip, opacity: pressed ? 0.7 : 1 }]}
+                                >
+                                    <Ionicons name={cat.icon as any} size={13} color={T.muted} />
+                                    <Text style={[typography.footnoteEmphasized, { color: T.text }]}>{cat.label}</Text>
+                                </Pressable>
+                            );
+                        })}
+                    </View>
+                </View>
+            ) : null}
+        </Animated.View>
+    );
+}
+
 /* ---------------- main ---------------- */
 
 export default function AddCostModal({ open, onClose }: Props) {
@@ -672,6 +949,9 @@ export default function AddCostModal({ open, onClose }: Props) {
 
     const [items, setItems] = useState<ItemForm[]>([makeItem()]);
     const [receipt, setReceipt] = useState<ParsedReceipt | null>(null);
+    /** "Say or type it": the sentence, and what it filled in last (which item, and the category choices) */
+    const [spoken, setSpoken] = useState("");
+    const [heard, setHeard] = useState<{ result: SpokenCost; key: string } | null>(null);
     // `scan`: a scan problem, shown under the scan / receipt card where the user just tapped
     const [error, setError] = useState<{ title: string; message: string; scan?: boolean } | null>(null);
     /** Field errors stay hidden until the first Save press, then update live as fields are fixed. */
@@ -709,6 +989,8 @@ export default function AddCostModal({ open, onClose }: Props) {
         setItems([makeItem({ sharedBy: justMe() })]);
         stopReveal();
         setReceipt(null);
+        setSpoken("");
+        setHeard(null);
         setError(null);
         setShowErrors(false);
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -726,6 +1008,7 @@ export default function AddCostModal({ open, onClose }: Props) {
     const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
     const dirty =
         !!receipt ||
+        !!spoken.trim() ||
         items.length > 1 ||
         date !== ymdToday() ||
         paidBy !== (currentUserId ?? "") ||
@@ -818,6 +1101,185 @@ export default function AddCostModal({ open, onClose }: Props) {
         if (on) setItems((prev) => prev.map((it) => ({ ...it, sharedBy: sharedAll })));
     }
 
+    /* ---- say or type it ---- */
+    // Voice's settings and what it has learned from your corrections (on this phone only)
+    const voiceStore = useVoiceStore(currentUserId ?? null);
+    const learned = voiceStore.learned;
+    // Words the mic listens out for: housemates' names, the words you've corrected, then the names you use most
+    const voicePeople = useMemo(
+        () =>
+            members
+                .filter((m) => !m.left)
+                .flatMap((m) => {
+                    const full = (m.name ?? "").trim();
+                    const first = full.split(/\s+/)[0] ?? "";
+                    return first && first !== full ? [first, full] : [full];
+                }),
+        [members]
+    );
+    const voiceUsual = useMemo(
+        () => [...(costNames.data ?? [])].sort((a, b) => b.count - a.count).map((c) => c.name),
+        [costNames.data]
+    );
+    const voiceLearned = useMemo(() => learnedWords(learned), [learned]);
+    const voiceWords = useMemo(() => [...voicePeople, ...voiceLearned, ...voiceUsual], [voicePeople, voiceLearned, voiceUsual]);
+    // The trained engine's vocabulary, built on the phone while the form is open (only rebuilt when words change)
+    React.useEffect(() => {
+        if (!open || !canChooseVoiceEngine || voiceStore.engine !== "trained") return;
+        const t = setTimeout(() => {
+            trainVoice(voicePeople, voiceUsual.slice(0, 60), voiceLearned).then((how) => {
+                if (__DEV__) console.log("[voice] trained vocabulary:", how);
+            });
+        }, 400);
+        return () => clearTimeout(t);
+    }, [open, voiceStore.engine, voicePeople, voiceUsual, voiceLearned]);
+    /** The words as heard when listening ended, to learn from what's changed before Done */
+    const heardText = useRef("");
+    /** The listening panel is up */
+    const [voiceOpen, setVoiceOpen] = useState(false);
+    /** Done was tapped: the sentence is being understood */
+    const [reading, setReading] = useState(false);
+    /** Fill the form when listening ends (Done), or just leave the words to fix (tapped the words) */
+    const fillOnEnd = useRef(false);
+    const voice = useListen({
+        words: voiceWords,
+        choice: voiceStore.engine,
+        // Words it's been corrected on before are put right as you talk
+        onHeard: (text) => setSpoken(applyLearned(text, learned).slice(0, MAX_SENTENCE)),
+        onDone: (text) => {
+            const said = applyLearned(text, learned).slice(0, MAX_SENTENCE);
+            heardText.current = said;
+            if (said) setSpoken(said);
+            const fill = fillOnEnd.current;
+            fillOnEnd.current = false;
+            if (fill && said) fillFromSpeech(said);
+        },
+    });
+    // Closing the form or starting a scan stops listening
+    React.useEffect(() => {
+        if (!open || busy) {
+            voice.cancel();
+            setVoiceOpen(false);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, busy]);
+
+    function openVoice() {
+        Keyboard.dismiss();
+        setSpoken("");
+        heardText.current = "";
+        voice.clearProblem();
+        setVoiceOpen(true);
+        if (voice.available) voice.start();
+    }
+    function voiceDone() {
+        if (voice.listening) {
+            fillOnEnd.current = true;
+            voice.stop();
+        } else fillFromSpeech(spoken);
+    }
+    function voiceCancel() {
+        fillOnEnd.current = false;
+        voice.cancel();
+        setReading(false);
+        setVoiceOpen(false);
+    }
+
+    async function fillFromSpeech(submitted: string) {
+        const text = submitted.trim();
+        if (!text || reading) return;
+        // Words fixed by typing after listening: learn them for next time
+        if (heardText.current && heardText.current.trim() !== text) learnFixes(diffPairs(heardText.current, text));
+        heardText.current = "";
+        Keyboard.dismiss();
+        setReading(true);
+        let result: SpokenCost;
+        try {
+            result = await understandSpokenCost(text, {
+                today: new Date(),
+                meId: currentUserId ?? null,
+                members: members.filter((m) => !m.left).map((m) => ({ id: m._id, name: m.name })),
+                history: costNames.data ?? [],
+            });
+        } catch {
+            result = parseSpokenCost(text, {
+                today: new Date(),
+                meId: currentUserId ?? null,
+                members: members.filter((m) => !m.left).map((m) => ({ id: m._id, name: m.name })),
+                history: costNames.data ?? [],
+            });
+        }
+        setReading(false);
+        setVoiceOpen(false);
+        const patch = {
+            name: result.name ?? "",
+            amount: result.amount !== null ? result.amount.toFixed(2) : "",
+            category: result.category ?? "",
+            ...(receipt ? { notes: receipt.store ? `${receipt.store} receipt` : "" } : {}),
+        };
+        // Saying it again is a redo: the item it filled starts over from the new sentence (nothing from the
+        // first one, or from changes made to it since, is kept). Otherwise the first empty item, or a new one.
+        const redo = items.find((it) => it.key === heard?.key);
+        const target = redo ?? items.find((it) => !it.name.trim() && !it.amount && !it.category && !it.notes.trim());
+        let key: string;
+        if (target) {
+            key = target.key;
+            const fresh = makeItem({ key, ...patch });
+            setItems((prev) => prev.map((it) => (it.key === key ? (redo ? fresh : { ...it, ...patch }) : it)));
+        } else {
+            const item = makeItem(patch);
+            key = item.key;
+            setItems((prev) => [...prev, item]);
+        }
+        // On a scanned receipt it's only one more item: the receipt keeps its own day and split
+        if (receipt) {
+            if (result.date || result.split || result.paidBy) {
+                result.notes.push("Added to the receipt, which keeps its own date and who pays.");
+            }
+            setHeard({ result, key });
+            return;
+        }
+        // A redo starts the day and who pays over too: what the new sentence says, or back to today and just you
+        if (result.date) setDate(result.date);
+        else if (redo) setDate(ymdToday());
+        if (result.split && canShare) {
+            setShared(true);
+            setPaidBy(result.paidBy ?? currentUserId ?? "");
+            setSharedAll(result.split);
+            setPerItem(false);
+        } else if (redo) setSharing(false);
+        setHeard({ result, key });
+    }
+    function pickSpokenCategory(category: string) {
+        if (!heard) return;
+        updateItem(heard.key, { category });
+    }
+    /** "Who's Andalib?" -> Anfal: add them to the split, or make them the payer */
+    function pickSpokenName(guess: number, memberId: string) {
+        if (!heard) return;
+        const g = heard.result.nameGuesses[guess];
+        if (!g) return;
+        // "Bria" was Priya: next time it's heard, it's put right
+        const picked = firstName(members.find((m) => m._id === memberId)?.name);
+        if (picked) learnFixes([{ heard: g.heard, meant: picked }]);
+        if (!receipt && canShare) {
+            const me = currentUserId ?? "";
+            if (g.role === "paidBy") {
+                if (!shared) setSharedAll(heard.result.split ?? everyone());
+                setShared(true);
+                setPerItem(false);
+                setPaidBy(memberId);
+            } else {
+                const base = shared ? sharedAll : (heard.result.split ?? [me]);
+                if (!shared) setPaidBy(heard.result.paidBy ?? me);
+                setShared(true);
+                setPerItem(false);
+                setSharedAll([...new Set([...base, memberId])].filter(Boolean));
+            }
+        }
+        setHeard({ ...heard, result: { ...heard.result, nameGuesses: heard.result.nameGuesses.filter((_, i) => i !== guess) } });
+    }
+
     /* ---- receipt scanning ---- */
     function stopReveal() {
         if (revealTimer.current) clearInterval(revealTimer.current);
@@ -835,6 +1297,9 @@ export default function AddCostModal({ open, onClose }: Props) {
         setReceipt(parsed);
         if (parsed.date) setDate(parsed.date);
         setItems(all);
+        // What was said before is now part of what the receipt replaced
+        setSpoken("");
+        setHeard(null);
 
         // Receipt card now, then one item every REVEAL_STEP_MS. The first ITEMS_ONE_BY_ONE items get a step
         // each; the rest (off-screen anyway) come in with the last one.
@@ -881,7 +1346,29 @@ export default function AddCostModal({ open, onClose }: Props) {
     }
 
     /** `addRest`: take a second picture of a long or cut-off receipt and join it to this one */
-    async function openScanMenu(addRest = false) {
+    /**
+     * A new scan replaces every item. Ask first when that would lose something entered: a cost typed or
+     * said before scanning, or an item said after it. "Add the rest" joins the photos, so it never asks.
+     */
+    function openScanMenu(addRest = false) {
+        if (addRest) return showScanMenu(true);
+        const entered = items.some((it) => !!it.name.trim() || !!it.amount || !!it.category || !!it.notes.trim());
+        const voiceOnReceipt = !!receipt && !!heard && items.some((it) => it.key === heard.key);
+        if (receipt ? !voiceOnReceipt : !entered) return showScanMenu(false);
+        const keepsSplit = !receipt && shared ? " Split with housemates stays as you set it." : "";
+        Alert.alert(
+            receipt ? "Scan again?" : "Replace what you’ve entered?",
+            receipt
+                ? "The new scan replaces every item, including the one you added."
+                : `The receipt’s items will take the place of the cost you’ve entered.${keepsSplit}`,
+            [
+                { text: "Cancel", style: "cancel" },
+                { text: receipt ? "Scan again" : "Replace", style: "destructive", onPress: () => showScanMenu(false) },
+            ]
+        );
+    }
+
+    async function showScanMenu(addRest: boolean) {
         const addTo = addRest ? receipt : null;
         const title = addRest ? "Add the rest of the receipt" : "Scan receipt";
         const message = addRest
@@ -979,6 +1466,11 @@ export default function AddCostModal({ open, onClose }: Props) {
             scrollToFirstError(e);
             return;
         }
+        // The said item's name, fixed before saving ("Kohls" -> "Coles"): learn it for next time
+        const said = heard ? items.find((it) => it.key === heard.key) : null;
+        if (said && heard?.result.name && said.name.trim() && said.name.trim() !== heard.result.name) {
+            learnFixes(diffPairs(heard.result.name, said.name.trim()));
+        }
         add.mutate(buildPayload() as any, {
             onSuccess: () => onClose(),
             onError: (err: any) =>
@@ -1026,6 +1518,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                     <LayoutAnimationConfig skipEntering>
                         {/* Scan / receipt summary (step 1 after a scan) */}
                         {receipt ? (
+                            <>
                             <Animated.View entering={FadeIn.duration(ENTER_MS).easing(EASE)} style={[styles.card, { backgroundColor: T.card }]}>
                                 <View style={styles.row}>
                                     <View style={{ flex: 1 }}>
@@ -1142,28 +1635,87 @@ export default function AddCostModal({ open, onClose }: Props) {
                                     </View>
                                 ) : null}
                             </Animated.View>
-                        ) : (
+                            {/* Missed an item: say or type it, and it's added to this receipt */}
                             <Pressable
                                 disabled={busy}
-                                onPress={() => openScanMenu()}
-                                accessibilityState={{ disabled: busy }}
+                                onPress={openVoice}
+                                accessibilityRole="button"
+                                accessibilityLabel="Missed something? Say or type one more item"
                                 style={({ pressed }) => [
                                     styles.card,
-                                    styles.scanCard,
-                                    { backgroundColor: T.card, opacity: pressed ? 0.8 : 1 },
+                                    styles.missedRow,
+                                    { backgroundColor: T.card, opacity: busy ? 0.5 : pressed ? 0.8 : 1 },
                                 ]}
                             >
-                                <View style={[styles.scanIcon, { backgroundColor: T.accentSoft }]}>
-                                    <Ionicons name="scan" size={20} color={T.accent} />
-                                </View>
-                                <View style={{ flex: 1 }}>
-                                    <Text style={[typography.bodyEmphasized, { color: T.text }]}>Scan receipt</Text>
-                                    <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]}>
-                                        Fill in items from a photo
-                                    </Text>
-                                </View>
-                                <Ionicons name="chevron-forward" size={18} color={T.placeholder} />
+                                <Ionicons name="mic" size={18} color={T.accent} />
+                                <Text style={[typography.subheadline, { color: T.text, flex: 1 }]}>Missed something? Say or type it</Text>
+                                <Ionicons name="chevron-forward" size={16} color={T.placeholder} />
                             </Pressable>
+                            {heard ? (
+                                <VoiceCheck
+                                    heard={heard.result}
+                                    showChoices={!items.find((it) => it.key === heard.key)?.category}
+                                    members={members}
+                                    onPickCategory={pickSpokenCategory}
+                                    onPickName={pickSpokenName}
+                                    T={T}
+                                />
+                            ) : null}
+                            </>
+                        ) : (
+                            <>
+                            {/* Scan, with the mic beside it */}
+                            <View style={styles.fillRow}>
+                                <Pressable
+                                    disabled={busy}
+                                    onPress={() => openScanMenu()}
+                                    accessibilityState={{ disabled: busy }}
+                                    style={({ pressed }) => [
+                                        styles.card,
+                                        styles.scanCard,
+                                        { flex: 1, backgroundColor: T.card, opacity: pressed ? 0.8 : 1 },
+                                    ]}
+                                >
+                                    <View style={[styles.scanIcon, { backgroundColor: T.accentSoft }]}>
+                                        <Ionicons name="scan" size={20} color={T.accent} />
+                                    </View>
+                                    <View style={{ flex: 1 }}>
+                                        <Text style={[typography.bodyEmphasized, { color: T.text }]}>Scan receipt</Text>
+                                        <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]}>
+                                            Fill in items from a photo
+                                        </Text>
+                                    </View>
+                                    <Ionicons name="chevron-forward" size={18} color={T.placeholder} />
+                                </Pressable>
+                                <Pressable
+                                    disabled={busy}
+                                    onPress={openVoice}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Say or type a cost"
+                                    accessibilityHint="Say what you bought, how much and who shares it, then tap Done"
+                                    style={({ pressed }) => [
+                                        styles.card,
+                                        styles.micTile,
+                                        { backgroundColor: T.card, opacity: busy ? 0.5 : pressed ? 0.8 : 1 },
+                                    ]}
+                                >
+                                    <View style={[styles.scanIcon, { backgroundColor: T.accent }]}>
+                                        <Ionicons name="mic" size={20} color="#FFFFFF" />
+                                    </View>
+                                    <Text style={[typography.caption1, { color: T.muted }]}>Say it</Text>
+                                </Pressable>
+                            </View>
+                            {heard ? (
+                                <VoiceCheck
+                                    heard={heard.result}
+                                    showChoices={!items.find((it) => it.key === heard.key)?.category}
+                                    members={members}
+                                    onPickCategory={pickSpokenCategory}
+                                    onPickName={pickSpokenName}
+                                    T={T}
+                                />
+                            ) : null}
+                            </>
                         )}
 
                         {/* A scan that found nothing: right under the card the user tapped */}
@@ -1425,6 +1977,27 @@ export default function AddCostModal({ open, onClose }: Props) {
                     ) : null}
                 </View>
             </KeyboardAvoidingView>
+            <VoicePanel
+                open={voiceOpen}
+                text={spoken}
+                onChangeText={setSpoken}
+                voice={voice}
+                reading={reading}
+                onReceipt={!!receipt}
+                replacing={(() => {
+                    const it = heard ? items.find((x) => x.key === heard.key) : null;
+                    if (!it || (!it.name.trim() && !it.amount)) return null;
+                    const amt = Number(it.amount);
+                    return [it.name.trim(), it.amount && Number.isFinite(amt) ? money(amt) : ""].filter(Boolean).join(", ");
+                })()}
+                onDone={voiceDone}
+                onCancel={voiceCancel}
+                onEditWhileListening={() => {
+                    fillOnEnd.current = false;
+                    voice.stop();
+                }}
+                T={T}
+            />
         </Modal>
     );
 }
@@ -1492,6 +2065,21 @@ const styles = StyleSheet.create({
 
     scanCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
     scanIcon: { height: 40, width: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+    fillRow: { flexDirection: "row", gap: 10 },
+    micTile: { width: 86, alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 12 },
+    missedRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 14 },
+    checkCard: { gap: 12, padding: 14 },
+    panelWrap: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.4)" },
+    panel: { borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 36, gap: 12 },
+    panelHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+    panelText: { minHeight: 84, paddingTop: 4, paddingBottom: 4 },
+    panelMiddle: { height: 40, alignItems: "center", justifyContent: "center" },
+    levelBars: { flexDirection: "row", alignItems: "center", gap: 6, height: 40 },
+    levelBar: { width: 6, borderRadius: 3 },
+    panelButtons: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 4 },
+    panelButton: { flex: 1, height: 50, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+    panelMic: { width: 50, height: 50, borderRadius: 25, alignItems: "center", justifyContent: "center" },
+    speakChoices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 
     itemTop: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, minHeight: 52, gap: 10 },
     badge: { height: 22, minWidth: 22, paddingHorizontal: 6, borderRadius: 11, alignItems: "center", justifyContent: "center" },

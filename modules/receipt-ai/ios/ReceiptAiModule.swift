@@ -84,6 +84,26 @@ public class ReceiptAiModule: Module {
       receiptLog.notice("Apple Intelligence: not on this iOS version")
       throw ReceiptAiUnavailableException()
     }
+
+    /// A spoken sentence -> JSON string: { name, amount, category, paidBy, sharedWith[], everyone, when }.
+    /// Untrusted until JS checks it.
+    AsyncFunction("parseSpokenCost") { (sentence: String, housemates: [String], today: String) async throws -> String in
+      #if canImport(FoundationModels)
+      if #available(iOS 26.0, *) {
+        return try await SpokenCostAi.parse(sentence: sentence, housemates: housemates, today: today)
+      }
+      #endif
+      throw ReceiptAiUnavailableException()
+    }
+
+    /// Loads the model for voice ahead of time (when the mic opens). Safe to call when unavailable.
+    Function("prewarmVoice") {
+      #if canImport(FoundationModels)
+      if #available(iOS 26.0, *) {
+        SpokenCostAi.prewarm()
+      }
+      #endif
+    }
   }
 }
 
@@ -104,7 +124,7 @@ final class ReceiptAiFailedException: GenericException<String>, @unchecked Senda
 #if canImport(FoundationModels)
 
 /// Must match CostCategory on the server.
-private let costCategories = [
+let costCategories = [
   "groceries", "rent", "utilities", "transport", "private_transport", "eating_out", "shopping", "health",
   "entertainment", "education", "subscriptions", "personal_care", "insurance", "travel", "other",
 ]

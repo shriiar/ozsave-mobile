@@ -8,6 +8,10 @@
 //   Weekly/...   wages: sets up a pay, the date is the next payday, and each payday asks if it arrived.
 // Changing or stopping a pay is in PayModal.
 import React, { useMemo, useRef, useState } from "react";
+import { confirmSheet } from "@/src/lib/confirmSheet";
+import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
+import { tapSuccess } from "@/src/lib/haptics";
+import { FadeSwapText, SlidingSegments } from "../../components/SlidingSegments";
 import {
     Modal,
     View,
@@ -21,7 +25,7 @@ import {
     Alert,
     StyleSheet,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../components/Glass";
 
 import { useTheme } from "../../context/ThemeContext";
@@ -38,6 +42,9 @@ import {
     type Tokens,
     ymdToday,
 } from "../cost/AddCostModal";
+
+/** Its own name, so another sheet closing never takes this one's Done button away */
+const DONE_BAR = "done-bar-AddIncomeModal";
 
 export type Repeat = "never" | PayFrequency;
 
@@ -106,33 +113,23 @@ export function Segmented<V extends string>({
     isDark: boolean;
     T: Tokens;
 }) {
+    // The highlight slides to the option you tap (the Dashboard's ease), see SlidingSegments
     return (
-        <View style={[incomeFormStyles.segment, { backgroundColor: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)" }]}>
-            {options.map((o) => {
-                const active = value === o.value;
-                return (
-                    <Pressable
-                        key={o.value}
-                        disabled={disabled}
-                        onPress={() => onChange(o.value)}
-                        style={[
-                            incomeFormStyles.segItem,
-                            active
-                                ? {
-                                      backgroundColor: isDark ? "rgba(255,255,255,0.20)" : "#FFFFFF",
-                                      borderWidth: StyleSheet.hairlineWidth,
-                                      borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)",
-                                  }
-                                : null,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                    >
-                        <Text style={[active ? typography.footnoteEmphasized : typography.footnote, { color: T.text }]}>{o.label}</Text>
-                    </Pressable>
-                );
-            })}
-        </View>
+        <SlidingSegments
+            options={options}
+            value={value}
+            onChange={onChange}
+            disabled={disabled}
+            trackStyle={{ ...incomeFormStyles.segment, backgroundColor: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)" }}
+            thumbStyle={{
+                borderRadius: 7,
+                backgroundColor: isDark ? "rgba(255,255,255,0.20)" : "#FFFFFF",
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)",
+            }}
+            itemStyle={{ paddingVertical: 6 }}
+            labelStyle={(active) => [active ? typography.footnoteEmphasized : typography.footnote, { color: T.text }]}
+        />
     );
 }
 
@@ -183,6 +180,7 @@ export function NameAmountCard({
                         placeholder="0.00"
                         placeholderTextColor={errors.amount ? T.danger : T.placeholder}
                         keyboardType="decimal-pad"
+                        inputAccessoryViewID={DONE_BAR}
                         editable={!disabled}
                         style={[styles.amountInput, { color: T.text }]}
                     />
@@ -316,10 +314,7 @@ export default function AddIncomeModal({ open, onClose, initialRepeat = "never" 
             onClose();
             return;
         }
-        Alert.alert("Discard this income?", "What you've entered will be lost.", [
-            { text: "Keep editing", style: "cancel" },
-            { text: "Discard", style: "destructive", onPress: onClose },
-        ]);
+        confirmSheet({ title: "Discard this income?", message: "What you've entered will be lost.", confirmText: "Discard", cancelText: "Keep editing", onConfirm: onClose });
     }
 
     function handleSave() {
@@ -334,7 +329,7 @@ export default function AddIncomeModal({ open, onClose, initialRepeat = "never" 
         if (form.repeat !== "never") {
             addPay.mutate(
                 { name: form.name.trim(), amount: Number(form.amount), frequency: form.repeat, nextPayday: form.date, notes: form.notes.trim() || null },
-                { onSuccess: () => onClose(), onError: fail }
+                { onSuccess: () => { tapSuccess(); onClose(); }, onError: fail }
             );
             return;
         }
@@ -345,7 +340,7 @@ export default function AddIncomeModal({ open, onClose, initialRepeat = "never" 
             notes: form.notes.trim() || undefined,
         };
         add.mutate(payload, {
-            onSuccess: () => onClose(),
+            onSuccess: () => { tapSuccess(); onClose(); },
             onError: fail,
         });
     }
@@ -386,13 +381,16 @@ export default function AddIncomeModal({ open, onClose, initialRepeat = "never" 
                                 T={T}
                             />
                         </View>
-                        <Text style={[typography.footnote, incomeFormStyles.footnote, { color: T.muted }]}>
-                            {repeating
-                                ? `Paid every ${EVERY_WORD[form.repeat as PayFrequency]}, from ${shortDay(form.date)}. On each payday we'll ask if it arrived, so you never add it again.`
-                                : ahead
-                                  ? "Still to come. On that day we'll ask if it arrived."
-                                  : "Money you've got. Wages? Pick how often you're paid and we'll ask on each payday."}
-                        </Text>
+                        <FadeSwapText
+                            style={[typography.footnote, incomeFormStyles.footnote, { color: T.muted }]}
+                            text={
+                                repeating
+                                    ? `Paid every ${EVERY_WORD[form.repeat as PayFrequency]}, from ${shortDay(form.date)}. On each payday we'll ask if it arrived, so you never add it again.`
+                                    : ahead
+                                      ? "Still to come. On that day we'll ask if it arrived."
+                                      : "Money you've got. Wages? Pick how often you're paid and we'll ask on each payday."
+                            }
+                        />
 
                         <SectionHeader title="NOTES" T={T} />
                         <NotesCard
@@ -407,6 +405,7 @@ export default function AddIncomeModal({ open, onClose, initialRepeat = "never" 
                     </ScrollView>
                 </View>
             </KeyboardAvoidingView>
+            <KeyboardDoneBar id={DONE_BAR} />
         </Modal>
     );
 }

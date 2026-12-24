@@ -5,7 +5,7 @@
 // No goals yet: an invitation to set one. Tapping opens the Goals page (a page in the Home tab).
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
 import { accentAlpha, accentColor } from "../../theme/accent";

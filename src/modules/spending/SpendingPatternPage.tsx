@@ -10,7 +10,7 @@
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
@@ -33,7 +33,7 @@ export default function SpendingPatternPage() {
     const [howOpen, setHowOpen] = useState(false);
     const chooseOneOff = useChooseOneOff();
 
-    const page = isDark ? "#0a0a0a" : "#F6F7FB";
+    const page = isDark ? "#000000" : "#F2F2F7";
     const safeTop = useSafeTop();
     const [headerHeight, setHeaderHeight] = useState(() => backHeaderHeightEstimate(safeTop));
     const topInset = headerHeight + 8;

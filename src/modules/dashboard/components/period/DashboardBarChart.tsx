@@ -7,6 +7,7 @@
 // Motion (one ease-in-out, see motion.ts): the Spent / Income thumb slides, bars and the average line ease
 // to their new heights, the readout and the list underneath fade in, and the card eases to its new height.
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { tapSelection } from "@/src/lib/haptics";
 import { View, Text, StyleSheet, Pressable, ScrollView, LayoutChangeEvent, ViewStyle, StyleProp } from "react-native";
 import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { EASE, MOVE_MS, fadeIn, smoothLayout } from "./motion";
@@ -196,7 +197,7 @@ export function DashboardBarChart({
                     return (
                         <Pressable
                             key={m}
-                            onPress={() => setMetric(m)}
+                            onPress={() => { if (m !== metric) tapSelection(); setMetric(m); }}
                             style={styles.segItem}
                             accessibilityRole="button"
                             accessibilityState={{ selected: active }}

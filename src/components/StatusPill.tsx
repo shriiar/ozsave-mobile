@@ -27,8 +27,8 @@ export function StatusPill({ text, isDark, top }: Props) {
                 accessibilityLiveRegion="polite"
                 accessibilityLabel={text}
             >
-                <ActivityIndicator size="small" color={isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)"} />
-                <Text style={[typography.footnoteEmphasized, { color: isDark ? "#FFFFFF" : "#0F172A" }]} numberOfLines={1}>
+                <ActivityIndicator size="small" color={isDark ? "#FFFFFF" : "rgba(15,23,42,0.85)"} />
+                <Text style={[typography.footnoteEmphasized, { color: isDark ? "#FFFFFF" : "#000000" }]} numberOfLines={1}>
                     {text}
                 </Text>
             </View>

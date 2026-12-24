@@ -27,8 +27,8 @@ export function FloatingTabBar({
   onReselect,
 }: BottomTabBarProps & { isDark: boolean; onReselect: (routeName: string) => void }) {
   const insets = useSafeAreaInsets();
-  const iconColor = isDark ? "#94A3B8" : "#64748B";
-  const selectedColor = isDark ? "#FFFFFF" : "#0F172A";
+  const iconColor = isDark ? "#8E8E93" : "#8E8E93";
+  const selectedColor = isDark ? "#FFFFFF" : "#000000";
 
   return (
     <View

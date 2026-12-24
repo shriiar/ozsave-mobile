@@ -1,30 +1,22 @@
-// Profile's Voice card: which speech engine the mic uses, and the words voice has learned from your fixes
-// (with a way to forget them). Everything here stays on this phone.
+// Profile's Voice card: which speech engine the mic uses, the way into Your words (YourWords.tsx), where
+// you teach it words and see what it knows, and into Siri (siri/SiriHelp.tsx): setting up “Hey Siri, add a cost”.
+// Everything here stays on this phone.
 import React from "react";
-import { Alert, Platform, Pressable, StyleSheet, Switch, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Platform, StyleSheet, Switch, Text, View } from "react-native";
+import { router } from "expo-router";
+import { Ionicons } from "@/src/components/Icon";
 import { SectionHeader, Separator, type Tokens } from "../cost/AddCostModal";
-import { profileStyles } from "../profile/ProfileUI";
+import { NavRow, profileStyles } from "../profile/ProfileUI";
 import { typography } from "../../theme/typography";
 import { canChooseVoiceEngine } from "./useListen";
-import { forgetLearned, setVoiceEngine, useVoiceStore } from "./voiceStore";
+import { knownWords } from "./learned";
+import { setVoiceEngine, useVoiceStore } from "./voiceStore";
 
 export function VoiceSettings({ userId, T }: { userId: string | null; T: Tokens }) {
   const store = useVoiceStore(userId);
   if (Platform.OS !== "ios") return null;
-  const count = store.learned.length;
+  const count = knownWords(store.learned).length;
   const trained = store.engine === "trained";
-
-  function forget() {
-    Alert.alert(
-      "Forget learned words?",
-      `Voice will stop fixing the ${count === 1 ? "word" : `${count} words`} it learned from you. You can’t undo this.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Forget", style: "destructive", onPress: () => forgetLearned() },
-      ]
-    );
-  }
 
   return (
     <>
@@ -36,39 +28,40 @@ export function VoiceSettings({ userId, T }: { userId: string | null; T: Tokens 
               <View style={[styles.iconSquare, { backgroundColor: T.accent }]}>
                 <Ionicons name="mic" size={15} color="#FFFFFF" />
               </View>
-              <Text style={[typography.body, { color: T.text, flex: 1 }]}>Learn my words</Text>
+              <Text style={[typography.body, { color: T.text, flex: 1 }]}>Listen for my words</Text>
               <Switch
                 value={trained}
                 onValueChange={(on) => setVoiceEngine(on ? "trained" : "standard")}
-                accessibilityLabel="Learn my words"
+                accessibilityLabel="Listen for my words"
               />
             </View>
             <Separator T={T} inset={58} />
           </>
         ) : null}
-        <View style={styles.row}>
-          <View style={[styles.iconSquare, { backgroundColor: "#8E8E93" }]}>
-            <Ionicons name="sparkles" size={15} color="#FFFFFF" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[typography.body, { color: T.text }]}>Learned from your fixes</Text>
-            <Text style={[typography.footnote, { color: T.muted }]}>
-              {count ? (count === 1 ? "1 word" : `${count} words`) : "Nothing yet"}
-            </Text>
-          </View>
-          {count ? (
-            <Pressable onPress={forget} hitSlop={8} accessibilityRole="button" accessibilityLabel="Forget learned words">
-              <Text style={[typography.body, { color: T.danger }]}>Forget</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <NavRow
+          icon="sparkles"
+          tint="#8E8E93"
+          label="Your words"
+          detail={count ? (count === 1 ? "1 word it knows" : `${count} words it knows`) : "Teach it names and shops it gets wrong"}
+          onPress={() => router.push("/profile/words" as any)}
+          T={T}
+        />
+        <Separator T={T} inset={58} />
+        <NavRow
+          icon="chatbubble-ellipses"
+          tint="#5856D6"
+          label="Siri"
+          detail="Set up “Hey Siri, add a cost”"
+          onPress={() => router.push("/profile/siri" as any)}
+          T={T}
+        />
       </View>
       <Text style={[typography.footnote, { color: T.muted }, profileStyles.footnote]}>
         {canChooseVoiceEngine
           ? trained
-            ? "The mic learns your housemates’ names and the things you buy. If everyday words come out worse, turn this off."
+            ? "The mic listens out for your housemates’ names, the things you buy and your words. If everyday words come out worse, turn this off."
             : "Turn on if the mic mishears names. Off uses Apple’s newest speech model, best with everyday words."
-          : "When you fix a word the mic got wrong, it remembers for next time."}
+          : "Teach the mic a word, or just fix one while adding a cost, and it remembers."}
         {" "}All of this stays on your phone.
       </Text>
     </>

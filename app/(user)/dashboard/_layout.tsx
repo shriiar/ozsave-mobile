@@ -12,7 +12,7 @@ export default function DashboardStackLayout() {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     // The Dashboard's own page colour, so nothing shows behind a page sliding away
-    const page = isDark ? "#0a0a0a" : "#F6F7FB";
+    const page = isDark ? "#000000" : "#F2F2F7";
     return (
         <View style={{ flex: 1, backgroundColor: page }}>
             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: page } }}>

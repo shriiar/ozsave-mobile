@@ -3,8 +3,9 @@
 //                 (and, for the admin, make a new code).
 //   JoinRequestsSection: admin only: people who sent the code, with Approve / Decline.
 import React, { useEffect, useRef, useState } from "react";
+import { tapSuccess, tapRemove } from "@/src/lib/haptics";
 import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../components/Glass";
 import * as Clipboard from "expo-clipboard";
 import Toast from "react-native-toast-message";
@@ -192,10 +193,10 @@ export function JoinRequestsSection({ T }: { T: Tokens }) {
             if (approve) {
                 await HouseApi.approve(r._id);
                 await refreshUser(); // the member list grows
-                Toast.show({ type: "success", text1: `${name} joined the house`, position: "top" });
+                tapSuccess(); // they appear in the member list
             } else {
                 await HouseApi.decline(r._id);
-                Toast.show({ type: "success", text1: "Request declined", position: "top" });
+                tapRemove(); // the request leaves the list
             }
         } catch (err: any) {
             Alert.alert(approve ? "Couldn't approve" : "Couldn't decline", err?.message || "Please try again.");

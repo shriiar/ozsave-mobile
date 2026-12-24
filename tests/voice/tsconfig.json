@@ -18,6 +18,7 @@
     "../../src/modules/voice/names.ts",
     "../../src/modules/voice/merge.ts",
     "../../src/modules/voice/learned.ts",
+    "../../src/modules/voice/everyday.ts",
     "../../src/modules/receipt/types.ts",
     "../../src/modules/receipt/normalize.ts",
     "../../src/modules/receipt/localParser.ts"

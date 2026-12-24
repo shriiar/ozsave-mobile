@@ -21,6 +21,8 @@ import { setupReactQueryAppState } from "../src/config/reactQueryFocus";
 setupReactQueryAppState();
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+// The splash fades into the app instead of cutting to it
+SplashScreen.setOptions({ fade: true, duration: 350 });
 
 function AppShell() {
   const insets = useSafeAreaInsets();
@@ -30,7 +32,7 @@ function AppShell() {
     <View
       style={[
         styles.root,
-        { backgroundColor: resolvedTheme === "dark" ? "#0a0a0a" : "#ffffff" }
+        { backgroundColor: resolvedTheme === "dark" ? "#000000" : "#ffffff" }
       ]}
     >
       <Stack
@@ -39,7 +41,7 @@ function AppShell() {
           animation: "fade",
           gestureEnabled: false,
           animationDuration: 260,
-          contentStyle: { backgroundColor: resolvedTheme === "dark" ? "#0a0a0a" : "#ffffff" },
+          contentStyle: { backgroundColor: resolvedTheme === "dark" ? "#000000" : "#ffffff" },
         }}
       />
 

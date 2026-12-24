@@ -13,7 +13,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../../components/Glass";
 import { useMutation } from "@tanstack/react-query";
 

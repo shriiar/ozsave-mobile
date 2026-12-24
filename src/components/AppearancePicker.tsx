@@ -4,7 +4,7 @@
 // iPhone. Picking Light or Dark turns Automatic off, as it does in iOS.
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Switch, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../context/ThemeContext";
 import { useTokens, type Tokens } from "../modules/cost/AddCostModal";
 import { accentColor } from "../theme/accent";

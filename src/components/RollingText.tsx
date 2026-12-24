@@ -3,7 +3,7 @@
 // left to right. Characters are matched from the right, so "$41.23" → "$66.23" rolls only the dollars,
 // and a new leading digit drops in. `dir` 1 rolls up (new from below, for a bigger number), -1 rolls down.
 import React, { useEffect, useRef } from "react";
-import { StyleProp, TextStyle, View } from "react-native";
+import { StyleProp, TextStyle, View, useWindowDimensions } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring } from "react-native-reanimated";
 
 const SPRING = { damping: 13, stiffness: 190, mass: 0.8 };
@@ -93,6 +93,10 @@ export function RollingText({
         mounted.current = true;
     }, []);
     const chars = Array.from(text);
+    // The text grows with the phone's text size (Settings → Display & Brightness → Text Size), so its
+    // window must grow with it, or larger sizes cut off the bottom of the digits
+    const { fontScale } = useWindowDimensions();
+    const h = Math.ceil(height * fontScale);
     return (
         // One element for VoiceOver, read as the whole amount (not character by character)
         <View style={{ flexDirection: "row" }} accessible accessibilityRole="text" accessibilityLabel={text}>
@@ -101,7 +105,7 @@ export function RollingText({
                     key={chars.length - i}
                     ch={ch}
                     delay={i * stagger}
-                    height={height}
+                    height={h}
                     dir={dir}
                     animateIn={mounted.current}
                     style={style}
@@ -120,4 +124,22 @@ export function useRollDirection(value: number): 1 | -1 {
         last.current = value;
     }
     return dir.current;
+}
+
+/** An amount that rolls up when it grows and down when it shrinks (RollingText + useRollDirection) */
+export function RollingNumber({
+    value,
+    text,
+    height,
+    style,
+}: {
+    /** The number, to tell which way to roll */
+    value: number;
+    /** How it's shown, e.g. "$166.00" */
+    text: string;
+    height: number;
+    style: StyleProp<TextStyle>;
+}) {
+    const dir = useRollDirection(value);
+    return <RollingText text={text} height={height} dir={dir} style={style} />;
 }

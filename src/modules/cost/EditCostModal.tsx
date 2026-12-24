@@ -3,6 +3,9 @@
 // Edit one cost, in the same iOS "grouped" layout as AddCostModal (and built from its pieces):
 //   DETAILS: Date, Paid by   ·   ITEM: name + amount, Shared by, Category, notes
 import React, { useMemo, useRef, useState } from "react";
+import { confirmSheet } from "@/src/lib/confirmSheet";
+import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
+import { tapSuccess } from "@/src/lib/haptics";
 import {
     Modal,
     View,
@@ -16,8 +19,9 @@ import {
     ActivityIndicator,
     Alert,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../components/Glass";
+import { SheetFormFade, SheetLoading } from "../../components/SheetLoading";
 import { useQuery } from "@tanstack/react-query";
 
 import { useTheme } from "../../context/ThemeContext";
@@ -41,6 +45,9 @@ import {
     ymdFromDate,
     ymdToday,
 } from "./AddCostModal";
+
+/** Its own name, so another sheet closing never takes this one's Done button away */
+const DONE_BAR = "done-bar-EditCostModal";
 
 type Member = { _id: string; name: string; email: string; left?: boolean };
 
@@ -131,11 +138,15 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
         staleTime: 0,
         gcTime: 0,
     });
-    const loading = isLoading || (!cost && !!costId);
+    // Ready once the form has been filled from this cost (not just when the cost arrives: for one frame
+    // in between, the form would still be empty)
+    const [ready, setReady] = useState(false);
+    const loading = !ready || isLoading;
 
     // Opening: clear the last cost straight away so it never flashes
     React.useEffect(() => {
         if (!open) return;
+        setReady(false);
         setError(null);
         setShowErrors(false);
         setNotesOpen(false);
@@ -165,6 +176,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
         setInitialShared(isShared);
         setNotesOpen(!!loaded.notes.trim()); // existing notes start open, so they aren't hidden
         setError(null);
+        setReady(true);
     }, [open, cost, currentUserId]);
 
     // People on this cost who've left the house. They stay on it (shown as "Ben (left)"), and because they
@@ -233,10 +245,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
             onClose();
             return;
         }
-        Alert.alert("Discard changes?", "Your changes to this cost will be lost.", [
-            { text: "Keep editing", style: "cancel" },
-            { text: "Discard", style: "destructive", onPress: onClose },
-        ]);
+        confirmSheet({ title: "Discard changes?", message: "Your changes to this cost will be lost.", confirmText: "Discard", cancelText: "Keep editing", onConfirm: onClose });
     }
 
     function handleSave() {
@@ -266,7 +275,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                 },
             } as any,
             {
-                onSuccess: () => onClose(),
+                onSuccess: () => { tapSuccess(); onClose(); },
                 onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Failed to update cost"),
             }
         );
@@ -292,7 +301,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                 <View style={[styles.modal, { backgroundColor: T.page }]}>
                     {/* Header */}
                     <View style={styles.header}>
-                        <Pressable onPress={requestClose} disabled={saving} hitSlop={10}>
+                        <Pressable onPress={requestClose} disabled={saving} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
                             <GlassView isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
                                 <Ionicons name="close" size={18} color={T.text} />
                             </GlassView>
@@ -317,11 +326,9 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                     </View>
 
                     {loading ? (
-                        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10 }}>
-                            <ActivityIndicator color={T.accent} />
-                            <Text style={[typography.footnote, { color: T.muted }]}>Loading cost…</Text>
-                        </View>
+                        <SheetLoading label="Loading cost…" color={T.accent} textColor={T.muted} />
                     ) : (
+                        <SheetFormFade>
                         <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
                             {/* Details */}
                             <SectionHeader title="DETAILS" T={T} />
@@ -398,6 +405,7 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                                             placeholder="0.00"
                                             placeholderTextColor={shown.amount ? T.danger : T.placeholder}
                                             keyboardType="decimal-pad"
+                                            inputAccessoryViewID={DONE_BAR}
                                             editable={!saving && !moneyLocked}
                                             style={[styles.amountInput, { color: moneyLocked ? T.muted : T.text }]}
                                         />
@@ -466,9 +474,11 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                                 </View>
                             ) : null}
                         </ScrollView>
+                        </SheetFormFade>
                     )}
                 </View>
             </KeyboardAvoidingView>
+            <KeyboardDoneBar id={DONE_BAR} />
         </Modal>
     );
 }

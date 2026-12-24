@@ -11,11 +11,11 @@
 // Glass rule: never animate opacity on anything that contains a GlassView (it breaks the glass on
 // iOS 26.1+). Only the subtitle text fades when it slides.
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { GlassView } from "./Glass";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
+import Animated, { Extrapolation, FadeOut, ZoomIn, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { accentColor } from "../theme/accent";
 import { typography } from "../theme/typography";
 
@@ -90,6 +90,8 @@ export type HeaderAction = {
     onPress: () => void;
     /** The orange one (Add) */
     primary?: boolean;
+    /** Turned on (a filter that's hiding things): an orange icon with a small dot on the button */
+    active?: boolean;
     disabled?: boolean;
 };
 
@@ -135,8 +137,8 @@ export function LargeTitleHeader({
     const rightSide = actions.length * (BTN + GAP);
     const side = Math.max(leftSide, rightSide);
     const titlePad = titleW + 2 * side <= rowW ? { paddingLeft: side, paddingRight: side } : { paddingLeft: leftSide, paddingRight: rightSide };
-    const textPrimary = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-    const textMuted = isDark ? "rgba(148,163,184,0.95)" : "#64748B";
+    const textPrimary = isDark ? "#FFFFFF" : "#000000";
+    const textMuted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
 
     // The Dashboard's dates slide in from the side you moved to
     const slideX = useSharedValue(0);
@@ -172,12 +174,15 @@ export function LargeTitleHeader({
         transform: [{ translateX: slideX.value }],
     }));
 
-    // Pages without an extra row fold the subtitle instead (its line plus the gap above it: 18 + 2)
+    // Pages without an extra row fold the subtitle instead (its line plus the gap above it: 18 + 2, larger
+    // when the phone's text size is larger, so the line isn't cut off)
     const foldSubtitle = !!compact && !children;
+    const { fontScale } = useWindowDimensions();
+    const subtitleH = Math.ceil(18 * fontScale) + 2;
     const subtitleFoldStyle = useAnimatedStyle(() => {
         const c = foldSubtitle && compact ? compact.value : 0;
         return {
-            height: Math.max(0, 20 * (1 - c)),
+            height: Math.max(0, subtitleH * (1 - c)),
             opacity: interpolate(c, [0, 0.6], [1, 0], Extrapolation.CLAMP),
             overflow: "hidden",
         };
@@ -249,7 +254,7 @@ export function LargeTitleHeader({
                         disabled={a.disabled}
                         hitSlop={6}
                         accessibilityRole="button"
-                        accessibilityLabel={a.label}
+                        accessibilityLabel={a.active ? `${a.label}, on` : a.label}
                         accessibilityState={{ disabled: !!a.disabled }}
                         style={({ pressed }) => [{ opacity: a.disabled ? 0.3 : pressed ? 0.7 : 1 }]}
                     >
@@ -259,8 +264,17 @@ export function LargeTitleHeader({
                             colorScheme={isDark ? "dark" : "light"}
                             style={styles.btn}
                         >
-                            <Ionicons name={a.icon} size={a.primary ? 20 : 18} color={a.primary ? "#fff" : textPrimary} />
+                            <Ionicons name={a.icon} size={a.primary ? 20 : 18} color={a.primary ? "#fff" : a.active ? accentColor(isDark) : textPrimary} />
                         </GlassView>
+                        {/* Beside the glass, not in it: it fades, and glass can't have anything fading inside */}
+                        {a.active ? (
+                            <Animated.View
+                                entering={ZoomIn.duration(220)}
+                                exiting={FadeOut.duration(160)}
+                                pointerEvents="none"
+                                style={[styles.dot, { backgroundColor: accentColor(isDark), borderColor: isDark ? "#1C1C1E" : "#FFFFFF" }]}
+                            />
+                        ) : null}
                     </Pressable>
                 ))}
             </View>
@@ -302,4 +316,5 @@ const styles = StyleSheet.create({
     backTitle: { alignItems: "center", justifyContent: "center" },
     measure: { position: "absolute", left: 0, top: 0, opacity: 0 },
     btn: { width: BTN, height: BTN, borderRadius: BTN / 2, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+    dot: { position: "absolute", top: -1, right: -1, width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
 });

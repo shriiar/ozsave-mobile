@@ -30,7 +30,7 @@ import { PeriodSummaryCards } from "./period/PeriodSummaryCards";
 import DashboardBalancesCard from "./period/DashboardBalancesCard";
 import { JoinHouseCard, useJoinCardHidden } from "./period/JoinHouseCard";
 import { NeedsAttentionCard, useAttentionItems } from "./period/NeedsAttentionCard";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import Reanimated from "react-native-reanimated";
 import { sectionIn, sectionOut, smoothLayout } from "./period/motion";
 import { WidgetStack } from "./period/WidgetStack";
@@ -269,13 +269,13 @@ export default function DashboardWithHouse({
   const bottomSpace = TOPBAR_H + insets.bottom + 16;
 
   const T = useMemo(() => {
-    const bg = isDark ? "#0a0a0a" : "#F6F7FB";
-    const text = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-    const muted = isDark ? "rgba(148,163,184,0.82)" : "#64748B";
+    const bg = isDark ? "#000000" : "#F2F2F7";
+    const text = isDark ? "#FFFFFF" : "#000000";
+    const muted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
     return { bg, text, muted };
   }, [isDark]);
 
-  const spinnerColor = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
+  const spinnerColor = isDark ? "#FFFFFF" : "rgba(15,23,42,0.85)";
 
   const rangeMeta = useMemo(() => rangeMetaOf(range), [range]);
 
@@ -545,7 +545,12 @@ export default function DashboardWithHouse({
                     periodTo={period?.end}
                   />
                 ) : (
-                  <IncomeBreakdownCard embedded items={period?.incomeByPay ?? []} />
+                  <IncomeBreakdownCard
+                    embedded
+                    items={period?.incomeByPay ?? []}
+                    periodFrom={period?.start}
+                    periodTo={period?.end}
+                  />
                 )
               }
             />

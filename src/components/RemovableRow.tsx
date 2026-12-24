@@ -3,7 +3,8 @@
 //   - removed: it fades and folds to nothing, and the rows below slide up into its place. The list only
 //     drops the item once the row has no height left, so nothing jumps.
 //   - added (`appearing`): it opens up its space, pushing the rows below down, and fades in.
-//   - busy (`locked`, while the server deletes it): dimmed and can't be tapped or swiped.
+//   - busy (`locked`, while the server deletes it): can't be tapped or swiped.
+//   - put back (`removing` turns off again, e.g. the delete failed): it opens back up.
 import React, { useEffect, useState } from "react";
 import { type LayoutChangeEvent } from "react-native";
 import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
@@ -47,8 +48,19 @@ export function RemovableRow({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [phase]);
 
+    const wasRemoving = React.useRef(false);
     useEffect(() => {
-        if (!removing) return;
+        if (!removing) {
+            // Put back (the delete failed): open up again, then hand the height back to normal layout
+            if (wasRemoving.current) {
+                wasRemoving.current = false;
+                progress.value = withTiming(1, { duration: DURATION, easing: EASE }, (finished) => {
+                    if (finished) animating.value = false;
+                });
+            }
+            return;
+        }
+        wasRemoving.current = true;
         animating.value = true;
         progress.value = withTiming(0, { duration: DURATION, easing: EASE }, (finished) => {
             if (finished && onRemoved) scheduleOnRN(onRemoved);

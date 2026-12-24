@@ -3,7 +3,7 @@
 import React from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
 import { useTokens, type Tokens } from "../cost/AddCostModal";

@@ -14,7 +14,7 @@ import {
     View,
 } from "react-native";
 
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { Swipeable } from "react-native-gesture-handler";
 import { useIsFocused } from "@react-navigation/native";
 import { useLocalSearchParams } from "expo-router";
@@ -344,7 +344,7 @@ export default function IncomeListScreen() {
     // The large header floats over the list
     const topInset = headerHeight + headerGap;
 
-    const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
+    const spinner = isDark ? "#FFFFFF" : "rgba(15,23,42,0.85)";
     const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
 
     const [filtersOpen, setFiltersOpen] = useState(false);
@@ -367,7 +367,7 @@ export default function IncomeListScreen() {
     const removal = useRowRemoval("incomes-infinite");
 
     // The dashboard links here with `from`/`to` so the list lands on the period being viewed.
-    const params = useLocalSearchParams<{ from?: string; to?: string }>();
+    const params = useLocalSearchParams<{ from?: string; to?: string; opened?: string }>();
     const initialFrom = typeof params.from === "string" ? params.from : "";
     const initialTo = typeof params.to === "string" ? params.to : "";
 
@@ -459,25 +459,26 @@ export default function IncomeListScreen() {
         sortOrder: applied.sortOrder,
     });
 
-    // Bottom-tab screens stay mounted, so re-tapping the Actual/Estimate
-    // dashboard tiles (or an income-type row) with new params doesn't
-    // remount this screen — the `useState` initializers above only ran
-    // once, on the very first mount. This re-applies the params every time
-    // they actually change, so a second visit with a different period or
-    // type isn't silently ignored.
+    // Bottom-tab screens stay mounted, so tapping Income on the dashboard again
+    // doesn't remount this screen — the `useState` initializers above only ran
+    // once, on the very first mount. This applies the dates on every tap
+    // (`opened` is new each time), so tapping again after clearing the filter
+    // works too. The sort order is kept.
     useEffect(() => {
         const hasIncoming = !!(params.from || params.to);
         if (!hasIncoming) return;
 
         const next = (prev: IncomeFiltersDraft): IncomeFiltersDraft => ({
             ...prev,
-            from: typeof params.from === "string" && params.from ? params.from : prev.from,
-            to: typeof params.to === "string" && params.to ? params.to : prev.to,
+            from: typeof params.from === "string" ? params.from : "",
+            to: typeof params.to === "string" ? params.to : "",
         });
 
         setDraft(next);
         setApplied(next);
-    }, [params.from, params.to]);
+        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [params.from, params.to, params.opened]);
 
     useEffect(() => {
         const rawError = q.error as any;
@@ -509,6 +510,8 @@ export default function IncomeListScreen() {
         { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: JSON.stringify(applied), moreToLoad: !!q.hasNextPage }
     );
     const filtersActive = !isSameFilters(applied, emptyFilters);
+    // Shown in the header while a filter is hiding something; a different sort order hides nothing
+    const filterOn = !!applied.from || !!applied.to;
     // Brand new: nothing received yet. The big empty state below shows (with "Set up your pay" when there's no pay).
     const noPaysYet = !!overview.data && overview.data.pays.length === 0 && overview.data.upcoming.length === 0;
     const noIncomeYet = noPaysYet && rows.length === 0 && !filtersActive && !q.isFetching && !q.isError;
@@ -558,10 +561,12 @@ export default function IncomeListScreen() {
 
     return (
         <>
-            <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
+            <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#000000" }]}>
                 <LargeTitleHeader
                     title="Income"
-                    subtitle={"Your pay and other money"}
+                    subtitle={filterOn ? "Filter is on" : "Your pay and other money"}
+                    subtitleKey={filterOn ? "filtered" : "all"}
+                    subtitleFrom={filterOn ? 1 : -1}
                     isDark={isDark}
                     onHeight={setHeaderHeight}
                     compact={fold.compact}
@@ -569,6 +574,7 @@ export default function IncomeListScreen() {
                         {
                             icon: "options-outline",
                             label: "Filters",
+                            active: filterOn,
                             // Start from what's applied, so changes closed with X (not applied) don't linger
                             onPress: () => {
                                 setDraft(applied);
@@ -593,7 +599,7 @@ export default function IncomeListScreen() {
                     >
                         <View style={styles.center}>
                             <ActivityIndicator color={spinner} />
-                            <Text style={[typography.footnote, { marginTop: 10, opacity: 0.7, color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" }]}>
+                            <Text style={[typography.footnote, { marginTop: 10, opacity: 0.7, color: isDark ? "#FFFFFF" : "#000000" }]}>
                                 Loading income...
                             </Text>
                         </View>

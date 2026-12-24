@@ -7,7 +7,7 @@
 //   - the reader read it cleanly, or
 //   - the receipt total proves it (with it, the items match the total exactly, and no other choice does).
 import { cleanItemName } from "./localParser";
-import { CheckedItem, NormalizedReceipt, round2, toCostName, TOTAL_TOLERANCE } from "./normalize";
+import { CheckedItem, COST_AMOUNT_MAX, NormalizedReceipt, round2, toCostName, TOTAL_TOLERANCE } from "./normalize";
 import { ParsedReceipt, ParsedReceiptAdjustment, ParsedReceiptItem, ReceiptCheck, ReceiptSuggestion } from "./types";
 
 export type CheckInput = NormalizedReceipt & {
@@ -169,7 +169,8 @@ export function checkReceipt(input: CheckInput): ParsedReceipt {
   }
 
   // Still short: offer the difference itself, named after the one unreadable row if there is one
-  if (left > TOTAL_TOLERANCE) {
+  // (never more than one cost can be: a misread total isn't offered as an item)
+  if (left > TOTAL_TOLERANCE && left <= COST_AMOUNT_MAX) {
     const one = input.priceless?.length === 1 ? input.priceless[0] : null;
     suggestions.push({
       name: one ? toCostName(one) : "Other items",

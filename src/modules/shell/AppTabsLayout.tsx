@@ -16,6 +16,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { fireScrollToTop } from "../../lib/scrollToTop";
 import { usePushNotifications } from "../notifications/usePushNotifications";
+import { useSiriRequests } from "../siri/useSiriRequests";
 import { FloatingTabBar, FLOATING_TABS } from "./FloatingTabBar";
 
 // iPhones before iOS 26 have no liquid glass: there the native tab bar is the old flat, full-width one.
@@ -49,6 +50,7 @@ const TAB_PATHS = {
 export default function AppTabsLayout() {
   const { user, loading } = useAuth();
   usePushNotifications();
+  useSiriRequests(!loading && !!user);
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const pathname = usePathname();
@@ -122,38 +124,39 @@ export default function AppTabsLayout() {
       <NativeTabs
         blurEffect="systemChromeMaterial"
         iconColor={{
-          default: DynamicColorIOS({ light: "#64748B", dark: "#94A3B8" }),
-          selected: DynamicColorIOS({ light: "#0F172A", dark: "#FFFFFF" }),
+          default: DynamicColorIOS({ light: "#8E8E93", dark: "#8E8E93" }),
+          selected: DynamicColorIOS({ light: "#000000", dark: "#FFFFFF" }),
         }}
-        // labelStyle no longer needed — labels are hidden below (icon-only tab bar)
-        // labelStyle={{
-        //   color: DynamicColorIOS({ light: "#0F172A", dark: "#FFFFFF" }),
-        // }}
+        // Names under the icons, as in Apple's own apps (and VoiceOver reads them instead of icon names)
+        labelStyle={{
+          default: { color: DynamicColorIOS({ light: "#8E8E93", dark: "#8E8E93" }) },
+          selected: { color: DynamicColorIOS({ light: "#000000", dark: "#FFFFFF" }) },
+        }}
       >
         <NativeTabs.Trigger name="dashboard" listeners={scrollToTopIfActive(TAB_PATHS.dashboard)}>
           <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} md="home" />
-          <NativeTabs.Trigger.Label hidden>Home</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
         {/* Costs and Bills work without a house (they're just yours then) */}
         <NativeTabs.Trigger name="cost" listeners={scrollToTopIfActive(TAB_PATHS.cost)}>
           <NativeTabs.Trigger.Icon sf={{ default: "receipt", selected: "receipt.fill" }} md="receipt_long" />
-          <NativeTabs.Trigger.Label hidden>Costs</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Costs</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
         <NativeTabs.Trigger name="income" listeners={scrollToTopIfActive(TAB_PATHS.income)}>
           <NativeTabs.Trigger.Icon sf={{ default: "wallet.pass", selected: "wallet.pass.fill" }} md="account_balance_wallet" />
-          <NativeTabs.Trigger.Label hidden>Income</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Income</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
         <NativeTabs.Trigger name="billing" listeners={scrollToTopIfActive(TAB_PATHS.billing)}>
           <NativeTabs.Trigger.Icon sf={{ default: "creditcard", selected: "creditcard.fill" }} md="credit_card" />
-          <NativeTabs.Trigger.Label hidden>Billing</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Bills</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
         <NativeTabs.Trigger name="profile" listeners={scrollToTopIfActive(TAB_PATHS.profile)}>
           <NativeTabs.Trigger.Icon sf={{ default: "person.crop.circle", selected: "person.crop.circle.fill" }} md="person" />
-          <NativeTabs.Trigger.Label hidden>Profile</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
     </>

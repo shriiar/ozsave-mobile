@@ -6,9 +6,10 @@
 // show your request's state (waiting / not confirmed) and open the sheet to change or cancel it.
 // Names only: emails are never shown.
 import React, { useMemo, useState } from "react";
+import { RollingNumber } from "../../../../components/RollingText";
 import { View, Text, StyleSheet, Pressable, Alert, ActivityIndicator } from "react-native";
 import Toast from "react-native-toast-message";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../../../context/ThemeContext";
 import { useAuth } from "../../../../context/AuthContext";
 import { typography } from "../../../../theme/typography";
@@ -158,7 +159,9 @@ export default function DashboardBalancesCard({ house }: Props) {
                 ) : (
                     <>
                         <Text style={[typography.footnote, { color: T.muted }]}>{heroLabel}</Text>
-                        <Text style={[styles.heroValue, { color: heroColor }]}>{money(Math.abs(net))}</Text>
+                        <View style={{ marginTop: 1 }}>
+                            <RollingNumber value={Math.abs(net)} text={money(Math.abs(net))} height={34} style={[styles.heroValue, { color: heroColor, marginTop: 0 }]} />
+                        </View>
                         <Text style={[typography.footnote, { color: T.muted }]}>
                             {money(owedToYou)} owed to you · {money(youOwe)} you owe
                         </Text>

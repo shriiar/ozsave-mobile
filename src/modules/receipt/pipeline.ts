@@ -91,7 +91,9 @@ export function buildReading(rawLines: string[], quality: PhotoQuality | null, a
 
   if (ai && !ai.ok) log = `on-device parser · Apple Intelligence failed: ${ai.reason}`;
   if (ai && ai.ok) {
-    const aiItems = dropRepeatedItems(keepItemsOnReceipt(ai.raw.items ?? [], lines), lines);
+    // Apple Intelligence's answer is checked like anything else read from a photo: only real item objects
+    const rawItems = (Array.isArray(ai.raw?.items) ? ai.raw.items : []).filter((it) => !!it && typeof it === "object");
+    const aiItems = dropRepeatedItems(keepItemsOnReceipt(rawItems, lines), lines);
     const aiNorm = normalizeReceipt(
       {
         ...ai.raw,

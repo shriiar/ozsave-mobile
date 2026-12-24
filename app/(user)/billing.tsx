@@ -3,10 +3,12 @@
 // Bills list in the same iOS grouped-list style as Costs and Income:
 //   a summary card (about $X a month), then "Coming up" (soonest first) and "Ended" groups.
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { RollingNumber } from "@/src/components/RollingText";
 import Toast from "react-native-toast-message";
 import { loadErrorDetail } from "../../src/lib/loadError";
 import { ActivityIndicator, Animated, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
+import { CAT as CAT_SHADES, FALLBACK as CAT_FALLBACK } from "@/src/modules/dashboard/components/period/CategorySectionCard";
 import { Swipeable } from "react-native-gesture-handler";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,7 +24,9 @@ import { useRemountOnThemeRefocus } from "../../src/hooks/useRemountOnThemeRefoc
 
 import type { BillingRow } from "../../src/modules/billing/api";
 import { useInfiniteBillings } from "../../src/modules/billing/hooks/useBillingApi";
-import AddBillingModal from "@/src/modules/billing/AddBillingModal";
+import AddBillingModal, { type BillPreset } from "@/src/modules/billing/AddBillingModal";
+import { parseSpokenBill } from "@/src/modules/siri/spokenBill";
+import { router, useLocalSearchParams } from "expo-router";
 import EditBillingModal from "@/src/modules/billing/EditBillingModal";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useSafeBottom, useHeaderFold } from "@/src/components/LargeTitleHeader";
 import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
@@ -55,22 +59,6 @@ const SYS = {
     brown: "#A2845E",
     gray: "#8E8E93",
 };
-const CAT_COLORS: Record<string, string> = {
-    groceries: SYS.green,
-    rent: SYS.red,
-    utilities: SYS.cyan,
-    transport: SYS.orange,
-    private_transport: SYS.brown,
-    eating_out: SYS.teal,
-    shopping: SYS.yellow,
-    health: SYS.pink,
-    entertainment: SYS.purple,
-    education: SYS.mint,
-    subscriptions: SYS.indigo,
-    personal_care: "#FF6482",
-    insurance: SYS.blue,
-    travel: "#8E6FF7",
-};
 const CAT_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
     groceries: "cart-outline",
     rent: "home-outline",
@@ -87,8 +75,10 @@ const CAT_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
     insurance: "shield-checkmark-outline",
     travel: "airplane-outline",
 };
-function catColor(cat?: string | null) {
-    return (cat && CAT_COLORS[cat.toLowerCase()]) || SYS.gray;
+/** Apple's colour for the category, in its light or dark shade (the same ones the dashboard uses) */
+function catColor(cat: string | null | undefined, isDark: boolean) {
+    const m = (cat && CAT_SHADES[cat.toLowerCase()]) || CAT_FALLBACK;
+    return isDark ? m.dark : m.light;
 }
 function catIcon(cat?: string | null): keyof typeof Ionicons.glyphMap {
     if (!cat) return "calendar-outline"; // older server: no category sent
@@ -254,9 +244,9 @@ function BillsSummary({ rows, me, isDark }: { rows: BillingRow[]; me?: string; i
                         {pages.map((p) => (
                             <View key={p.key} style={{ width }}>
                                 <Text style={[typography.footnote, { color: muted }]}>{p.label}</Text>
-                                <Text style={[styles.summaryAmount, { color: text }]} numberOfLines={1} adjustsFontSizeToFit>
-                                    {money(p.total)}
-                                </Text>
+                                <View style={{ marginTop: 2 }}>
+                                    <RollingNumber value={p.total} text={money(p.total)} height={34} style={[styles.summaryAmount, { color: text, marginTop: 0 }]} />
+                                </View>
                                 <Text style={[typography.footnote, { color: muted, marginTop: 2 }]} numberOfLines={1}>
                                     {p.line}
                                     {knowShare && p.total > 0 ? ` · your share ${money(p.mine)}` : ""}
@@ -389,7 +379,7 @@ function BillCard({
     );
 
     const ended = hasEnded(item);
-    const cc = catColor(item.category);
+    const cc = catColor(item.category, isDark);
     const freq = FREQ_LABEL[item.frequency] ?? item.frequency;
     const days = daysUntil(item.nextRunAt);
     const soon = !ended && days <= 3;
@@ -524,10 +514,21 @@ export default function BillingScreen() {
     const headerGap = 8;
     const topInset = headerHeight + headerGap;
 
-    const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
+    const spinner = isDark ? "#FFFFFF" : "rgba(15,23,42,0.85)";
     const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
 
     const [addOpen, setAddOpen] = useState(false);
+    /** "Add a bill in OzSave": Siri's sentence, read into the Add bill card */
+    const [siriPreset, setSiriPreset] = useState<BillPreset | null>(null);
+    const params = useLocalSearchParams<{ add?: string; said?: string; opened?: string }>();
+    useEffect(() => {
+        if (params.add !== "1") return;
+        const said = typeof params.said === "string" ? params.said.trim() : "";
+        setSiriPreset(said ? { ...parseSpokenBill(said), heard: said } : null);
+        setAddOpen(true);
+        router.setParams({ add: undefined, said: undefined } as any);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [params.add, params.opened]);
     const [editingBillingId, setEditingBillingId] = useState<string | null>(null);
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
     // A deleted row folds away first; once it has, it's dropped from the list
@@ -633,7 +634,7 @@ export default function BillingScreen() {
 
     return (
         <>
-            <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
+            <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#000000" }]}>
                 <LargeTitleHeader
                     title="Bills"
                     subtitle={(user as any)?.house ? "Repeating bills for your house" : "Your repeating bills"}
@@ -653,7 +654,7 @@ export default function BillingScreen() {
                     <View style={{ flex: 1, paddingTop: topInset, paddingBottom: bottomSpace }}>
                         <View style={styles.center}>
                             <ActivityIndicator color={spinner} />
-                            <Text style={[typography.footnote, { marginTop: 10, opacity: 0.7, color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" }]}>
+                            <Text style={[typography.footnote, { marginTop: 10, opacity: 0.7, color: isDark ? "#FFFFFF" : "#000000" }]}>
                                 Loading bills...
                             </Text>
                         </View>
@@ -725,7 +726,7 @@ export default function BillingScreen() {
                     />
                 )}
 
-                <AddBillingModal open={addOpen} onClose={() => setAddOpen(false)} />
+                <AddBillingModal open={addOpen} preset={siriPreset} onClose={() => { setAddOpen(false); setSiriPreset(null); }} />
                 <EditBillingModal open={!!editingBillingId} billingId={editingBillingId} onClose={() => setEditingBillingId(null)} />
                 <DeleteBillingModal
                     open={!!deleting}

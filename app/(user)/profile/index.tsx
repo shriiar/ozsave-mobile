@@ -2,11 +2,11 @@
 //
 // Profile: a short page of rows, like the iPhone's Settings. Each opens its own page:
 //   your card → Account (Delete account) · HOUSE → House (code, members, requests, Leave house)
-//   · APPEARANCE (picker) · VOICE (engine, learned words) · NOTIFICATIONS · Privacy Policy · Log out at the bottom
+//   · APPEARANCE (picker) · VOICE (engine, learned words, Siri) · NOTIFICATIONS · Privacy Policy · Log out at the bottom
 import React from "react";
 import { View, Text, Image, Pressable, StyleSheet, ScrollView, ActionSheetIOS, Alert, Platform } from "react-native";
 import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useQuery } from "@tanstack/react-query";
 
 import { useAuth } from "../../../src/context/AuthContext";

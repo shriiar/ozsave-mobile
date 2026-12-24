@@ -49,7 +49,7 @@ export function NotificationsToggle() {
             value={on}
             disabled={busy}
             onValueChange={change}
-            trackColor={Platform.OS === "ios" ? undefined : { false: "#767577", true: "#4F46E5" }}
+            trackColor={Platform.OS === "ios" ? undefined : { false: "#767577", true: "#5856D6" }}
             ios_backgroundColor={isDark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.12)"}
         />
     );

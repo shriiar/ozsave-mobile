@@ -1,11 +1,13 @@
 // src/lib/useRowRemoval.ts
 // Deleting rows from a cursor list (costs, incomes, bills), any number at once:
-//   - while the server deletes a row, it's dimmed and locked, and the "Deleting …" pill shows
-//   - once deleted, it folds away, then it's dropped from the cached list
-//   - if the delete fails, the row unlocks again
+//   - the moment you confirm, the row folds away (like Mail), and the "Deleting …" pill shows while the
+//     server deletes it
+//   - once it's both folded and deleted on the server, it's dropped from the cached list
+//   - if the delete fails, the row opens back up where it was (and an alert says why)
 // Each row is tracked by its own id, so starting a second delete never cancels or hides the first.
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { tapRemove } from "@/src/lib/haptics";
+import { useCallback, useRef, useState } from "react";
 import { removeFromInfinite } from "./removeFromInfinite";
 
 function without<T>(set: Set<T>, value: T): Set<T> {
@@ -19,21 +21,44 @@ export function useRowRemoval(listKey: string) {
     const queryClient = useQueryClient();
     // Being deleted on the server: id -> name (for the pill)
     const [busy, setBusy] = useState<Map<string, string>>(() => new Map());
-    // Deleted, folding away
+    // Folding away (or folded): from the moment you confirm
     const [removing, setRemoving] = useState<Set<string>>(() => new Set());
+    // Which of those have finished folding, and which the server has deleted (refs: both are read in
+    // callbacks that can arrive in either order)
+    const folded = useRef<Set<string>>(new Set());
+    const confirmed = useRef<Set<string>>(new Set());
+
+    const drop = useCallback(
+        (id: string) => {
+            folded.current.delete(id);
+            confirmed.current.delete(id);
+            removeFromInfinite(queryClient, listKey, id);
+            setRemoving((prev) => without(prev, id));
+        },
+        [queryClient, listKey]
+    );
 
     const onDeleting = useCallback((id: string, name: string) => {
+        tapRemove();
         setBusy((prev) => new Map(prev).set(id, name));
-    }, []);
-
-    const onDeleted = useCallback((id: string) => {
-        setBusy((prev) => {
-            const next = new Map(prev);
-            next.delete(id);
-            return next;
-        });
         setRemoving((prev) => new Set(prev).add(id));
     }, []);
+
+    const onDeleted = useCallback(
+        (id: string) => {
+            setBusy((prev) => {
+                const next = new Map(prev);
+                next.delete(id);
+                return next;
+            });
+            if (folded.current.has(id)) drop(id);
+            else {
+                confirmed.current.add(id);
+                setRemoving((prev) => new Set(prev).add(id));
+            }
+        },
+        [drop]
+    );
 
     const onFailed = useCallback((id: string) => {
         setBusy((prev) => {
@@ -41,15 +66,19 @@ export function useRowRemoval(listKey: string) {
             next.delete(id);
             return next;
         });
+        folded.current.delete(id);
+        confirmed.current.delete(id);
+        // The row opens back up
+        setRemoving((prev) => without(prev, id));
     }, []);
 
-    /** The row has folded away: drop it from the list */
+    /** The row has folded away: drop it from the list once the server has deleted it too */
     const finishRemove = useCallback(
         (id: string) => {
-            removeFromInfinite(queryClient, listKey, id);
-            setRemoving((prev) => without(prev, id));
+            if (confirmed.current.has(id)) drop(id);
+            else folded.current.add(id);
         },
-        [queryClient, listKey]
+        [drop]
     );
 
     const names = [...busy.values()];

@@ -6,7 +6,7 @@
 // Adding a pay stays on the + button, so there's one place to add things.
 import React, { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";

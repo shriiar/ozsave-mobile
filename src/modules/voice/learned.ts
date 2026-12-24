@@ -38,7 +38,7 @@ const norm = (w: string) =>
 
 type Token = { raw: string; key: string };
 
-function tokens(text: string): Token[] {
+export function tokens(text: string): Token[] {
   return String(text ?? "")
     .split(/\s+/)
     .map((raw) => ({ raw: raw.replace(/^[^\p{L}\p{N}$]+|[^\p{L}\p{N}']+$/gu, ""), key: norm(raw) }))
@@ -146,4 +146,36 @@ export function applyLearned(text: string, list: Learned[]): string {
 /** The words to teach the speech engine: what was meant, most used first */
 export function learnedWords(list: Learned[]): string[] {
   return [...new Set(list.slice().sort((x, y) => y.count - x.count || y.at - x.at).map((l) => l.meant))];
+}
+
+/** Keep a word that was taught on purpose: each wrong version it was heard as, and the word itself, so the mic
+ *  listens out for it (and writes it with the right capitals) even when it was heard right every time */
+export function keepTaught(list: Learned[], word: string, heard: string[], now = Date.now()): Learned[] {
+  const meant = word.trim().replace(/\s+/g, " ");
+  if (!meant) return list;
+  const all = [...new Set([meant.toLowerCase(), ...heard.map((h) => h.trim().toLowerCase().replace(/\s+/g, " ")).filter(Boolean)])];
+  const fresh = all.map((h) => {
+    const same = list.find((l) => l.heard === h && l.meant.toLowerCase() === meant.toLowerCase());
+    return { heard: h, meant, count: (same?.count ?? 0) + 1, at: now };
+  });
+  return [...fresh, ...list.filter((l) => !all.includes(l.heard))].sort((x, y) => y.at - x.at).slice(0, MAX_LEARNED);
+}
+
+/** Forget one word and everything it was heard as */
+export function forgetWord(list: Learned[], meant: string): Learned[] {
+  return list.filter((l) => l.meant.toLowerCase() !== meant.toLowerCase());
+}
+
+export type KnownWord = { word: string; /** the wrong versions it puts right */ heard: string[] };
+
+/** What's been learned, one entry per word, newest first */
+export function knownWords(list: Learned[]): KnownWord[] {
+  const out = new Map<string, KnownWord>();
+  for (const l of list.slice().sort((x, y) => y.at - x.at)) {
+    const key = l.meant.toLowerCase();
+    const known = out.get(key) ?? { word: l.meant, heard: [] };
+    if (l.heard !== key) known.heard.push(l.heard);
+    out.set(key, known);
+  }
+  return [...out.values()];
 }

@@ -9,7 +9,7 @@ import {
   Animated,
   Platform,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../../../components/Glass";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -193,12 +193,12 @@ export default function DashboardAiSummaryModal({ open, onClose }: Props) {
   const T = useMemo(() => {
     return {
       border: isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)",
-      text: isDark ? "rgba(255,255,255,0.92)" : "#0F172A",
-      muted: isDark ? "rgba(189, 200, 214, 0.97)" : "#64748B",
+      text: isDark ? "#FFFFFF" : "#000000",
+      muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
       bg: isDark ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.72)",
       chipBg: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)",
-      danger: isDark ? "#FCA5A5" : "#B91C1C",
-      primary: "#4F46E5",
+      danger: isDark ? "#FF6961" : "#D70015",
+      primary: "#5856D6",
       warningBg: isDark ? "rgba(239,68,68,0.12)" : "rgba(239,68,68,0.08)",
       observationBg: isDark ? "rgba(79,70,229,0.14)" : "rgba(79,70,229,0.08)",
     };
@@ -245,7 +245,7 @@ export default function DashboardAiSummaryModal({ open, onClose }: Props) {
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-              <View style={[styles.modal, { backgroundColor: isDark ? "#0a0a0a" : "#ffffff" }]}>
+              <View style={[styles.modal, { backgroundColor: isDark ? "#000000" : "#ffffff" }]}>
               <View style={[styles.header, { borderBottomColor: T.border }]}>
                 <View style={styles.headerLeft}>
                   <View style={[styles.iconPill, { borderColor: T.border, backgroundColor: T.bg }]}>
@@ -259,7 +259,7 @@ export default function DashboardAiSummaryModal({ open, onClose }: Props) {
                   </View>
                 </View>
 
-                <Pressable onPress={onClose} style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}>
+                <Pressable onPress={onClose} style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]} accessibilityRole="button" accessibilityLabel="Close">
                   <GlassView
                     isInteractive
                     colorScheme={isDark ? "dark" : "light"}

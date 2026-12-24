@@ -4,13 +4,18 @@
 // less, never more (the server checks too). Opened on a request you already sent, it lets you
 // change the amount and send it again, or cancel it.
 import React, { useEffect, useMemo, useState } from "react";
+import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
+import { tapSuccess } from "@/src/lib/haptics";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View, ActivityIndicator, Platform, KeyboardAvoidingView } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import Toast from "react-native-toast-message";
 import { useTheme } from "../../context/ThemeContext";
 import { useTokens } from "../cost/AddCostModal";
 import { typography } from "../../theme/typography";
 import { useAddSettlement, useDeleteSettlement, useEditSettlement } from "./hooks";
+
+/** Its own name, so another sheet closing never takes this one's Done button away */
+const DONE_BAR = "done-bar-SettleUpModal";
 
 type Props = {
   open: boolean;
@@ -87,6 +92,7 @@ export function SettleUpModal({ open, onClose, payTo, owed, request }: Props) {
       } else {
         await add.mutateAsync({ payTo: payTo.userId, amount: amt, notes: note.trim() || undefined });
       }
+      tapSuccess();
       Toast.show({
         type: "success",
         text1: request ? `Sent to ${first} again` : `Sent to ${first}`,
@@ -129,7 +135,7 @@ export function SettleUpModal({ open, onClose, payTo, owed, request }: Props) {
             {/* Header */}
             <View style={styles.header}>
               <Text style={[typography.headline, { color: T.text }]}>{title}</Text>
-              <Pressable onPress={onClose} disabled={busy} hitSlop={10}>
+              <Pressable onPress={onClose} disabled={busy} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
                 <Ionicons name="close" size={22} color={T.muted} />
               </Pressable>
             </View>
@@ -170,6 +176,7 @@ export function SettleUpModal({ open, onClose, payTo, owed, request }: Props) {
                       if (error) setError(null);
                     }}
                     keyboardType="decimal-pad"
+                    inputAccessoryViewID={DONE_BAR}
                     placeholder="0.00"
                     placeholderTextColor={T.placeholder}
                     editable={!busy}
@@ -235,6 +242,7 @@ export function SettleUpModal({ open, onClose, payTo, owed, request }: Props) {
           </Pressable>
         </Pressable>
       </KeyboardAvoidingView>
+        <KeyboardDoneBar id={DONE_BAR} />
     </Modal>
   );
 }

@@ -44,7 +44,7 @@ export function IncomeInsightsCard({ data }: Props) {
   const ui = useMemo(() => {
     // EXACTLY matching InsightsGridCard UI tokens
     const text = isDark ? "rgba(226,232,240,0.92)" : "rgba(15,23,42,0.92)";
-    const sub = isDark ? "rgba(148,163,184,0.82)" : "rgba(100,116,139,0.92)";
+    const sub = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
     const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
 
     const cardGrad = isDark

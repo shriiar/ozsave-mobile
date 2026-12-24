@@ -6,7 +6,7 @@ import React, { useState } from "react";
 import Toast from "react-native-toast-message";
 import { View, Text, Image, ScrollView, Alert, Platform } from "react-native";
 import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "../../../src/context/AuthContext";

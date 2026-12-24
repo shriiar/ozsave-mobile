@@ -10,8 +10,9 @@
 // Under 2 normal weeks it's still learning: this week's total and a line saying so.
 // Always this week, whatever period the Dashboard shows. Tapping opens the pattern page.
 import React, { useState } from "react";
+import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
 import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { router } from "expo-router";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
@@ -20,6 +21,9 @@ import { useStateColors, shortDate } from "../goals/format";
 import { CAT, FALLBACK, catLabel } from "../dashboard/components/period/CategorySectionCard";
 import { BillNudge } from "./BillNudge";
 import { checkReason, dollars, PACE_LABEL, rangeText, useAnswerWeek, useChooseOneOff, useSpendingPattern, weekDates, type SpendingPattern, type WeekAnswer } from "./api";
+
+/** Its own name, so another sheet closing never takes this one's Done button away */
+const DONE_BAR = "done-bar-SpendingPatternCard";
 
 type Props = {
     /** The section title above the card; hidden along with the card */
@@ -251,12 +255,14 @@ function WeekCheck({ check, T }: { check: NonNullable<SpendingPattern["check"]>;
                 <View style={s.addRow}>
                     <View style={[s.amountBox, { backgroundColor: T.card }]}>
                         <Text style={[typography.body, { color: T.muted }]}>$</Text>
+                        <KeyboardDoneBar id={DONE_BAR} />
                         <TextInput
                             value={amount}
                             onChangeText={setAmount}
                             placeholder="About how much?"
                             placeholderTextColor={T.faint}
                             keyboardType="decimal-pad"
+                            inputAccessoryViewID={DONE_BAR}
                             autoFocus
                             style={[typography.body, { color: T.text, flex: 1, paddingVertical: 0 }]}
                             accessibilityLabel="About how much was missed"

@@ -13,7 +13,7 @@ export default function PullToRefresh({ onRefresh, children, ...props }: Props) 
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
-  const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
+  const spinner = isDark ? "#FFFFFF" : "rgba(15,23,42,0.85)";
   const androidBg = isDark ? "rgba(15,23,42,0.8)" : "rgba(255,255,255,0.9)";
 
   const handleRefresh = useCallback(async () => {

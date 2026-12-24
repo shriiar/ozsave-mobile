@@ -4,6 +4,8 @@
 // or change, stop, restart or delete one. Each payday then shows up on the Income tab
 // asking "did it arrive?".
 import React, { useMemo, useRef, useState } from "react";
+import { confirmSheet } from "@/src/lib/confirmSheet";
+import { tapSuccess, tapRemove } from "@/src/lib/haptics";
 import { Modal, View, Text, Pressable, ScrollView, Platform, KeyboardAvoidingView, Alert, ActivityIndicator } from "react-native";
 
 import { useTheme } from "../../context/ThemeContext";
@@ -12,6 +14,7 @@ import type { Pay, PayFrequency } from "./api";
 import { useAddPay, useDeletePay, useEditPay, useResumePay, useStopPay } from "./hooks/useIncomeApi";
 import { DateRow, SectionHeader, Separator, costFormStyles as styles, useTokens, ymdToday } from "../cost/AddCostModal";
 import { ErrorCard, NameAmountCard, NotesCard, Segmented, SheetHeader, incomeFormStyles as local, validateIncome } from "./AddIncomeModal";
+import { useHeldWhileClosing } from "../../lib/useHeldWhileClosing";
 
 type Props = {
     open: boolean;
@@ -45,7 +48,9 @@ export function dayName(ymd: string) {
     return date.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).replace(",", "");
 }
 
-export default function PayModal({ open, pay, onClose }: Props) {
+export default function PayModal({ open, pay: payProp, onClose }: Props) {
+    // Keep showing this pay while the sheet slides away (it would turn into a new pay otherwise)
+    const pay = useHeldWhileClosing(open, payProp);
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
@@ -93,10 +98,7 @@ export default function PayModal({ open, pay, onClose }: Props) {
     function requestClose() {
         if (saving) return;
         if (!dirty) return onClose();
-        Alert.alert(pay ? "Discard changes?" : "Discard this pay?", "What you've entered will be lost.", [
-            { text: "Keep editing", style: "cancel" },
-            { text: "Discard", style: "destructive", onPress: onClose },
-        ]);
+        confirmSheet({ title: pay ? "Discard changes?" : "Discard this pay?", message: "What you've entered will be lost.", confirmText: "Discard", cancelText: "Keep editing", onConfirm: onClose });
     }
 
     function handleSave() {
@@ -112,23 +114,20 @@ export default function PayModal({ open, pay, onClose }: Props) {
         }
         const common = { name: form.name.trim(), amount: Number(form.amount), notes: form.notes.trim() || null };
         if (!pay) {
-            add.mutate({ ...common, frequency: form.frequency, nextPayday: form.nextPayday }, { onSuccess: onClose, onError: fail });
+            add.mutate({ ...common, frequency: form.frequency, nextPayday: form.nextPayday }, { onSuccess: () => { tapSuccess(); onClose(); }, onError: fail });
             return;
         }
         if (!dirty) return onClose();
         const scheduleChanged = form.frequency !== initial.frequency || form.nextPayday !== initial.nextPayday;
         edit.mutate(
             { id: pay._id, payload: { ...common, ...(scheduleChanged && !stopped ? { frequency: form.frequency, nextPayday: form.nextPayday } : {}) } },
-            { onSuccess: onClose, onError: fail }
+            { onSuccess: () => { tapSuccess(); onClose(); }, onError: fail }
         );
     }
 
     function handleStop() {
         if (!pay) return;
-        Alert.alert(`Stop ${pay.name}?`, "No more paydays after today. Everything so far stays.", [
-            { text: "Cancel", style: "cancel" },
-            { text: "Stop pay", style: "destructive", onPress: () => stop.mutate(pay._id, { onSuccess: onClose, onError: fail }) },
-        ]);
+        confirmSheet({ title: `Stop ${pay.name}?`, message: "No more paydays after today. Everything so far stays.", confirmText: "Stop pay", onConfirm: () => stop.mutate(pay._id, { onSuccess: () => { tapRemove(); onClose(); }, onError: fail }) });
     }
 
     function handleResume() {
@@ -137,15 +136,12 @@ export default function PayModal({ open, pay, onClose }: Props) {
             setError("Pick a next payday from today on.");
             return;
         }
-        resume.mutate({ id: pay._id, nextPayday: form.nextPayday }, { onSuccess: onClose, onError: fail });
+        resume.mutate({ id: pay._id, nextPayday: form.nextPayday }, { onSuccess: () => { tapSuccess(); onClose(); }, onError: fail });
     }
 
     function handleDelete() {
         if (!pay) return;
-        Alert.alert(`Delete ${pay.name}?`, "Pay you've already received stays in your income. Paydays you haven't confirmed are removed.", [
-            { text: "Cancel", style: "cancel" },
-            { text: "Delete", style: "destructive", onPress: () => del.mutate(pay._id, { onSuccess: onClose, onError: fail }) },
-        ]);
+        confirmSheet({ title: `Delete ${pay.name}?`, message: "Pay you've already received stays in your income. Paydays you haven't confirmed are removed.", confirmText: "Delete", onConfirm: () => del.mutate(pay._id, { onSuccess: () => { tapRemove(); onClose(); }, onError: fail }) });
     }
 
     return (

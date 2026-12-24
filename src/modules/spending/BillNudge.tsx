@@ -6,7 +6,7 @@
 //   row:  one row in the pattern page's "Looks like a bill" list
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { typography } from "../../theme/typography";
 import AddBillingModal from "../billing/AddBillingModal";
 import { shortDate } from "../goals/format";

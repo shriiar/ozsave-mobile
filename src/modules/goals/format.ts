@@ -1,7 +1,7 @@
 // src/modules/goals/format.ts
 // How goals read and look: state badges, icons, dates and the plain-English lines under each goal.
 import { useMemo } from "react";
-import type { Ionicons } from "@expo/vector-icons";
+import type { Ionicons } from "@/src/components/Icon";
 import type { Goal, GoalState, GoalSuggestion } from "./api";
 
 export const GOAL_ICONS: { key: string; icon: keyof typeof Ionicons.glyphMap; label: string }[] = [
@@ -146,7 +146,7 @@ export function useStateColors(isDark: boolean) {
             on_track: { fg: isDark ? "#30D158" : "#248A3D", bg: isDark ? "rgba(48,209,88,0.16)" : "rgba(52,199,89,0.14)", bar: isDark ? "#30D158" : "#34C759" },
             tight: { fg: isDark ? "#FFD60A" : "#B45309", bg: isDark ? "rgba(255,214,10,0.14)" : "rgba(255,149,0,0.14)", bar: isDark ? "#FFD60A" : "#FF9500" },
             short: { fg: isDark ? "#FF6961" : "#D70015", bg: isDark ? "rgba(255,105,97,0.16)" : "rgba(255,59,48,0.12)", bar: isDark ? "#FF453A" : "#FF3B30" },
-            past: { fg: isDark ? "rgba(235,235,245,0.6)" : "#6B7280", bg: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)", bar: isDark ? "rgba(235,235,245,0.4)" : "#8E8E93" },
+            past: { fg: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)", bg: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)", bar: isDark ? "rgba(235,235,245,0.4)" : "#8E8E93" },
         }),
         [isDark]
     );

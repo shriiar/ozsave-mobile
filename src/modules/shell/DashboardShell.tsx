@@ -12,7 +12,7 @@ import {
   Platform,
 } from "react-native";
 import { router, usePathname } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 
@@ -376,7 +376,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
 
   // ===== TOKENS =====
   const TOKENS = useMemo(() => {
-    const shellBg = isDark ? "#0a0a0a" : "#F5F7FB";
+    const shellBg = isDark ? "#000000" : "#F5F7FB";
     const glassFallback = isDark ? "rgba(18,18,18,0.92)" : "rgba(255,255,255,0.88)";
     const ring = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)";
 
@@ -396,8 +396,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
         elevation: 10,
       };
 
-    const textPrimary = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-    const textMuted = isDark ? "rgba(148,163,184,0.95)" : "#475569";
+    const textPrimary = isDark ? "#FFFFFF" : "#000000";
+    const textMuted = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
 
     const btnBg = isDark ? "rgba(22,22,22,0.70)" : "rgba(0,0,0,0.05)";
     const btnBgHover = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.10)";
@@ -408,7 +408,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     const itemBg = isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)";
     const divider = isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.08)";
 
-    const dangerText = isDark ? "rgba(254,202,202,0.95)" : "#B91C1C";
+    const dangerText = isDark ? "#FF6961" : "#D70015";
     const dangerBg = "rgba(239,68,68,0.10)";
     const dangerBorder = "rgba(239,68,68,0.25)";
 
@@ -514,6 +514,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
                   <Pressable
                     onPress={closeSheet}
                     hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close"
                     style={({ pressed }) => [
                       styles.smallBtn,
                       { backgroundColor: pressed ? TOKENS.btnBgHover : TOKENS.btnBg },
@@ -585,6 +587,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
                     <Pressable
                       onPress={handleLogout}
                       hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Log out"
                       style={({ pressed }) => [
                         styles.logoutIcon,
                         { backgroundColor: pressed ? TOKENS.dangerBg : "transparent" },
@@ -783,7 +787,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "#4F46E5",
+    backgroundColor: "#5856D6",
     alignItems: "center",
     justifyContent: "center",
   },

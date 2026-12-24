@@ -2,14 +2,21 @@
 // Set a goal ("MacBook, $2,000, by 1 March, I have $300 for it now"), or change or delete one.
 // Editing also changes what you have for it ("Have now"): the app's number, which you can correct.
 import React, { useMemo, useRef, useState } from "react";
+import { confirmSheet } from "@/src/lib/confirmSheet";
+import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
+import { tapSuccess, tapRemove } from "@/src/lib/haptics";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
 import { DateRow, SectionHeader, costFormStyles as styles, useTokens, ymdToday, type Tokens } from "../cost/AddCostModal";
 import { ErrorCard, NameAmountCard, SheetHeader, cleanAmount, incomeFormStyles as local, validateIncome } from "../income/AddIncomeModal";
 import { useAddGoal, useDeleteGoal, useEditGoal, useSetSaved, type Goal } from "./api";
 import { GOAL_ICONS, moneyShort, nearDate } from "./format";
+import { useHeldWhileClosing } from "../../lib/useHeldWhileClosing";
+
+/** Its own name, so another sheet closing never takes this one's Done button away */
+const DONE_BAR = "done-bar-GoalModal";
 
 type Props = {
     open: boolean;
@@ -26,7 +33,9 @@ export function addDaysYmd(ymd: string, days: number) {
     return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 
-export default function GoalModal({ open, goal, onClose }: Props) {
+export default function GoalModal({ open, goal: goalProp, onClose }: Props) {
+    // Keep showing this goal while the sheet slides away (it would turn into "New goal" otherwise)
+    const goal = useHeldWhileClosing(open, goalProp);
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
@@ -66,10 +75,7 @@ export default function GoalModal({ open, goal, onClose }: Props) {
     function requestClose() {
         if (saving) return;
         if (!dirty) return onClose();
-        Alert.alert(goal ? "Discard changes?" : "Discard this goal?", "What you've entered will be lost.", [
-            { text: "Keep editing", style: "cancel" },
-            { text: "Discard", style: "destructive", onPress: onClose },
-        ]);
+        confirmSheet({ title: goal ? "Discard changes?" : "Discard this goal?", message: "What you've entered will be lost.", confirmText: "Discard", cancelText: "Keep editing", onConfirm: onClose });
     }
 
     function handleSave() {
@@ -88,7 +94,7 @@ export default function GoalModal({ open, goal, onClose }: Props) {
         if (!goal) {
             add.mutate(
                 { name: form.name.trim(), target, deadline: form.deadline, saved, icon: form.icon },
-                { onSuccess: onClose, onError: fail }
+                { onSuccess: () => { tapSuccess(); onClose(); }, onError: fail }
             );
             return;
         }
@@ -110,6 +116,7 @@ export default function GoalModal({ open, goal, onClose }: Props) {
                     });
                 // "Have now" changed: it becomes the new starting point
                 if (haveChanged) await setSaved.mutateAsync({ id: goal._id, amount: saved });
+                tapSuccess();
                 onClose();
             } catch (err) {
                 fail(err);
@@ -119,10 +126,7 @@ export default function GoalModal({ open, goal, onClose }: Props) {
 
     function handleDelete() {
         if (!goal) return;
-        Alert.alert(`Delete ${goal.name}?`, "The goal goes away. Your costs and income stay as they are.", [
-            { text: "Cancel", style: "cancel" },
-            { text: "Delete", style: "destructive", onPress: () => del.mutate(goal._id, { onSuccess: onClose, onError: fail }) },
-        ]);
+        confirmSheet({ title: `Delete ${goal.name}?`, message: "The goal goes away. Your costs and income stay as they are.", confirmText: "Delete", onConfirm: () => del.mutate(goal._id, { onSuccess: () => { tapRemove(); onClose(); }, onError: fail }) });
     }
 
     return (
@@ -213,6 +217,7 @@ export default function GoalModal({ open, goal, onClose }: Props) {
                     </ScrollView>
                 </View>
             </KeyboardAvoidingView>
+            <KeyboardDoneBar id={DONE_BAR} />
         </Modal>
     );
 }
@@ -241,6 +246,7 @@ export function AmountRow({ label, value, onChange, disabled, T, autoFocus }: { 
                             placeholder="0.00"
                             placeholderTextColor={T.placeholder}
                             keyboardType="decimal-pad"
+                            inputAccessoryViewID={DONE_BAR}
                             editable={!disabled}
                             autoFocus={autoFocus}
                             style={[styles.amountInput, StyleSheet.absoluteFill, { color: T.text, minWidth: 0 }]}

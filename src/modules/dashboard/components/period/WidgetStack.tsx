@@ -271,7 +271,7 @@ export function WidgetStack({
                   {
                     backgroundColor: activeDot
                       ? (isDark ? "rgba(255,255,255,0.95)" : "rgba(15,23,42,0.92)")
-                      : (isDark ? "rgba(148,163,184,0.35)" : "rgba(100,116,139,0.35)"),
+                      : (isDark ? "rgba(235,235,245,0.3)" : "rgba(60,60,67,0.3)"),
                   },
                 ]}
               />

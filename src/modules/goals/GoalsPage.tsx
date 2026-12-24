@@ -13,9 +13,12 @@
 //   How this works (tap to open): pay in → bills and usual spending out → what's left to goals
 //   Finished goals: closed ones, latest first (tap to remove from the list)
 import React, { useRef, useState } from "react";
+import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { EASE, MOVE_MS, sectionIn, sectionOut, smoothLayout } from "../dashboard/components/period/motion";
+import { RollingNumber } from "../../components/RollingText";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
@@ -111,7 +114,7 @@ export default function GoalsPage() {
         ]);
     }
 
-    const page = isDark ? "#0a0a0a" : "#F6F7FB";
+    const page = isDark ? "#000000" : "#F2F2F7";
 
     // The glass header floats over the page, like on the tabs. Starts at its real size, so nothing jumps.
     const safeTop = useSafeTop();
@@ -199,12 +202,21 @@ export default function GoalsPage() {
                     <Pressable onPress={() => setHowOpen((v) => !v)} style={({ pressed }) => [s.howLink, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
                         <Ionicons name="help-circle-outline" size={16} color={T.muted} />
                         <Text style={[typography.footnote, { color: T.muted }]}>How this works</Text>
-                        <Ionicons name={howOpen ? "chevron-up" : "chevron-down"} size={14} color={T.muted} />
+                        <Chevron open={howOpen} color={T.muted} />
                     </Pressable>
                 ) : null}
-                {goals.length && howOpen ? <MoneyFlow summary={summary} T={T} isDark={isDark} /> : null}
+                {/* Opens and closes with the Dashboard's ease; what's below glides to make room */}
+                {goals.length && howOpen ? (
+                    <Reanimated.View entering={sectionIn} exiting={sectionOut}>
+                        <MoneyFlow summary={summary} T={T} isDark={isDark} />
+                    </Reanimated.View>
+                ) : null}
 
-                {finished.length ? <Finished items={finished} onPress={askRemove} T={T} isDark={isDark} /> : null}
+                {finished.length ? (
+                    <Reanimated.View layout={smoothLayout}>
+                        <Finished items={finished} onPress={askRemove} T={T} isDark={isDark} />
+                    </Reanimated.View>
+                ) : null}
             </ScrollView>
 
             <GoalModal open={editing !== undefined} goal={editing ?? null} onClose={() => setEditing(undefined)} />
@@ -300,9 +312,13 @@ function GoalDetail({
             </Text>
 
             <View style={[s.track, { backgroundColor: softBtn }]}>
-                <View style={[s.fill, { width: `${progressOf(g) * 100}%`, backgroundColor: c.bar }]} />
+                <Reanimated.View layout={smoothLayout} style={[s.fill, { width: `${progressOf(g) * 100}%`, backgroundColor: c.bar }]} />
             </View>
-            {open ? <Text style={[typography.footnote, { color: T.muted, marginTop: 6 }]}>{barLine(g)}</Text> : null}
+            {open ? (
+                <View style={{ marginTop: 6 }}>
+                    <RollingNumber value={g.saved} text={barLine(g)} height={18} style={[typography.footnote, { color: T.muted }]} />
+                </View>
+            ) : null}
 
             {g.state === "short" ? (
                 <View style={[s.block, { borderTopColor: T.separator }]}>
@@ -529,3 +545,18 @@ const s = StyleSheet.create({
     finishedSep: { position: "absolute", top: 0, left: 44, right: 0, height: StyleSheet.hairlineWidth },
     finishedIcon: { width: 32, height: 32, borderRadius: 9, alignItems: "center", justifyContent: "center" },
 });
+
+/** A chevron that turns to point up while open, instead of swapping icons */
+function Chevron({ open, color }: { open: boolean; color: string }) {
+    const turn = useSharedValue(open ? 1 : 0);
+    React.useEffect(() => {
+        turn.value = withTiming(open ? 1 : 0, { duration: MOVE_MS, easing: EASE });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open]);
+    const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 180}deg` }] }));
+    return (
+        <Reanimated.View style={style}>
+            <Ionicons name="chevron-down" size={14} color={color} />
+        </Reanimated.View>
+    );
+}

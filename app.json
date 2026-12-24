@@ -30,7 +30,12 @@
         "CFBundleDisplayName": "OzSave",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "usesAppleSignIn": true
+      "usesAppleSignIn": true,
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.shriiar.ozsave"
+        ]
+      }
     },
     "android": {
       "package": "com.shriiar.ozsave",
@@ -91,7 +96,9 @@
         }
       ],
       "./plugins/withSceneLifecycle",
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      "@bacons/apple-targets",
+      "./plugins/withSiriShortcuts"
     ],
     "extra": {
       "eas": {

@@ -4,10 +4,11 @@
 // of the button: Make admin, Remove from house. Tap outside to cancel.
 // useMemberActions holds what those do: the checks, the confirmations, and the "Before you can remove" list.
 import React, { useState } from "react";
+import { tapRemove } from "@/src/lib/haptics";
 import { ActivityIndicator, Alert, View } from "react-native";
 import { MenuView } from "@react-native-menu/menu";
 import Toast from "react-native-toast-message";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { queryClient } from "../../lib/queryClient";
@@ -60,7 +61,7 @@ export function useMemberActions() {
             await refreshUser().catch(() => {});
             // Their bills may have been deleted and splits changed: every screen reloads next time it shows
             queryClient.invalidateQueries();
-            Toast.show({ type: "success", text1: `${m.name || "They"} was removed from the house`, position: "top" });
+            tapRemove(); // they leave the list, so no pop-up needed
         } catch (err: any) {
             // Otherwise the server says why (money still to settle), so show it in full
             Alert.alert(`Can't remove ${m.name || "them"} yet`, errText(err));

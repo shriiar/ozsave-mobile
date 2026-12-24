@@ -9,9 +9,11 @@
     "web": "expo start --web",
     "test:receipt": "rm -rf .test-build && tsc -p tests/receipt && node --test .test-build/tests/receipt/",
     "test:voice": "rm -rf .test-build-voice && tsc -p tests/voice && node --test .test-build-voice/tests/voice/",
-    "postinstall": "patch-package"
+    "postinstall": "patch-package",
+    "build:siri-reader": "npx --yes esbuild@0.28.2 src/modules/siri/readerEntry.ts --bundle --format=iife --target=es2019 --legal-comments=none --outfile=plugins/siri/siri-reader.js"
   },
   "dependencies": {
+    "@bacons/apple-targets": "^5.0.0",
     "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "^2.2.0",
     "@react-native-community/datetimepicker": "8.6.0",
@@ -33,6 +35,7 @@
     "expo-constants": "~55.0.7",
     "expo-device": "~55.0.21",
     "expo-font": "~55.0.4",
+    "expo-haptics": "~55.0.18",
     "expo-image-picker": "~55.0.24",
     "expo-linear-gradient": "~55.0.8",
     "expo-linking": "~55.0.7",

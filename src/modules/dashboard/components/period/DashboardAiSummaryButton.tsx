@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../../../components/Glass";
 import { useTheme } from "@/src/context/ThemeContext";
 
@@ -19,7 +19,7 @@ export default function DashboardAiSummaryButton({
   const T = useMemo(() => {
     return {
       border: isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)",
-      text: isDark ? "rgba(255,255,255,0.92)" : "#0F172A",
+      text: isDark ? "#FFFFFF" : "#000000",
       mutedBg: isDark ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.72)",
     };
   }, [isDark]);

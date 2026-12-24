@@ -22,7 +22,7 @@ export default AppTabsLayout;
 //       <Stack
 //         screenOptions={{
 //           headerShown: false,
-//           contentStyle: { backgroundColor: resolvedTheme === "dark" ? "#0a0a0a" : "#ffffff" },
+//           contentStyle: { backgroundColor: resolvedTheme === "dark" ? "#000000" : "#ffffff" },
 //         }}
 //       />
 //     </DashboardShell>

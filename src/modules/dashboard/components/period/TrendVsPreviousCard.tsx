@@ -62,7 +62,7 @@ export function TrendVsPreviousCard({ previousLabel, summary, comparison }: Prop
             goodBg: isDark ? "rgba(48,209,88,0.18)" : "rgba(52,199,89,0.14)",
             goodFg: isDark ? "#30D158" : "#1B7A35",
             badBg: isDark ? "rgba(255,69,58,0.18)" : "rgba(255,59,48,0.12)",
-            badFg: isDark ? "#FF6961" : "#C4161C",
+            badFg: isDark ? "#FF6961" : "#D70015",
             sameBg: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)",
         }),
         [isDark]

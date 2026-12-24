@@ -9,7 +9,7 @@ import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } f
 import Toast, { type ToastConfigParams } from "react-native-toast-message";
 import { BlurView } from "expo-blur";
 import { SymbolView, type SFSymbol } from "expo-symbols";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { typography } from "../theme/typography";
 
 type Kind = "success" | "error" | "info";

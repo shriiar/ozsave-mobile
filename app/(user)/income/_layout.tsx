@@ -10,7 +10,7 @@ export default function IncomeStackLayout() {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     // Same page colour as the Income screen, so nothing white shows behind a page sliding away
-    const page = isDark ? "#0a0a0a" : "#F2F2F7";
+    const page = isDark ? "#000000" : "#F2F2F7";
     return (
         <View style={{ flex: 1, backgroundColor: page }}>
             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: page } }}>

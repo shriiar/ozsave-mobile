@@ -5,12 +5,14 @@
 import React, { memo, useEffect, useMemo, useState } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
 import { accentColor } from "../../../../theme/accent";
 import type { BillingSavingsPlanner, BillOccurrence } from "../../api";
 import { Expandable } from "../../../cost/AddCostModal";
+import { RollingText, useRollDirection } from "../../../../components/RollingText";
+import { MOVE_MS } from "./motion";
 
 /** Chevron that turns with the same 280ms ease in-out as the list it opens. */
 function Chevron({ open, closedDeg, color }: { open: boolean; closedDeg: number; color: string }) {
@@ -125,6 +127,19 @@ export const BillingSavingsPlannerCard = memo(function BillingSavingsPlannerCard
         [data?.bills?.ran]
     );
 
+    // The main amount rolls to its new value when you change the dates, like the summary card's. Changing
+    // months often slides this card up or down the page, so the old amount stays until the card has
+    // settled and only then rolls; rolling during the slide can't be seen.
+    const newValue = data ? (monthKind(data.month) === "past" ? data.totals.ran : data.totals.upcoming) : null;
+    const [settledValue, setSettledValue] = useState(newValue);
+    useEffect(() => {
+        if (newValue === null || newValue === settledValue) return;
+        const t = setTimeout(() => setSettledValue(newValue), settledValue === null ? 0 : MOVE_MS);
+        return () => clearTimeout(t);
+    }, [newValue, settledValue]);
+    const shownValue = settledValue ?? newValue ?? 0;
+    const heroDir = useRollDirection(shownValue);
+
     if (!data) return null;
 
     const kind = monthKind(data.month);
@@ -136,7 +151,6 @@ export const BillingSavingsPlannerCard = memo(function BillingSavingsPlannerCard
     // Hero: what's left for this or a future month; what was paid for a past month
     const heroLabel =
         kind === "past" ? `Paid in ${month}` : kind === "future" ? `Due in ${month}` : `Left to pay in ${month}`;
-    const heroValue = kind === "past" ? totals.ran : totals.upcoming;
     const heroSub =
         kind === "future"
             ? `${upcoming.length} ${upcoming.length === 1 ? "bill" : "bills"}`
@@ -155,7 +169,9 @@ export const BillingSavingsPlannerCard = memo(function BillingSavingsPlannerCard
             <View style={[styles.card, { backgroundColor: T.card }]}>
                 <View style={styles.hero}>
                     <Text style={[typography.footnote, { color: T.muted }]}>{heroLabel}</Text>
-                    <Text style={[styles.heroValue, { color: T.text }]}>{money(heroValue)}</Text>
+                    <View style={styles.heroValueGap}>
+                        <RollingText text={money(shownValue)} height={34} dir={heroDir} style={[styles.heroValue, { color: T.text }]} />
+                    </View>
                     {!noBills ? <Text style={[typography.footnote, { color: T.muted }]}>{heroSub}</Text> : null}
                     {!noBills && kind !== "future" ? (
                         <View style={[styles.track, { backgroundColor: T.track }]}>
@@ -297,7 +313,8 @@ const styles = StyleSheet.create({
     listCard: { paddingVertical: 2 },
 
     hero: { paddingTop: 14, paddingBottom: 14 },
-    heroValue: { fontSize: 28, lineHeight: 34, fontWeight: "700", fontVariant: ["tabular-nums"], marginTop: 1 },
+    heroValue: { fontSize: 28, lineHeight: 34, fontWeight: "700", fontVariant: ["tabular-nums"] },
+    heroValueGap: { marginTop: 1 },
     track: { height: 6, borderRadius: 3, marginTop: 10, overflow: "hidden" },
     fill: { height: "100%", borderRadius: 3 },
 

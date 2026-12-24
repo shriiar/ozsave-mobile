@@ -10,7 +10,8 @@
 import { keywordCategory, storeInText, type StoreInfo } from "../receipt/localParser";
 import { COST_NAME_MAX, COST_NAME_MIN } from "../receipt/normalize";
 import { COST_CATEGORIES } from "../receipt/types";
-import { readName, similarity } from "./names";
+import { isThing } from "./everyday";
+import { isFirstName, nearlySame, readName, similarity } from "./names";
 
 export { similarity };
 
@@ -378,6 +379,8 @@ function findDate(t: string, today: Date): { date: string | null; spans: Span[] 
 
 /* ---------- 5. people ---------- */
 
+/** "paid by card" isn't someone called Card */
+const PAY_WITH = new Set(["card", "cash", "credit", "debit", "eftpos", "bank", "transfer", "phone", "paypal", "apple", "google", "visa", "mastercard"]);
 const STOP_AFTER_NAME = new Set(["and", "&", ",", "me", "us"]);
 /** Pointing back at the people already named: "share with both of them" */
 const BACK_REFERENCE = /^(?:both of (?:them|us)|them both|both|them|the two of (?:them|us)|those two|the both of them)\b/;
@@ -396,20 +399,28 @@ function findPeople(
   if (!others.length) return { split: null, paidBy: null, unknownNames, guesses, spans }; // no one to split with
 
   /** A spoken word that is surely someone in the house (first name, a close mishearing, or "me") */
-  const who = (word: string): string | null => {
+  const who = (word: string, afterFor = false): string | null => {
     const w = word.replace(/'s$/, "");
     if (["me", "myself", "i"].includes(w)) return me;
     if (w.length < 2) return null;
-    return readName(w, others).id;
+    const { id } = readName(w, others);
+    const name = others.find((m) => m.id === id)?.name ?? "";
+    if (!id || isFirstName(w, name)) return id;
+    // "for petrol", "with lime": a thing that only sounds like someone. After "for" it's as often a thing, so a
+    // rough match is asked about instead.
+    return isThing(w) || (afterFor && !nearlySame(w, name)) ? null : id;
   };
   /** A word in a name's place that isn't surely anyone: who it might be ("Nuro" -> Nirob) */
-  const guess = (word: string, role: NameGuess["role"], onlyIfClose = false): boolean => {
+  const guess = (word: string, role: NameGuess["role"], onlyIfClose = false, surelyPerson = false): boolean => {
     const w = word.replace(/'s$/, "");
-    if (w.length < 2 || FILLER.has(w) || !/^[a-z']+$/.test(w)) return false;
+    if (w.length < 2 || FILLER.has(w) || PAY_WITH.has(w) || !/^[a-z']+$/.test(w)) return false;
     const read = readName(w, others);
+    // "split with bin" is most likely Ben misheard, so ask; anywhere else a thing is a thing
+    if (isThing(w) && !(surelyPerson && read.close) && !(surelyPerson && read.id)) return false;
     // After "and", a word may just be the next thing ("with Liam and chips"): only when it sounds like someone
-    if (!read.suggestions.length || (onlyIfClose && !read.close)) return false;
-    const options = read.suggestions;
+    if (onlyIfClose && !read.close) return false;
+    const options = read.suggestions.length ? read.suggestions : read.id ? [read.id] : [];
+    if (!options.length) return false;
     unknownNames.push(cap(w));
     guesses.push({ heard: cap(w), role, options });
     return true;
@@ -423,7 +434,7 @@ function findPeople(
   if (m && who(m[1])) {
     paidBy = who(m[1]);
     spans.push({ start: m.index!, end: m.index! + m[0].length });
-  } else if (m && guess(m[1], "paidBy")) {
+  } else if (m && guess(m[1], "paidBy", false, true)) {
     spans.push({ start: m.index!, end: m.index! + m[0].length });
   } else {
     for (const pm of t.matchAll(/\b([a-z']+) (?:paid|bought it|got it|covered it)\b/g)) {
@@ -462,11 +473,11 @@ function findPeople(
           if (raw !== word) break;
           continue;
         }
-        const id = who(word);
+        const id = who(word, strict);
         if (id) ids.push(id);
         // "split with Tom", "with Priya and Nuro": a name's place, but not surely anyone
         else if ((k === 0 && firstIsName) || (k > 0 && STOP_AFTER_NAME.has(toks[k - 1]?.replace(/[,.;!?]+$/, "")))) {
-          if (!guess(word, "split", strict || k > 0)) break;
+          if (!guess(word, "split", strict || k > 0, k === 0 && firstIsName && !strict)) break;
           unknown.push(word);
         } else break;
         used = k + 1;

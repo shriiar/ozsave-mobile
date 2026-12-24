@@ -3,6 +3,10 @@
 // Add a repeating bill, in the same grouped layout as Add Cost / Add Income (built from their pieces):
 //   BILL: name, amount, category  ·  REPEATS: how often, first due, end date  ·  WHO PAYS: payer, shared by  ·  notes
 import React, { useMemo, useRef, useState } from "react";
+import { confirmSheet } from "@/src/lib/confirmSheet";
+import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
+import { tapSuccess } from "@/src/lib/haptics";
+import { FadeSwapText, SlidingSegments } from "../../components/SlidingSegments";
 import {
     Modal,
     View,
@@ -18,7 +22,7 @@ import {
     StyleSheet,
     Keyboard,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../components/Glass";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
@@ -41,10 +45,23 @@ import {
     type Tokens,
 } from "../cost/AddCostModal";
 
+/** Its own name, so another sheet closing never takes this one's Done button away */
+const DONE_BAR = "done-bar-AddBillingModal";
+
 type Member = { _id: string; name: string; email: string };
 
-/** Filled in ahead: "Add it as a bill?" from a cost logged every month */
-export type BillPreset = { name: string; amount: number; category: string; startDate: string };
+/**
+ * Filled in ahead: "Add it as a bill?" from a cost logged every month, or a sentence said to Siri ("Add a bill
+ * in OzSave": `heard` is what was said, shown above the form, and whatever wasn't understood is left empty).
+ */
+export type BillPreset = {
+    name: string;
+    amount: number | null;
+    category: string;
+    startDate: string;
+    frequency?: Frequency;
+    heard?: string;
+};
 
 type Props = {
     open: boolean;
@@ -130,24 +147,18 @@ export function FrequencySwitch({
     isDark: boolean;
     T: Tokens;
 }) {
+    // The highlight slides to the option you tap (the Dashboard's ease), see SlidingSegments
     return (
-        <View style={[local.segment, { backgroundColor: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)" }]}>
-            {FREQUENCY_OPTIONS.map((o) => {
-                const active = value === o.key;
-                return (
-                    <Pressable
-                        key={o.key}
-                        disabled={disabled}
-                        onPress={() => onChange(o.key)}
-                        style={[local.segmentItem, active ? [local.segmentActive, { backgroundColor: isDark ? "#636366" : "#FFFFFF" }] : null]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                    >
-                        <Text style={[typography.footnoteEmphasized, { color: T.text, fontWeight: active ? "600" : "400" }]}>{o.label}</Text>
-                    </Pressable>
-                );
-            })}
-        </View>
+        <SlidingSegments
+            options={FREQUENCY_OPTIONS.map((o) => ({ value: o.key, label: o.label }))}
+            value={value}
+            onChange={onChange}
+            disabled={disabled}
+            trackStyle={{ ...local.segment, backgroundColor: isDark ? "rgba(118,118,128,0.24)" : "rgba(118,118,128,0.12)" }}
+            thumbStyle={{ ...local.segmentActive, borderRadius: 7, backgroundColor: isDark ? "#636366" : "#FFFFFF" }}
+            itemStyle={{ paddingVertical: 7 }}
+            labelStyle={(active) => [typography.footnoteEmphasized, { color: T.text, fontWeight: active ? "600" : "400" }]}
+        />
     );
 }
 
@@ -182,9 +193,9 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
         const today = ymdToday();
         return {
             name: preset?.name.slice(0, 20) ?? "",
-            amount: preset ? preset.amount.toFixed(2) : "",
+            amount: preset?.amount != null ? preset.amount.toFixed(2) : "",
             category: preset?.category ?? "",
-            frequency: "monthly",
+            frequency: preset?.frequency ?? "monthly",
             startDate: preset?.startDate ?? today,
             hasEnd: false,
             endDate: addMonths(today, 12),
@@ -241,10 +252,7 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
             onClose();
             return;
         }
-        Alert.alert("Discard this bill?", "What you've entered will be lost.", [
-            { text: "Keep editing", style: "cancel" },
-            { text: "Discard", style: "destructive", onPress: onClose },
-        ]);
+        confirmSheet({ title: "Discard this bill?", message: "What you've entered will be lost.", confirmText: "Discard", cancelText: "Keep editing", onConfirm: onClose });
     }
 
     function handleSave() {
@@ -268,7 +276,7 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
                 notes: form.notes.trim() || undefined,
             } as any,
             {
-                onSuccess: () => onClose(),
+                onSuccess: () => { tapSuccess(); onClose(); },
                 onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Failed to save bill"),
             }
         );
@@ -282,7 +290,7 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
                 <View style={[styles.modal, { backgroundColor: T.page }]}>
                     {/* Header */}
                     <View style={styles.header}>
-                        <Pressable onPress={requestClose} disabled={saving} hitSlop={10}>
+                        <Pressable onPress={requestClose} disabled={saving} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
                             <GlassView isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
                                 <Ionicons name="close" size={18} color={T.text} />
                             </GlassView>
@@ -302,6 +310,15 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
                     </View>
 
                     <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+                        {/* Siri: what was heard, so a wrong word is easy to spot */}
+                        {preset?.heard ? (
+                            <View style={local.heardRow}>
+                                <Ionicons name="mic-outline" size={14} color={T.muted} />
+                                <Text style={[typography.footnote, { color: T.muted, flex: 1 }]}>
+                                    Siri heard “{preset.heard}”. Check it before you save.
+                                </Text>
+                            </View>
+                        ) : null}
                         {/* Name, amount, category */}
                         <SectionHeader title="BILL" T={T} />
                         <View style={[styles.card, { backgroundColor: T.card }, billHasError ? { borderWidth: 1, borderColor: T.dangerSoft } : null]}>
@@ -326,6 +343,7 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
                                         placeholder="0.00"
                                         placeholderTextColor={shown.amount ? T.danger : T.placeholder}
                                         keyboardType="decimal-pad"
+                                        inputAccessoryViewID={DONE_BAR}
                                         editable={!saving}
                                         style={[styles.amountInput, { color: T.text }]}
                                     />
@@ -371,9 +389,10 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
                                 <FieldError message={shown.endDate} T={T} style={{ paddingTop: 0 }} />
                             </Expandable>
                         </View>
-                        <Text style={[typography.footnote, local.footnote, { color: T.muted }]}>
-                            {repeatSummary(form.frequency, form.startDate, form.hasEnd, form.endDate)}
-                        </Text>
+                        <FadeSwapText
+                            style={[typography.footnote, local.footnote, { color: T.muted }]}
+                            text={repeatSummary(form.frequency, form.startDate, form.hasEnd, form.endDate)}
+                        />
 
                         {/* Who pays it and who shares it: just yours unless "Split with housemates" is on */}
                         {!canShare ? (
@@ -457,6 +476,7 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
                     </ScrollView>
                 </View>
             </KeyboardAvoidingView>
+            <KeyboardDoneBar id={DONE_BAR} />
         </Modal>
     );
 }
@@ -464,6 +484,7 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
 export const billFormStyles = StyleSheet.create({
     fullRow: { paddingHorizontal: 16 },
     switchWrap: { paddingHorizontal: 16, paddingVertical: 10 },
+    heardRow: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingHorizontal: 16, paddingBottom: 8 },
     footnote: { paddingHorizontal: 16, marginTop: -6 },
     segment: { flexDirection: "row", borderRadius: 9, padding: 2 },
     segmentItem: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 7, borderRadius: 7 },

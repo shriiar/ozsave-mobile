@@ -6,7 +6,7 @@
 import React, { useMemo, useState } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
 import { accentColor } from "../../../../theme/accent";
@@ -41,7 +41,8 @@ type Props = {
 
 const PREVIEW_COUNT = 5;
 
-// iOS system colours (dark variants are a touch brighter), one per category so a
+// iOS system colours (dark variants are a touch brighter), one per category (Apple has 13, so Personal care
+// shares pink with Health and Travel shares indigo with Subscriptions; their icons differ) so a
 // category keeps its colour whatever else is in the period. Shared with the spending pattern.
 export const CAT: Record<string, { icon: keyof typeof Ionicons.glyphMap; light: string; dark: string }> = {
     groceries: { icon: "cart-outline", light: "#34C759", dark: "#30D158" },
@@ -55,9 +56,9 @@ export const CAT: Record<string, { icon: keyof typeof Ionicons.glyphMap; light: 
     entertainment: { icon: "film-outline", light: "#AF52DE", dark: "#BF5AF2" },
     education: { icon: "school-outline", light: "#00C7BE", dark: "#63E6E2" },
     subscriptions: { icon: "repeat-outline", light: "#5856D6", dark: "#5E5CE6" },
-    personal_care: { icon: "sparkles-outline", light: "#FF6482", dark: "#FF6482" },
+    personal_care: { icon: "sparkles-outline", light: "#FF2D55", dark: "#FF375F" }, // Apple pink, like Health (the icon tells them apart)
     insurance: { icon: "shield-checkmark-outline", light: "#007AFF", dark: "#0A84FF" },
-    travel: { icon: "airplane-outline", light: "#8E6FF7", dark: "#9D84FF" },
+    travel: { icon: "airplane-outline", light: "#5856D6", dark: "#5E5CE6" }, // Apple indigo, like Subscriptions (the icon tells them apart)
 };
 export const FALLBACK = { icon: "pricetag-outline" as const, light: "#8E8E93", dark: "#98989D" };
 
@@ -136,6 +137,7 @@ export function CategorySectionCard(props: Props) {
                 category,
                 ...(props.periodFrom ? { from: props.periodFrom } : {}),
                 ...(props.periodTo ? { to: props.periodTo } : {}),
+                opened: String(Date.now()),
             },
         });
 

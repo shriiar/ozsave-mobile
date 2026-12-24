@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { tapSelection } from "@/src/lib/haptics";
 import { View, Text, StyleSheet, Animated, PanResponder } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { LargeTitleHeader } from "../../../../components/LargeTitleHeader";
@@ -36,7 +37,7 @@ export function DashboardHeader(props: {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
-  const textPrimary = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
+  const textPrimary = isDark ? "#FFFFFF" : "#000000";
   const hairline = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)";
   // iOS segmented control: a raised neutral thumb, no brand colour (orange is kept for actions)
   const thumbColor = isDark ? "#636366" : "#FFFFFF";
@@ -106,12 +107,16 @@ export function DashboardHeader(props: {
         const segW = trackWidthRef.current / RANGE_TABS.length;
         thumbX.setValue(Math.min(trackWidthRef.current - segW, Math.max(0, x - segW / 2)));
         lastIndexRef.current = indexFromX(x);
+        if (lastIndexRef.current !== activeIndexRef.current) tapSelection();
       },
       onPanResponderMove: (evt) => {
         const x = evt.nativeEvent.locationX - SEGMENT_PADDING;
         const segW = trackWidthRef.current / RANGE_TABS.length;
         thumbX.setValue(Math.min(trackWidthRef.current - segW, Math.max(0, x - segW / 2)));
-        lastIndexRef.current = indexFromX(x);
+        // A tick each time the finger crosses into another option, like Apple's own switch
+        const i = indexFromX(x);
+        if (i !== lastIndexRef.current) tapSelection();
+        lastIndexRef.current = i;
       },
       onPanResponderRelease: commit,
       onPanResponderTerminate: commit,

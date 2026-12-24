@@ -4,8 +4,10 @@
 //   name, amount   ·   date   ·   notes
 // Whether it's received doesn't change here: waiting ones are confirmed from their card.
 import React, { useRef, useState } from "react";
+import { confirmSheet } from "@/src/lib/confirmSheet";
+import { tapSuccess } from "@/src/lib/haptics";
 import { Modal, View, Text, ScrollView, Platform, KeyboardAvoidingView, ActivityIndicator, Alert } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useQuery } from "@tanstack/react-query";
 
 import { useTheme } from "../../context/ThemeContext";
@@ -14,6 +16,7 @@ import { IncomeApi, type FullIncome } from "./api";
 import { useUpdateIncome } from "./hooks/useIncomeApi";
 import { DateRow, SectionHeader, costFormStyles as styles, useTokens, ymdFromDate, ymdToday } from "../cost/AddCostModal";
 import { ErrorCard, NameAmountCard, NotesCard, SheetHeader, incomeFormStyles as local, validateIncome } from "./AddIncomeModal";
+import { SheetFormFade, SheetLoading } from "../../components/SheetLoading";
 
 type Props = {
     open: boolean;
@@ -54,11 +57,14 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
         staleTime: 0,
         gcTime: 0,
     });
-    const loading = !isError && (isLoading || (!income && !!incomeId));
+    // Ready once the form has been filled from this income (not just when it arrives)
+    const [ready, setReady] = useState(false);
+    const loading = !isError && (!ready || isLoading);
 
     // Opening: clear the last income straight away so it never flashes
     React.useEffect(() => {
         if (!open) return;
+        setReady(false);
         setForm(EMPTY);
         setInitialForm(EMPTY);
         setShowErrors(false);
@@ -77,6 +83,7 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
         };
         setForm(loaded);
         setInitialForm(loaded);
+        setReady(true);
     }, [open, income]);
 
     function set<K extends keyof FormState>(field: K, value: FormState[K]) {
@@ -95,10 +102,7 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
             onClose();
             return;
         }
-        Alert.alert("Discard changes?", "Your changes will be lost.", [
-            { text: "Keep editing", style: "cancel" },
-            { text: "Discard", style: "destructive", onPress: onClose },
-        ]);
+        confirmSheet({ title: "Discard changes?", message: "Your changes will be lost.", confirmText: "Discard", cancelText: "Keep editing", onConfirm: onClose });
     }
 
     function handleSave() {
@@ -129,7 +133,7 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
                 },
             },
             {
-                onSuccess: () => onClose(),
+                onSuccess: () => { tapSuccess(); onClose(); },
                 onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Couldn't save. Try again."),
             }
         );
@@ -150,11 +154,9 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
                             <Text style={[typography.subheadline, { color: T.muted, textAlign: "center" }]}>Couldn't load this. Close and try again.</Text>
                         </View>
                     ) : loading ? (
-                        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10 }}>
-                            <ActivityIndicator color={T.accent} />
-                            <Text style={[typography.footnote, { color: T.muted }]}>Loading…</Text>
-                        </View>
+                        <SheetLoading label="Loading…" color={T.accent} textColor={T.muted} />
                     ) : (
+                        <SheetFormFade>
                         <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
                             <SectionHeader title="MONEY" T={T} />
                             <NameAmountCard
@@ -185,6 +187,7 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
 
                             <ErrorCard message={error} T={T} />
                         </ScrollView>
+                        </SheetFormFade>
                     )}
                 </View>
             </KeyboardAvoidingView>

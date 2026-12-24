@@ -3,9 +3,10 @@
 // Income filters in the same grouped style as the cost filter (built from the same pieces):
 //   SHOW: date range · SORT segments (the list is income you've received)
 import React from "react";
+import { SlidingSegments } from "../../components/SlidingSegments";
 import { Modal, Pressable, ScrollView, Text, View, StyleSheet } from "react-native";
 import { GlassView } from "../../components/Glass";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "@/src/context/ThemeContext";
 import { DateRangePicker } from "@/src/components/DateRangePicker";
 import { typography } from "@/src/theme/typography";
@@ -78,7 +79,7 @@ export default function IncomeFilterModal({ open, draft, setDraft, onApply, onCl
             <View style={[costFormStyles.modal, { backgroundColor: T.page }]}>
                 {/* Header */}
                 <View style={costFormStyles.header}>
-                    <Pressable onPress={onClose} hitSlop={10}>
+                    <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
                         <GlassView isInteractive colorScheme={isDark ? "dark" : "light"} style={costFormStyles.closeBtn}>
                             <Ionicons name="close" size={18} color={T.text} />
                         </GlassView>
@@ -141,20 +142,15 @@ export default function IncomeFilterModal({ open, draft, setDraft, onApply, onCl
                     <SectionHeader title="SORT BY" T={T} />
                     <View style={[costFormStyles.card, { backgroundColor: T.card }]}>
                         <View style={styles.segmentRow}>
-                            <View style={[styles.segment, { backgroundColor: T.chip }]}>
-                                {SORT_OPTIONS.map((o) => {
-                                    const active = draft.sortBy === o.key;
-                                    return (
-                                        <Pressable
-                                            key={o.key}
-                                            onPress={() => set({ sortBy: o.key })}
-                                            style={[styles.segmentItem, active ? { backgroundColor: T.accentSoft } : null]}
-                                        >
-                                            <Text style={[typography.footnoteEmphasized, { color: active ? T.accent : T.text }]}>{o.label}</Text>
-                                        </Pressable>
-                                    );
-                                })}
-                            </View>
+                            <SlidingSegments
+                                options={SORT_OPTIONS.map((o) => ({ value: o.key, label: o.label }))}
+                                value={draft.sortBy}
+                                onChange={(v) => set({ sortBy: v })}
+                                trackStyle={{ ...styles.segment, backgroundColor: T.chip }}
+                                thumbStyle={{ borderRadius: 8, backgroundColor: T.accentSoft }}
+                                itemStyle={{ paddingVertical: 7 }}
+                                labelStyle={(active) => [typography.footnoteEmphasized, { color: active ? T.accent : T.text }]}
+                            />
                         </View>
                         <Separator T={T} />
                         {([-1, 1] as SortOrder[]).map((order, i) => {

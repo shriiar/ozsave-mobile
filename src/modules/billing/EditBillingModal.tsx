@@ -7,6 +7,10 @@
 // Only what changed is sent for the dates: the server wants a new next charge or end date to be in the
 // future, so sending back an unchanged "due today" date would fail the save.
 import React, { useMemo, useRef, useState } from "react";
+import { confirmSheet } from "@/src/lib/confirmSheet";
+import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
+import { tapSuccess } from "@/src/lib/haptics";
+import { useHeldWhileClosing } from "@/src/lib/useHeldWhileClosing";
 import {
     Modal,
     View,
@@ -21,8 +25,9 @@ import {
     Switch,
     Keyboard,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../components/Glass";
+import { SheetFormFade, SheetLoading } from "../../components/SheetLoading";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useBilling, useUpdateBilling } from "./hooks/useBillingApi";
@@ -45,6 +50,9 @@ import {
     ymdToday,
 } from "../cost/AddCostModal";
 import { FREQUENCY_OPTIONS, addMonths, billFormStyles as local, money, niceDate, type Frequency } from "./AddBillingModal";
+
+/** Its own name, so another sheet closing never takes this one's Done button away */
+const DONE_BAR = "done-bar-EditBillingModal";
 
 type Member = { _id: string; name: string; email: string };
 
@@ -155,6 +163,11 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
     const [showErrors, setShowErrors] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const scrollRef = useRef<ScrollView>(null);
+    // Filled from this bill since the sheet opened (so a bill shown last time never flashes)
+    const [ready, setReady] = useState(false);
+    React.useEffect(() => {
+        if (open) setReady(false);
+    }, [open, billingId]);
 
     // Load the bill each time the sheet opens
     React.useEffect(() => {
@@ -182,6 +195,7 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
         setNotesOpen(!!loaded.notes);
         setShowErrors(false);
         setError(null);
+        setReady(true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, billing]);
 
@@ -201,7 +215,8 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
         );
     }
 
-    const loaded = !!billing && !!form.startDate;
+    // Held while the sheet slides away, so it leaves with the form in it rather than empty
+    const loaded = useHeldWhileClosing(open, ready && !!billing && !!form.startDate);
     const dirty = JSON.stringify(form) !== JSON.stringify(initial);
     const errors = validate(form, initial, solo);
     const shown: Errors = showErrors ? errors : {};
@@ -216,10 +231,7 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
             onClose();
             return;
         }
-        Alert.alert("Discard changes?", "Your changes to this bill will be lost.", [
-            { text: "Keep editing", style: "cancel" },
-            { text: "Discard", style: "destructive", onPress: onClose },
-        ]);
+        confirmSheet({ title: "Discard changes?", message: "Your changes to this bill will be lost.", confirmText: "Discard", cancelText: "Keep editing", onConfirm: onClose });
     }
 
     function handleSave() {
@@ -253,7 +265,7 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
         }
 
         update.mutate({ id: billingId, payload } as any, {
-            onSuccess: () => onClose(),
+            onSuccess: () => { tapSuccess(); onClose(); },
             onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Failed to update bill"),
         });
     }
@@ -266,7 +278,7 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
                 <View style={[styles.modal, { backgroundColor: T.page }]}>
                     {/* Header */}
                     <View style={styles.header}>
-                        <Pressable onPress={requestClose} disabled={saving} hitSlop={10}>
+                        <Pressable onPress={requestClose} disabled={saving} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
                             <GlassView isInteractive={!saving} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
                                 <Ionicons name="close" size={18} color={T.text} />
                             </GlassView>
@@ -286,11 +298,9 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
                     </View>
 
                     {!loaded ? (
-                        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10 }}>
-                            {isLoading || !billing ? <ActivityIndicator color={T.muted} /> : null}
-                            <Text style={[typography.footnote, { color: T.muted }]}>Loading bill…</Text>
-                        </View>
+                        <SheetLoading label="Loading bill…" color={T.muted} textColor={T.muted} />
                     ) : (
+                        <SheetFormFade>
                         <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
                             {/* Name, amount, category */}
                             <SectionHeader title="BILL" T={T} />
@@ -316,6 +326,7 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
                                             placeholder="0.00"
                                             placeholderTextColor={shown.amount ? T.danger : T.placeholder}
                                             keyboardType="decimal-pad"
+                                            inputAccessoryViewID={DONE_BAR}
                                             editable={!saving}
                                             style={[styles.amountInput, { color: T.text }]}
                                         />
@@ -482,9 +493,11 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
                                 </View>
                             ) : null}
                         </ScrollView>
+                        </SheetFormFade>
                     )}
                 </View>
             </KeyboardAvoidingView>
+            <KeyboardDoneBar id={DONE_BAR} />
         </Modal>
     );
 }

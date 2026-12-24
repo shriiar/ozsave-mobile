@@ -5,6 +5,7 @@ import { usePeriodDashboard, useDashboardBalances, dashboardKeys } from "../hook
 import { DashboardApi } from "../api";
 import { loadErrorDetail } from "../../../lib/loadError";
 import { anchorForRangeSwitch, periodBounds, shiftAnchor, todayYmd, type RangeKey } from "../period";
+import { useWidgetSync } from "../../widget/useWidgetSync";
 
 type House = { _id: string; name: string };
 
@@ -20,6 +21,8 @@ export default function DashboardProvider({ house }: { house: House | null }) {
 
   const period = usePeriodDashboard(range, anchor);
   const balances = useDashboardBalances(!!house);
+  // The Home Screen widget shows this week whatever period is on screen
+  useWidgetSync(!!house);
 
   const isError = period.isError || balances.isError;
   const isFetching = period.isFetching || balances.isFetching;

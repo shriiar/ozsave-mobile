@@ -5,8 +5,8 @@ export function makeNeumo(isDark: boolean) {
   const surfaceBg = isDark ? "rgba(2,6,23,0.55)" : "rgba(237,237,237,1)";
   const tileBg = isDark ? "rgba(15,23,42,0.35)" : "rgba(237,237,237,1)";
 
-  const titleColor = isDark ? "rgba(255,255,255,0.92)" : "#0F172A";
-  const subColor = isDark ? "rgba(148,163,184,0.95)" : "rgba(64, 69, 75, 0.95)";
+  const titleColor = isDark ? "#FFFFFF" : "#000000";
+  const subColor = isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)";
 
   const surfaceShadow = isDark
     ? {
@@ -76,7 +76,7 @@ export function makeNeumo(isDark: boolean) {
     btnPrimaryText: {
       fontSize: 13,
       fontWeight: "800",
-      color: isDark ? "#0F172A" : "#FFFFFF",
+      color: isDark ? "#000000" : "#FFFFFF",
     },
 
     btnGhost: {

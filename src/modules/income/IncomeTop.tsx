@@ -6,8 +6,9 @@
 //   Your pays          one row ("Next: Uber Eats, Thu 17 Dec"); the pays and what's coming up open
 //                      in a sheet. With nothing set up yet, a card to set up your pay instead.
 import React, { useState } from "react";
+import { tapSuccess } from "@/src/lib/haptics";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import Toast from "react-native-toast-message";
 
 import { typography } from "../../theme/typography";
@@ -108,7 +109,8 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
         confirm.mutate(
             { id },
             {
-                onSuccess: () => Toast.show({ type: "success", text1: "Received", text2: `${item.name} · ${money(item.amount)}`, position: "top" }),
+                // The row moves to Received on its own, so a tap you feel says it's done (no pop-up)
+                onSuccess: () => tapSuccess(),
                 onError: (err) => {
                     bringBack(id);
                     Toast.show({ type: "error", text1: "Couldn't save", text2: errText(err), position: "top" });

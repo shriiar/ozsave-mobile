@@ -5,6 +5,11 @@
 // Whoever holds the receipt paid for it, so Date + Paid by are set once at the top.
 // Shared by lives on every item: not everyone shares everything (rice for all, eggs for two).
 import React, { useMemo, useRef, useState } from "react";
+import { confirmSheet } from "@/src/lib/confirmSheet";
+import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
+import { tapSuccess, tapSelection } from "@/src/lib/haptics";
+import { MenuView } from "@react-native-menu/menu";
+import { RollingNumber } from "../../components/RollingText";
 import {
     Modal,
     View,
@@ -22,7 +27,7 @@ import {
     Switch,
     Linking,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../components/Glass";
 import { LinearGradient } from "expo-linear-gradient";
 import Animated, {
@@ -52,8 +57,12 @@ import { matchNames, useCostNames, type CostName } from "../spending/api";
 import { MAX_SENTENCE, parseSpokenCost, type SpokenCost } from "../voice/parseSpokenCost";
 import { canChooseVoiceEngine, trainVoice, useListen } from "../voice/useListen";
 import { applyLearned, diffPairs, learnedWords } from "../voice/learned";
-import { learnFixes, useVoiceStore } from "../voice/voiceStore";
+import Toast from "react-native-toast-message";
+import { learnFixes, rememberedText, useVoiceStore } from "../voice/voiceStore";
 import { understandSpokenCost } from "../voice/understand";
+
+/** Its own name, so another sheet closing never takes this one's Done button away */
+const DONE_BAR = "done-bar-AddCostModal";
 
 /** `left`: on an old cost but no longer in the house (shown as "Ben (left)"). */
 type Member = { _id: string; name: string; email: string; left?: boolean };
@@ -68,7 +77,14 @@ type ItemForm = {
     sharedBy: string[];
 };
 
-type Props = { open: boolean; onClose: () => void };
+type Props = {
+    open: boolean;
+    onClose: () => void;
+    /** What was said to Siri ("Add a cost in OzSave"): read into the card as it opens, like "Say it" */
+    spoken?: string | null;
+    /** Who pays as picked on Siri's card: "solo", or "paidById:sharedId,sharedId". Wins over the sentence. */
+    spokenSplit?: string | null;
+};
 
 
 const CATEGORY_OPTIONS = [
@@ -140,8 +156,8 @@ export function useTokens(isDark: boolean) {
             page: isDark ? "#000000" : "#F2F2F7",
             card: isDark ? "#1C1C1E" : "#FFFFFF",
             separator: isDark ? "rgba(84,84,88,0.55)" : "rgba(60,60,67,0.14)",
-            text: isDark ? "rgba(255,255,255,0.92)" : "#0F172A",
-            muted: isDark ? "rgba(235,235,245,0.55)" : "#6B7280",
+            text: isDark ? "#FFFFFF" : "#000000",
+            muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
             placeholder: isDark ? "rgba(235,235,245,0.30)" : "rgba(60,60,67,0.30)",
             chip: isDark ? "rgba(255,255,255,0.08)" : "#F2F2F7",
             accent: accentColor(isDark),
@@ -212,11 +228,12 @@ export function MemberChip({
 /** Red message shown right under the field it belongs to. */
 export function FieldError({ message, T, style }: { message?: string; T: Tokens; style?: any }) {
     if (!message) return null;
+    // Fades in and out rather than popping
     return (
-        <View style={[styles.fieldError, style]}>
+        <Animated.View entering={FIELD_ERROR_IN} exiting={FIELD_ERROR_OUT} style={[styles.fieldError, style]}>
             <Ionicons name="alert-circle" size={13} color={T.danger} />
             <Text style={[typography.caption1, { color: T.danger, flex: 1 }]}>{message}</Text>
-        </View>
+        </Animated.View>
     );
 }
 
@@ -228,6 +245,8 @@ const REVEAL_STEP_MS = 450;
 /** How each part eases in when it appears (receipt card, each scanned item, a new item). */
 const EASE = Easing.inOut(Easing.ease);
 const ENTER_MS = 380;
+const FIELD_ERROR_IN = FadeIn.duration(220).easing(Easing.inOut(Easing.ease));
+const FIELD_ERROR_OUT = FadeOut.duration(160).easing(Easing.inOut(Easing.ease));
 
 /** Items that appear one at a time after a scan; any beyond this appear together (they're below the screen). */
 const ITEMS_ONE_BY_ONE = 10;
@@ -569,7 +588,29 @@ function NameHints({ hints, onPick, T }: { hints: CostName[]; onPick: (h: CostNa
     );
 }
 
-/** Category as a compact pill that opens a list (no wheel that hijacks scrolling). */
+/** SF Symbols for the native category menu (the pill itself keeps its Ionicons) */
+const CATEGORY_SF: Record<string, string> = {
+    groceries: "cart",
+    rent: "house",
+    utilities: "bolt",
+    transport: "bus",
+    private_transport: "car",
+    eating_out: "fork.knife",
+    shopping: "bag",
+    health: "cross.case",
+    entertainment: "film",
+    education: "graduationcap",
+    subscriptions: "repeat",
+    personal_care: "sparkles",
+    insurance: "checkmark.shield",
+    travel: "airplane",
+    other: "ellipsis.circle",
+};
+
+/**
+ * Category as a compact pill. Tapping it opens Apple's own pull-down menu, which grows out of the pill
+ * and shrinks back into it (no wheel that hijacks scrolling, no list floating mid-screen).
+ */
 export function CategoryPill({
     value,
     onChange,
@@ -581,57 +622,43 @@ export function CategoryPill({
     disabled: boolean;
     T: Tokens;
 }) {
-    const [open, setOpen] = useState(false);
     const current = CATEGORY_OPTIONS.find((c) => c.key === value);
 
-    return (
-        <>
-            <Pressable
-                disabled={disabled}
-                onPress={() => setOpen(true)}
-                style={({ pressed }) => [
-                    styles.categoryPill,
-                    { backgroundColor: current ? T.chip : T.accentSoft, opacity: pressed ? 0.7 : 1 },
-                ]}
-            >
-                <Ionicons name={(current?.icon ?? "pricetag-outline") as any} size={14} color={current ? T.text : T.accent} />
-                <Text style={[typography.footnoteEmphasized, { color: current ? T.text : T.accent }]}>
-                    {current?.label ?? "Category"}
-                </Text>
-                <Ionicons name="chevron-down" size={12} color={current ? T.muted : T.accent} />
-            </Pressable>
+    const pill = (
+        <View
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={current ? `Category, ${current.label}` : "Choose a category"}
+            accessibilityState={{ disabled }}
+            style={[styles.categoryPill, { backgroundColor: current ? T.chip : T.accentSoft, opacity: disabled ? 0.5 : 1 }]}
+        >
+            <Ionicons name={(current?.icon ?? "pricetag-outline") as any} size={14} color={current ? T.text : T.accent} />
+            <Text style={[typography.footnoteEmphasized, { color: current ? T.text : T.accent }]}>
+                {current?.label ?? "Category"}
+            </Text>
+            <Ionicons name="chevron-down" size={12} color={current ? T.muted : T.accent} />
+        </View>
+    );
+    if (disabled) return pill;
 
-            <Modal transparent visible={open} animationType="fade" onRequestClose={() => setOpen(false)}>
-                <Pressable style={styles.sheetBackdrop} onPress={() => setOpen(false)}>
-                    <Pressable style={[styles.sheet, { backgroundColor: T.card, paddingVertical: 6 }]} onPress={() => {}}>
-                        <Text style={[typography.footnoteEmphasized, { color: T.muted, paddingHorizontal: 16, paddingVertical: 10 }]}>
-                            CATEGORY
-                        </Text>
-                        <ScrollView style={{ maxHeight: 440 }}>
-                            {CATEGORY_OPTIONS.map((c, i) => {
-                                const active = c.key === value;
-                                return (
-                                    <View key={c.key}>
-                                        {i > 0 ? <Separator T={T} inset={48} /> : null}
-                                        <Pressable
-                                            onPress={() => {
-                                                onChange(c.key);
-                                                setOpen(false);
-                                            }}
-                                            style={({ pressed }) => [styles.listRow, { opacity: pressed ? 0.6 : 1 }]}
-                                        >
-                                            <Ionicons name={c.icon as any} size={18} color={active ? T.accent : T.muted} />
-                                            <Text style={[typography.body, { color: T.text, flex: 1 }]}>{c.label}</Text>
-                                            {active ? <Ionicons name="checkmark" size={18} color={T.accent} /> : null}
-                                        </Pressable>
-                                    </View>
-                                );
-                            })}
-                        </ScrollView>
-                    </Pressable>
-                </Pressable>
-            </Modal>
-        </>
+    return (
+        <MenuView
+            title="Category"
+            shouldOpenOnLongPress={false}
+            onPressAction={({ nativeEvent }) => {
+                if (nativeEvent.event !== value) tapSelection();
+                onChange(nativeEvent.event);
+            }}
+            actions={CATEGORY_OPTIONS.map((c) => ({
+                id: c.key,
+                title: c.label,
+                image: CATEGORY_SF[c.key],
+                state: c.key === value ? ("on" as const) : ("off" as const),
+            }))}
+        >
+            {/* A plain view: the menu itself takes the tap */}
+            {pill}
+        </MenuView>
     );
 }
 
@@ -644,7 +671,7 @@ type Voice = ReturnType<typeof useListen>;
  * and the bars just follow the level.
  */
 const BAR_SHAPE = [0.55, 0.8, 1, 0.8, 0.55];
-function LevelBars({ level, T }: { level: number; T: Tokens }) {
+export function LevelBars({ level, T }: { level: number; T: Tokens }) {
     const reduceMotion = useReducedMotion();
     const breath = useSharedValue(0);
     React.useEffect(() => {
@@ -905,7 +932,7 @@ function VoiceCheck({
 
 /* ---------------- main ---------------- */
 
-export default function AddCostModal({ open, onClose }: Props) {
+export default function AddCostModal({ open, onClose, spoken: siriSpoken, spokenSplit: siriSplit }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
@@ -952,6 +979,8 @@ export default function AddCostModal({ open, onClose }: Props) {
     /** "Say or type it": the sentence, and what it filled in last (which item, and the category choices) */
     const [spoken, setSpoken] = useState("");
     const [heard, setHeard] = useState<{ result: SpokenCost; key: string } | null>(null);
+    /** Siri's sentence, read in once the opening reset has run (and the names used before have loaded) */
+    const [siriPending, setSiriPending] = useState<string | null>(null);
     // `scan`: a scan problem, shown under the scan / receipt card where the user just tapped
     const [error, setError] = useState<{ title: string; message: string; scan?: boolean } | null>(null);
     /** Field errors stay hidden until the first Save press, then update live as fields are fixed. */
@@ -993,6 +1022,7 @@ export default function AddCostModal({ open, onClose }: Props) {
         setHeard(null);
         setError(null);
         setShowErrors(false);
+        setSiriPending(siriSpoken?.trim() || null);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 
@@ -1022,16 +1052,14 @@ export default function AddCostModal({ open, onClose }: Props) {
             onClose();
             return;
         }
-        Alert.alert(
-            "Close without saving?",
-            receipt
+        confirmSheet({
+            title: "Close without saving?",
+            message: receipt
                 ? "The scanned items will be lost and you’ll need to scan the receipt again."
                 : "What you’ve entered will be lost.",
-            [
-                { text: "Cancel", style: "cancel" },
-                { text: "Close", style: "destructive", onPress: onClose },
-            ]
-        );
+            confirmText: "Close",
+            onConfirm: onClose,
+        });
     }
 
     /* ---- items ---- */
@@ -1060,7 +1088,12 @@ export default function AddCostModal({ open, onClose }: Props) {
         if (glideTimer.current) clearTimeout(glideTimer.current);
         glideTimer.current = setTimeout(() => setGlide(false), ENTER_MS + 300);
     }
-    const glideLayout = glide ? LinearTransition.duration(ENTER_MS).easing(EASE) : undefined;
+    // Also glide for a moment whenever an error line appears or goes (e.g. "Choose a category" going away
+    // once one is picked), so the cards ease to their new size instead of jumping. Set while rendering,
+    // because the glide has to be on in the same render as the change.
+    const errorsGlideUntil = useRef(0);
+    const lastErrorsSig = useRef("");
+    const glideLayout = glide || Date.now() < errorsGlideUntil.current ? LinearTransition.duration(ENTER_MS).easing(EASE) : undefined;
 
     /** Trash button: ask first, naming the item, so a stray tap in a long receipt doesn't lose one. */
     function confirmRemoveItem(it: ItemForm, index: number) {
@@ -1071,10 +1104,7 @@ export default function AddCostModal({ open, onClose }: Props) {
             return;
         }
         const label = name ? `item ${index + 1} (${name})` : `item ${index + 1}`;
-        Alert.alert(`Delete ${label}?`, "You can’t undo this.", [
-            { text: "Cancel", style: "cancel" },
-            { text: "Delete", style: "destructive", onPress: () => deleteItemSmoothly(it.key) },
-        ]);
+        confirmSheet({ title: `Delete ${label}?`, message: "You can’t undo this.", confirmText: "Delete", onConfirm: () => deleteItemSmoothly(it.key) });
     }
     function toggleItemShared(key: string, memberId: string) {
         setItems((prev) =>
@@ -1185,11 +1215,15 @@ export default function AddCostModal({ open, onClose }: Props) {
         setVoiceOpen(false);
     }
 
-    async function fillFromSpeech(submitted: string) {
+    /** `firstNote`: shown first under the card (e.g. what Siri heard) */
+    async function fillFromSpeech(submitted: string, firstNote?: string) {
         const text = submitted.trim();
         if (!text || reading) return;
         // Words fixed by typing after listening: learn them for next time
-        if (heardText.current && heardText.current.trim() !== text) learnFixes(diffPairs(heardText.current, text));
+        const remembered =
+            heardText.current && heardText.current.trim() !== text
+                ? rememberedText(learnFixes(diffPairs(heardText.current, text)))
+                : null;
         heardText.current = "";
         Keyboard.dismiss();
         setReading(true);
@@ -1209,6 +1243,8 @@ export default function AddCostModal({ open, onClose }: Props) {
                 history: costNames.data ?? [],
             });
         }
+        if (remembered) result.notes.push(remembered);
+        if (firstNote) result.notes.unshift(firstNote);
         setReading(false);
         setVoiceOpen(false);
         const patch = {
@@ -1250,6 +1286,27 @@ export default function AddCostModal({ open, onClose }: Props) {
         } else if (redo) setSharing(false);
         setHeard({ result, key });
     }
+    // From Siri: fill the card the way "Say it" does, and say what was heard
+    React.useEffect(() => {
+        if (!open || !siriPending || costNames.isLoading) return;
+        const said = siriPending.slice(0, MAX_SENTENCE);
+        setSiriPending(null);
+        setSpoken(said);
+        // Who pays was picked on Siri's card: keep that over what the sentence says (applied once it's read)
+        fillFromSpeech(said, `Siri heard “${said}”. Check it before you save.`).finally(() => {
+            if (!siriSplit || !canShare) return;
+            if (siriSplit === "solo") return setSharing(false);
+            const [payer, list] = siriSplit.split(":");
+            const known = new Set(members.map((m) => m._id));
+            const sharers = (list ?? "").split(",").filter((id) => known.has(id));
+            if (!known.has(payer) || !sharers.length) return;
+            setShared(true);
+            setPaidBy(payer);
+            setSharedAll(sharers);
+            setPerItem(false);
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, siriPending, costNames.isLoading]);
     function pickSpokenCategory(category: string) {
         if (!heard) return;
         updateItem(heard.key, { category });
@@ -1261,7 +1318,7 @@ export default function AddCostModal({ open, onClose }: Props) {
         if (!g) return;
         // "Bria" was Priya: next time it's heard, it's put right
         const picked = firstName(members.find((m) => m._id === memberId)?.name);
-        if (picked) learnFixes([{ heard: g.heard, meant: picked }]);
+        const remembered = picked ? rememberedText(learnFixes([{ heard: g.heard, meant: picked }])) : null;
         if (!receipt && canShare) {
             const me = currentUserId ?? "";
             if (g.role === "paidBy") {
@@ -1277,7 +1334,14 @@ export default function AddCostModal({ open, onClose }: Props) {
                 setSharedAll([...new Set([...base, memberId])].filter(Boolean));
             }
         }
-        setHeard({ ...heard, result: { ...heard.result, nameGuesses: heard.result.nameGuesses.filter((_, i) => i !== guess) } });
+        setHeard({
+            ...heard,
+            result: {
+                ...heard.result,
+                nameGuesses: heard.result.nameGuesses.filter((_, i) => i !== guess),
+                notes: remembered ? [...heard.result.notes, remembered] : heard.result.notes,
+            },
+        });
     }
 
     /* ---- receipt scanning ---- */
@@ -1436,6 +1500,11 @@ export default function AddCostModal({ open, onClose }: Props) {
 
     const errors = validate();
     const shown: FormErrors = showErrors ? errors : { items: {}, count: 0 };
+    const errorsSig = JSON.stringify(shown);
+    if (errorsSig !== lastErrorsSig.current) {
+        if (lastErrorsSig.current) errorsGlideUntil.current = Date.now() + ENTER_MS + 300;
+        lastErrorsSig.current = errorsSig;
+    }
 
     /** Bring the first problem into view (matters on long receipts). */
     function scrollToFirstError(e: FormErrors) {
@@ -1468,11 +1537,20 @@ export default function AddCostModal({ open, onClose }: Props) {
         }
         // The said item's name, fixed before saving ("Kohls" -> "Coles"): learn it for next time
         const said = heard ? items.find((it) => it.key === heard.key) : null;
+        let remembered: string | null = null;
         if (said && heard?.result.name && said.name.trim() && said.name.trim() !== heard.result.name) {
-            learnFixes(diffPairs(heard.result.name, said.name.trim()));
+            remembered = rememberedText(learnFixes(diffPairs(heard.result.name, said.name.trim())));
         }
         add.mutate(buildPayload() as any, {
-            onSuccess: () => onClose(),
+            onSuccess: () => {
+                tapSuccess();
+                onClose();
+                // Once the form has slid away, or it would cover the message
+                if (remembered) {
+                    const text1 = remembered;
+                    setTimeout(() => Toast.show({ type: "success", text1, position: "top" }), 450);
+                }
+            },
             onError: (err: any) =>
                 setError({ title: "Can’t save", message: err?.response?.data?.message || err?.message || "Failed to save cost" }),
         });
@@ -1489,7 +1567,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                 <View style={[styles.modal, { backgroundColor: T.page }]}>
                     {/* Header */}
                     <View style={styles.header}>
-                        <Pressable onPress={requestClose} disabled={busy} hitSlop={10}>
+                        <Pressable onPress={requestClose} disabled={busy} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
                             <GlassView isInteractive={!busy} colorScheme={isDark ? "dark" : "light"} style={styles.closeBtn}>
                                 <Ionicons name="close" size={18} color={T.text} />
                             </GlassView>
@@ -1802,7 +1880,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                         {/* Items heading (always shown), then after a scan each item eases in one by one */}
                         <SectionHeader
                             title={items.length > 1 ? `ITEMS · ${items.length}` : "ITEM"}
-                            right={<Text style={[typography.footnoteEmphasized, { color: T.text }]}>{money(total)}</Text>}
+                            right={<RollingNumber value={total} text={money(total)} height={18} style={[typography.footnoteEmphasized, { color: T.text }]} />}
                             T={T}
                         />
                         {items.map((it, index) => {
@@ -1851,6 +1929,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                                             placeholder="0.00"
                                             placeholderTextColor={itErr.amount ? T.danger : T.placeholder}
                                             keyboardType="decimal-pad"
+                                            inputAccessoryViewID={DONE_BAR}
                                             editable={!busy}
                                             style={[styles.amountInput, { color: T.text }]}
                                         />
@@ -1896,7 +1975,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                                     <CategoryPill value={it.category} onChange={(v) => updateItem(it.key, { category: v })} disabled={busy} T={T} />
                                     <View style={{ flex: 1 }} />
                                     {items.length > 1 ? (
-                                        <Pressable disabled={busy} onPress={() => confirmRemoveItem(it, index)} hitSlop={8} style={styles.iconBtn}>
+                                        <Pressable disabled={busy} onPress={() => confirmRemoveItem(it, index)} hitSlop={8} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Delete item">
                                             <Ionicons name="trash-outline" size={18} color={T.danger} />
                                         </Pressable>
                                     ) : null}
@@ -1998,6 +2077,7 @@ export default function AddCostModal({ open, onClose }: Props) {
                 }}
                 T={T}
             />
+            <KeyboardDoneBar id={DONE_BAR} />
         </Modal>
     );
 }

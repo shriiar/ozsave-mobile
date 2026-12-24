@@ -14,10 +14,11 @@ import {
     View,
 } from "react-native";
 
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
+import { CAT as CAT_SHADES, FALLBACK as CAT_FALLBACK } from "@/src/modules/dashboard/components/period/CategorySectionCard";
 import { Swipeable } from "react-native-gesture-handler";
 import { useIsFocused } from "@react-navigation/native";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 
 import { useAuth } from "../../src/context/AuthContext";
 import { useTheme } from "../../src/context/ThemeContext";
@@ -68,27 +69,11 @@ const SYS = {
     gray: "#8E8E93",
 };
 
-const CAT_COLORS: Record<string, string> = {
-    groceries: SYS.green,
-    rent: SYS.red,
-    utilities: SYS.cyan,
-    transport: SYS.orange, // Public Transport
-    private_transport: SYS.brown,
-    eating_out: SYS.teal,
-    shopping: SYS.yellow,
-    health: SYS.pink,
-    entertainment: SYS.purple,
-    education: SYS.mint,
-    subscriptions: SYS.indigo,
-    personal_care: "#FF6482",
-    insurance: SYS.blue,
-    travel: "#8E6FF7", // Travel/Holidays
-    // "other" intentionally omitted — falls back to SYS.gray below.
-};
 
-function catColor(cat: string | null | undefined) {
-    if (!cat) return SYS.gray;
-    return CAT_COLORS[cat.toLowerCase()] ?? SYS.gray;
+/** Apple's colour for the category, in its light or dark shade (the same ones the dashboard uses) */
+function catColor(cat: string | null | undefined, isDark: boolean) {
+    const m = (cat && CAT_SHADES[cat.toLowerCase()]) || CAT_FALLBACK;
+    return isDark ? m.dark : m.light;
 }
 
 /**
@@ -267,7 +252,7 @@ function CostCard({
     onSwipeOpen: (id: string, closeFn: () => void) => void;
     onSwipeClose: (id: string) => void;
 }) {
-    const cc = catColor(item.category);
+    const cc = catColor(item.category, isDark);
     const swipeRef = useRef<Swipeable>(null);
     const closeSelf = () => swipeRef.current?.close();
     // Pressable only cancels its own tap when the touch leaves its bounds —
@@ -440,7 +425,7 @@ export default function CostScreen() {
     // The dashboard's Cost summary tile and Expense breakdown rows link here
     // with `category`/`from`/`to` params so the list lands pre-filtered to
     // what was tapped and the period being viewed.
-    const params = useLocalSearchParams<{ category?: string; from?: string; to?: string }>();
+    const params = useLocalSearchParams<{ category?: string; from?: string; to?: string; opened?: string; add?: string; said?: string; split?: string }>();
     const initialCategory = typeof params.category === "string" && params.category ? params.category : "all";
     const initialFrom = typeof params.from === "string" ? params.from : "";
     const initialTo = typeof params.to === "string" ? params.to : "";
@@ -493,11 +478,15 @@ export default function CostScreen() {
     const isDark = resolvedTheme === "dark";
     const { refreshUser } = useAuth();
 
-    const spinner = isDark ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.85)";
+    const spinner = isDark ? "#FFFFFF" : "rgba(15,23,42,0.85)";
     const androidBg = isDark ? "rgba(10,10,10,0.90)" : "rgba(255,255,255,0.95)";
 
     const [limit] = useState(10);
     const [addOpen, setAddOpen] = useState(false);
+    /** What was said to Siri ("Add a cost in OzSave"): the Add cost card opens filled in from it */
+    const [siriSaid, setSiriSaid] = useState<string | null>(null);
+    /** Who pays as picked on Siri's card, kept over what the sentence said */
+    const [siriSplit, setSiriSplit] = useState<string | null>(null);
 
     // edit modal
     const [editingCostId, setEditingCostId] = useState<string | null>(null);
@@ -576,22 +565,38 @@ export default function CostScreen() {
     // Bottom-tab screens stay mounted, so re-tapping the Cost dashboard tile
     // or an Expense breakdown category row doesn't remount this screen — the
     // `useState` initializer above only ran once, on the very first mount.
-    // This re-applies `category`/`from`/`to` every time they actually
-    // change, so a second visit with a different category or period isn't
-    // silently ignored.
+    // This applies `category`/`from`/`to` on every tap (`opened` is new each
+    // time), so tapping the same tile again after clearing the filter works,
+    // and nothing left over from an earlier filter hides costs. Only the sort
+    // order is kept.
     useEffect(() => {
         if (!params.category && !params.from && !params.to) return;
 
         const next = (prev: CostFiltersDraft): CostFiltersDraft => ({
-            ...prev,
-            category: typeof params.category === "string" && params.category ? params.category : prev.category,
-            from: typeof params.from === "string" && params.from ? params.from : prev.from,
-            to: typeof params.to === "string" && params.to ? params.to : prev.to,
+            ...emptyFilters,
+            sortBy: prev.sortBy,
+            sortOrder: prev.sortOrder,
+            category: typeof params.category === "string" && params.category ? params.category : "all",
+            from: typeof params.from === "string" ? params.from : "",
+            to: typeof params.to === "string" ? params.to : "",
         });
 
         setDraft(next);
         setApplied(next);
-    }, [params.category, params.from, params.to]);
+        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [params.category, params.from, params.to, params.opened]);
+
+    // From Siri: open Add cost with what was said (`opened` is new each time, so asking again works)
+    useEffect(() => {
+        if (params.add !== "1") return;
+        const said = typeof params.said === "string" ? params.said : "";
+        setSiriSaid(said || null);
+        setSiriSplit(typeof params.split === "string" && params.split ? params.split : null);
+        setAddOpen(true);
+        router.setParams({ add: undefined, said: undefined, split: undefined } as any);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [params.add, params.opened]);
 
     const shownErrorRef = useRef<string | null>(null);
 
@@ -634,6 +639,8 @@ export default function CostScreen() {
         { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: JSON.stringify(applied), moreToLoad: !!q.hasNextPage }
     );
     const filtersActive = !isSameFilters(applied, emptyFilters);
+    // Shown in the header while a filter is hiding something; a different sort order hides nothing
+    const filterOn = applied.paidBy !== "all" || applied.onlyMine || applied.category !== "all" || !!applied.from || !!applied.to;
 
     /** Used by the filter's "Clear all filters" and the empty state's "Clear filters". */
     function clearFilters() {
@@ -678,10 +685,12 @@ export default function CostScreen() {
 
     return (
         <>
-            <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#0a0a0a" }]}>
+            <View key={remountKey} style={[styles.screen, isDark && { backgroundColor: "#000000" }]}>
                 <LargeTitleHeader
                     title="Costs"
-                    subtitle={"Costs you paid or share in"}
+                    subtitle={filterOn ? "Filter is on" : "Costs you paid or share in"}
+                    subtitleKey={filterOn ? "filtered" : "all"}
+                    subtitleFrom={filterOn ? 1 : -1}
                     isDark={isDark}
                     onHeight={setHeaderHeight}
                     compact={fold.compact}
@@ -689,6 +698,7 @@ export default function CostScreen() {
                         {
                             icon: "options-outline",
                             label: "Filters",
+                            active: filterOn,
                             // Start from what's applied, so changes closed with X (not applied) don't linger
                             onPress: () => {
                                 setDraft(applied);
@@ -716,7 +726,7 @@ export default function CostScreen() {
                             <Text
                                 style={[
                                     typography.footnote,
-                                    { marginTop: 10, opacity: 0.7, color: isDark ? "rgba(255,255,255,0.92)" : "#0F172A" },
+                                    { marginTop: 10, opacity: 0.7, color: isDark ? "#FFFFFF" : "#000000" },
                                 ]}
                             >
                                 Loading costs...
@@ -827,7 +837,7 @@ export default function CostScreen() {
                     }}
                 />
 
-                <AddCostModal open={addOpen} onClose={() => setAddOpen(false)} />
+                <AddCostModal open={addOpen} spoken={siriSaid} spokenSplit={siriSplit} onClose={() => { setAddOpen(false); setSiriSaid(null); setSiriSplit(null); }} />
 
                 <EditCostModal open={!!editingCostId} costId={editingCostId} onClose={closeEdit} />
 

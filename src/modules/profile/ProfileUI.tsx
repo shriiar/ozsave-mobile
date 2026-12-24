@@ -4,7 +4,7 @@
 // avatars, settings rows, the house you're in, and the pages' "‹ Profile" header.
 import React, { useMemo } from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { router } from "expo-router";
 import { GlassView } from "../../components/Glass";
 import { useSafeTop } from "../../components/LargeTitleHeader";

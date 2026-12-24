@@ -1,23 +1,23 @@
 // Income for the period, one row per pay (one-off money together), iOS style:
 //   Woolworths    $1,640 of $3,440   [bar: received part solid, the rest faint]
-// Tapping a row opens Income.
+// Tapping a row opens Income for the same dates.
 import React, { useMemo } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
 import type { IncomeByPayItem } from "./types";
 
 /** embedded: inside another card (Money in and out), so no card, no "Received" heading (the chart shows the total) */
-type Props = { items: IncomeByPayItem[]; embedded?: boolean };
+type Props = { items: IncomeByPayItem[]; embedded?: boolean; periodFrom?: string; periodTo?: string };
 
 function money(n: number) {
     const v = Number.isFinite(n) ? n : 0;
     return `$${v.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function IncomeBreakdownCard({ items, embedded = false }: Props) {
+export function IncomeBreakdownCard({ items, embedded = false, periodFrom, periodTo }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const router = useRouter();
@@ -71,7 +71,16 @@ export function IncomeBreakdownCard({ items, embedded = false }: Props) {
                 return (
                     <Pressable
                         key={r.pay ?? "one-off"}
-                        onPress={() => router.push({ pathname: "/income" })}
+                        onPress={() =>
+                            router.push({
+                                pathname: "/income",
+                                params: {
+                                    ...(periodFrom ? { from: periodFrom } : {}),
+                                    ...(periodTo ? { to: periodTo } : {}),
+                                    opened: String(Date.now()),
+                                },
+                            })
+                        }
                         style={({ pressed }) => [styles.row, pressed ? { backgroundColor: T.pressed } : null]}
                         accessibilityRole="button"
                         accessibilityLabel={`${r.name}, ${money(r.received)} received${r.notReceived > 0 ? `, ${money(r.notReceived)} not yet` : ""}`}

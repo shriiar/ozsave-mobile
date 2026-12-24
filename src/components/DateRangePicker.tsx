@@ -97,7 +97,7 @@ export function DateRangePicker({ from, to, onChange, isDark, text, muted, tile,
           todayTextColor: primary,
           monthTextColor: text,
           arrowColor: text,
-          textDisabledColor: isDark ? "rgba(148,163,184,0.35)" : "rgba(100,116,139,0.35)",
+          textDisabledColor: isDark ? "rgba(235,235,245,0.3)" : "rgba(60,60,67,0.3)",
         }}
         style={styles.calendar}
       />

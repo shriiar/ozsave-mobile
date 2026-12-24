@@ -9,7 +9,7 @@
 import React, { useMemo } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../../../context/ThemeContext";
 import { typography } from "../../../../theme/typography";
 import { accentColor } from "../../../../theme/accent";
@@ -80,13 +80,15 @@ export function PeriodSummaryCards(props: Props) {
             muted: isDark ? "rgba(235,235,245,0.6)" : "rgba(60,60,67,0.6)",
             chevron: isDark ? "rgba(235,235,245,0.3)" : "rgba(60,60,67,0.3)",
             income: isDark ? "#30D158" : "#248A3D",
-            worse: isDark ? "#FF6961" : "#C4161C",
+            worse: isDark ? "#FF6961" : "#D70015",
             accent: accentColor(isDark),
         }),
         [isDark]
     );
 
-    const openIncome = () => router.push({ pathname: "/income" });
+    const openIncome = () => router.push({ pathname: "/income", params: { ...dateParams, opened: String(Date.now()) } });
+    // Paydays to check aren't tied to the shown dates, so this one opens Income as it is
+    const openPaydays = () => router.push({ pathname: "/income" });
     const count = props.toConfirmCount;
     const spentDir = useRollDirection(props.totalCost);
     const incomeDir = useRollDirection(props.manualIncome);
@@ -102,7 +104,7 @@ export function PeriodSummaryCards(props: Props) {
         <View style={[styles.card, { backgroundColor: T.card }]}>
             {/* Spent */}
             <Pressable
-                onPress={() => router.push({ pathname: "/cost", params: dateParams })}
+                onPress={() => router.push({ pathname: "/cost", params: { category: "all", ...dateParams, opened: String(Date.now()) } })}
                 style={({ pressed }) => [styles.spent, pressed ? { backgroundColor: T.pressed } : null]}
                 accessibilityRole="button"
                 accessibilityLabel={`Spent ${money(props.totalCost)}. Open costs`}
@@ -159,7 +161,7 @@ export function PeriodSummaryCards(props: Props) {
             {!props.hidePaydays && (count > 0 || props.notConfirmed > 0) ? (
                 <>
                     <View style={[styles.separator, { backgroundColor: T.separator }]} />
-                    <Pressable onPress={openIncome} style={({ pressed }) => [styles.confirmRow, pressed ? { backgroundColor: T.pressed } : null]} accessibilityRole="button">
+                    <Pressable onPress={openPaydays} style={({ pressed }) => [styles.confirmRow, pressed ? { backgroundColor: T.pressed } : null]} accessibilityRole="button">
                         <Ionicons name="time-outline" size={18} color={T.accent} />
                         <View style={{ flex: 1 }}>
                             <Text style={[typography.subheadlineEmphasized, { color: T.text }]}>

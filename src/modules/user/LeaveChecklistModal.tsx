@@ -3,7 +3,7 @@
 // reason at a time. Done steps are ticked; each open step has a button to the screen that fixes it.
 import React from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/src/components/Icon";
 import { router } from "expo-router";
 import { useTheme } from "../../context/ThemeContext";
 import { useTokens } from "../cost/AddCostModal";

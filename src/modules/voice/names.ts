@@ -64,6 +64,8 @@ export function soundKey(word: string): string {
     .replace(/(?:kh|ck|q|gh|g)/g, "k")
     .replace(/c(?=[eiy])/g, "s")
     .replace(/c/g, "k")
+    // "Xawad" and "Xavier" start with a z sound; inside a word it's "ks" ("Alex")
+    .replace(/^x/, "z")
     .replace(/x/g, "ks")
     .replace(/(?:sh|z)/g, "s")
     .replace(/j/g, "s")
@@ -71,6 +73,23 @@ export function soundKey(word: string): string {
   const first = w[0];
   const rest = w.slice(1).replace(/[aeiouh]/g, "");
   return (first + rest).replace(/(.)\1+/g, "$1");
+}
+
+/** It's exactly their first name ("liam", "Liam's"; "xawad" for Xawad13) */
+export function isFirstName(heard: string, fullName: string): boolean {
+  const h = letters(heard.replace(/['’]s$/, ""));
+  return !!h && h === letters(String(fullName ?? "").trim().split(/\s+/)[0]);
+}
+
+/** Close enough to be their name with nothing else to go on: nearly the same letters, or the same three or more
+ *  sounds. Two sounds aren't enough ("lime" and Liam, "pear" and Priya). */
+export function nearlySame(heard: string, fullName: string): boolean {
+  const h = letters(heard.replace(/['’]s$/, ""));
+  const first = letters(String(fullName ?? "").trim().split(/\s+/)[0]);
+  if (h.length < 3 || !first) return false;
+  const key = soundKey(h);
+  // Not a longer word that only starts the same ("marker" and Mark)
+  return (similarity(h, first) >= 0.92 && Math.abs(h.length - first.length) <= 1) || (key.length >= 3 && key === soundKey(first));
 }
 
 /** 0..1, how alike a heard word and a housemate's name are */

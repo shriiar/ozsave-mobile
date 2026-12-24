@@ -8,7 +8,7 @@ export default function DashboardSkeleton() {
   const isDark = resolvedTheme === "dark";
 
   return (
-    <View style={[styles.container, { backgroundColor: isDark ? "#0a0a0a" : "#F6F7FB" }]}>
+    <View style={[styles.container, { backgroundColor: isDark ? "#000000" : "#F2F2F7" }]}>
       <View style={[styles.block, { height: 22, width: 160 }]} />
       <View style={[styles.block, { height: 14, width: 240, marginTop: 10 }]} />
 

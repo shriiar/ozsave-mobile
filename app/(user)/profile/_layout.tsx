@@ -20,6 +20,8 @@ export default function ProfileStackLayout() {
             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: page } }}>
                 <Stack.Screen name="index" />
                 <Stack.Screen name="account" options={{ gestureEnabled: true, fullScreenGestureEnabled: true }} />
+                <Stack.Screen name="words" options={{ gestureEnabled: true, fullScreenGestureEnabled: true }} />
+                <Stack.Screen name="siri" options={{ gestureEnabled: true, fullScreenGestureEnabled: true }} />
                 <Stack.Screen name="house" options={{ gestureEnabled: true, fullScreenGestureEnabled: true }} />
             </Stack>
         </View>

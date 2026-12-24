@@ -3,6 +3,9 @@
 // "It arrived, but not quite as expected": another amount, another day, and a note.
 // Saving marks it received.
 import React, { useMemo, useState } from "react";
+import { confirmSheet } from "@/src/lib/confirmSheet";
+import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
+import { tapSuccess } from "@/src/lib/haptics";
 import { Modal, View, Text, ScrollView, Platform, KeyboardAvoidingView, Alert } from "react-native";
 
 import { useTheme } from "../../context/ThemeContext";
@@ -14,6 +17,9 @@ import { ErrorCard, NotesCard, SheetHeader, cleanAmount, incomeFormStyles as loc
 import { money } from "./IncomeTop";
 import { TextInput } from "react-native";
 import { dayName } from "./PayModal";
+
+/** Its own name, so another sheet closing never takes this one's Done button away */
+const DONE_BAR = "done-bar-ConfirmIncomeModal";
 
 type Props = { item: WaitingIncome | null; onClose: () => void; onDone?: (item: WaitingIncome) => void };
 
@@ -52,10 +58,7 @@ export default function ConfirmIncomeModal({ item, onClose, onDone }: Props) {
     function requestClose() {
         if (saving) return;
         if (!dirty) return onClose();
-        Alert.alert("Discard changes?", "It stays waiting to be confirmed.", [
-            { text: "Keep editing", style: "cancel" },
-            { text: "Discard", style: "destructive", onPress: onClose },
-        ]);
+        confirmSheet({ title: "Discard changes?", message: "It stays waiting to be confirmed.", confirmText: "Discard", cancelText: "Keep editing", onConfirm: onClose });
     }
 
     function save() {
@@ -66,6 +69,7 @@ export default function ConfirmIncomeModal({ item, onClose, onDone }: Props) {
             { id: item._id, amount: form.amount === "" ? undefined : Number(form.amount), date: form.date, notes: form.notes.trim() || null },
             {
                 onSuccess: () => {
+                    tapSuccess();
                     onDone?.(item);
                     onClose();
                 },
@@ -97,6 +101,7 @@ export default function ConfirmIncomeModal({ item, onClose, onDone }: Props) {
                                         placeholder={item ? Number(item.amount).toFixed(2) : "0.00"}
                                         placeholderTextColor={T.muted}
                                         keyboardType="decimal-pad"
+                                        inputAccessoryViewID={DONE_BAR}
                                         editable={!saving}
                                         style={[styles.amountInput, { color: T.text }]}
                                     />
@@ -115,6 +120,7 @@ export default function ConfirmIncomeModal({ item, onClose, onDone }: Props) {
                     </ScrollView>
                 </View>
             </KeyboardAvoidingView>
+            <KeyboardDoneBar id={DONE_BAR} />
         </Modal>
     );
 }

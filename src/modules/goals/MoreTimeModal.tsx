@@ -2,6 +2,7 @@
 // "Give me more time": a new date for a goal whose date passed (or is about to). It keeps what it has and
 // starts collecting money again from today.
 import React, { useEffect, useState } from "react";
+import { tapSuccess } from "@/src/lib/haptics";
 import { Modal, ScrollView, Text, View } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
@@ -10,8 +11,12 @@ import { ErrorCard, SheetHeader, incomeFormStyles as local } from "../income/Add
 import { useMoreTime, type Goal } from "./api";
 import { moneyShort } from "./format";
 import { addDaysYmd } from "./GoalModal";
+import { useHeldWhileClosing } from "../../lib/useHeldWhileClosing";
 
-export default function MoreTimeModal({ goal, onClose }: { goal: Goal | null; onClose: () => void }) {
+export default function MoreTimeModal({ goal: goalProp, onClose }: { goal: Goal | null; onClose: () => void }) {
+    // Keep the goal while the sheet slides away, so it closes like the others instead of vanishing
+    const open = !!goalProp;
+    const goal = useHeldWhileClosing(open, goalProp);
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
@@ -23,10 +28,11 @@ export default function MoreTimeModal({ goal, onClose }: { goal: Goal | null; on
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
-        if (!goal) return;
+        if (!open || !goal) return;
         setDeadline(addDaysYmd(ymdToday(), 30));
         setError(null);
-    }, [goal?._id]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, goal?._id]);
 
     if (!goal) return null;
 
@@ -35,12 +41,12 @@ export default function MoreTimeModal({ goal, onClose }: { goal: Goal | null; on
         setError(null);
         moreTime.mutate(
             { id: goal._id, deadline },
-            { onSuccess: onClose, onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Something went wrong. Try again.") },
+            { onSuccess: () => { tapSuccess(); onClose(); }, onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Something went wrong. Try again.") },
         );
     }
 
     return (
-        <Modal visible={!!goal} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+        <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
             <View style={[styles.modal, { backgroundColor: T.page }]}>
                 <SheetHeader title="More time" onClose={onClose} onSave={handleSave} saving={moreTime.isPending} isDark={isDark} T={T} />
                 <ScrollView contentContainerStyle={styles.body}>

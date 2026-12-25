@@ -8,7 +8,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-cont
 import * as SplashScreen from "expo-splash-screen";
 
 import { QueryClientProvider } from "@tanstack/react-query";
-import { AuthProvider } from "../src/context/AuthContext";
+import { AuthProvider, useAuth } from "../src/context/AuthContext";
 import { ThemeProvider, useTheme } from "../src/context/ThemeContext";
 import { BlockingProvider } from "../src/components/BlockingOverlay";
 
@@ -24,7 +24,20 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 // The splash fades into the app instead of cutting to it
 SplashScreen.setOptions({ fade: true, duration: 350 });
 
+/**
+ * Hides the splash once we know who's signed in, whichever page the app opens on. It used to happen only on
+ * the start page, so opening a closed app from the Home Screen widget (ozsave://dashboard goes straight to
+ * the Dashboard) left the splash up for good.
+ */
+function useHideSplashWhenReady() {
+  const { loading } = useAuth();
+  useEffect(() => {
+    if (!loading) SplashScreen.hideAsync().catch(() => {});
+  }, [loading]);
+}
+
 function AppShell() {
+  useHideSplashWhenReady();
   const insets = useSafeAreaInsets();
   const { resolvedTheme } = useTheme();
 

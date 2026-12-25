@@ -81,7 +81,13 @@ export function useHeaderFold() {
         },
         [compact]
     );
-    return { compact, onScroll };
+    /** Take this scroll position as the starting point without folding or unfolding (for moves the
+     *  page made by itself, such as keeping a card in place while cards above it change size) */
+    const resync = useCallback((y: number) => {
+        lastY.current = y;
+        travel.current = 0;
+    }, []);
+    return { compact, onScroll, resync };
 }
 
 export type HeaderAction = {

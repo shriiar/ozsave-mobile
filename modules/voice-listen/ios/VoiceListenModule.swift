@@ -386,7 +386,14 @@ final class VoiceTraining: @unchecked Sendable {
     let locale: Locale
     do { locale = try await Self.dictationLocale(for: lang) } catch { return "none" }
 
-    let fingerprint = ([locale.identifier] + people + ["|"] + things + ["|"] + said).joined(separator: "\u{1F}")
+    // Built step by step: one long chain of + is too slow for older Xcode (EAS) to type-check
+    var parts: [String] = [locale.identifier]
+    parts.append(contentsOf: people)
+    parts.append("|")
+    parts.append(contentsOf: things)
+    parts.append("|")
+    parts.append(contentsOf: said)
+    let fingerprint: String = parts.joined(separator: "\u{1F}")
     let version = String(fingerprint.hashValueStable, radix: 36)
 
     let fm = FileManager.default
@@ -404,9 +411,10 @@ final class VoiceTraining: @unchecked Sendable {
     }
 
     let data = SFCustomLanguageModelData(locale: locale, identifier: "com.shriiar.ozsave.voice", version: version)
-    for name in people { data.insert(phraseCount: .init(phrase: name, count: 100)) }
-    for thing in things { data.insert(phraseCount: .init(phrase: thing, count: 30)) }
-    for phrase in said { data.insert(phraseCount: .init(phrase: phrase, count: 60)) }
+    typealias PhraseCount = SFCustomLanguageModelData.PhraseCount
+    for name in people { data.insert(phraseCount: PhraseCount(phrase: name, count: 100)) }
+    for thing in things { data.insert(phraseCount: PhraseCount(phrase: thing, count: 30)) }
+    for phrase in said { data.insert(phraseCount: PhraseCount(phrase: phrase, count: 60)) }
 
     // How costs are usually said, with this house's names and this person's usual things filled in
     let firstNames = Array(Set(people.compactMap { $0.split(separator: " ").first.map(String.init) })).prefix(12)

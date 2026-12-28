@@ -87,7 +87,9 @@ export function useHeaderFold() {
         lastY.current = y;
         travel.current = 0;
     }, []);
-    return { compact, onScroll, resync };
+    /** Whether the header is folded or folding (where it's heading, not where the spring is now) */
+    const isFolded = useCallback(() => target.current === 1, []);
+    return { compact, onScroll, resync, isFolded };
 }
 
 export type HeaderAction = {

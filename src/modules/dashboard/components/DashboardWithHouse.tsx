@@ -10,8 +10,6 @@ import {
   RefreshControl,
   Platform,
   LayoutChangeEvent,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
 } from "react-native";
 import { useTheme } from "../../../context/ThemeContext";
 import { useScrollToTop } from "../../../hooks/useScrollToTop";
@@ -32,6 +30,7 @@ import { PeriodSummaryCards } from "./period/PeriodSummaryCards";
 import DashboardBalancesCard from "./period/DashboardBalancesCard";
 import { JoinHouseCard, useJoinCardHidden } from "./period/JoinHouseCard";
 import { NeedsAttentionCard, useAttentionItems } from "./period/NeedsAttentionCard";
+import { useKeepCardInView } from "../useKeepCardInView";
 import { Ionicons } from "@/src/components/Icon";
 import Reanimated from "react-native-reanimated";
 import { sectionIn, sectionOut, smoothLayout } from "./period/motion";
@@ -206,9 +205,12 @@ function AnimatedCard({
 }
 
 /** One part of the dashboard (heading + card). Eases to its new place and size instead of jumping. */
+// A group of the page (a heading and its card). It eases to its new size when the dates change, and
+// clips while it does: a card that grows opens up instead of drawing over the card below for a moment.
+// (The cards have no shadows, so nothing is cut off once it has settled.)
 function Section({ children, onLayout }: { children: React.ReactNode; onLayout?: (e: LayoutChangeEvent) => void }) {
   return (
-    <Reanimated.View layout={smoothLayout} onLayout={onLayout} collapsable={false} style={{ gap: 10 }}>
+    <Reanimated.View layout={smoothLayout} onLayout={onLayout} collapsable={false} style={styles.section}>
       {children}
     </Reanimated.View>
   );
@@ -238,13 +240,14 @@ export default function DashboardWithHouse({
   const shownErrorRef = useRef<string | null>(null);
 
   const [revision, setRevision] = useState(0);
+  const keepAfterChange = useRef(() => {}); // set below, once the hook exists
   const prevPeriodRef = useRef<any>(null);
   useEffect(() => {
     if (period && period !== prevPeriodRef.current) {
       prevPeriodRef.current = period;
       setRevision((r) => r + 1);
-      // The new dates are in: keep the same card pinned while the cards ease to their new sizes
-      anchorFrozenUntil.current = Date.now() + 900;
+      // The new dates are in: the card you're looking at stays put while the cards ease to their new sizes
+      keepAfterChange.current();
     }
   }, [period]);
 
@@ -337,89 +340,39 @@ export default function DashboardWithHouse({
   const topInset = headerHeight + 8;
 
   // The Week / 2 weeks / Month row folds up while you scroll down, and comes back when you scroll up or reach the top
-  const { compact, onScroll: onDashboardScroll, resync: resyncHeaderFold } = useHeaderFold();
+  const { compact, onScroll: onDashboardScroll, resync: resyncHeaderFold, isFolded } = useHeaderFold();
   const [summaryOpen, setSummaryOpen] = useState(false);
   const onLayout = (e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height;
     if (h && h !== viewportH) setViewportH(h);
   };
 
-  // Changing the dates while scrolled down: the scroll view keeps the card you're looking at in place
-  // (maintainVisibleContentPosition below), but if the page gets shorter than where you are, iOS has to
-  // pull everything up. So the page keeps its length until you scroll back up to where it really ends;
-  // the extra room is empty space past the last card, only seen by scrolling past the end.
-  const scrollY = useRef(0);
-  const contentH = useRef(0);
-  const naturalEndY = useRef(0); // where the cards end (the filler's top), without the held length
-  const [holdH, setHoldH] = useState(0);
-  // Which card iOS keeps in place: the first one whose top shows below the header (the card you're
-  // looking at). Left to itself it picks the first card even partly on screen, which can be the bottom
-  // edge of a card peeking out behind the header, and that's often the very card that shrinks.
-  const sectionTops = useRef<Record<string, number>>({});
-  const sectionOrder = useRef<string[]>([]);
-  const markTop = useCallback(
-    (key: string) => (e: LayoutChangeEvent) => {
-      sectionTops.current[key] = e.nativeEvent.layout.y;
-    },
-    []
-  );
-  const [anchorIdx, setAnchorIdx] = useState(0);
-  const anchorFrozenUntil = useRef(0); // while the dates change, the pinned card stays the same one
-  const topInsetRef = useRef(0);
-  topInsetRef.current = topInset;
-  const updateAnchor = useCallback((y: number) => {
-    const order = sectionOrder.current;
-    let idx = 0;
-    if (y > 24) {
-      const line = y + topInsetRef.current - 1;
-      idx = order.length - 1;
-      for (let i = 0; i < order.length; i++) {
-        const top = sectionTops.current[order[i]];
-        if (top !== undefined && top >= line) {
-          idx = i;
-          break;
-        }
-      }
-    }
-    setAnchorIdx((cur) => (cur === idx ? cur : idx));
-  }, []);
-  const holdLength = useCallback(() => {
-    updateAnchor(scrollY.current);
-    // Until the new dates are in (see the period effect above); capped in case they never come
-    anchorFrozenUntil.current = Date.now() + 4000;
-    if (scrollY.current > 24 && contentH.current > 0) setHoldH(contentH.current);
-  }, [updateAnchor]);
+  // Scrolled down and changing the dates: the card you're looking at stays where it is
+  const keep = useKeepCardInView({
+    scrollRef,
+    headerHeight,
+    foldedBy: 10 + 32, // the Week / 2 weeks / Month row and the gap above it
+    isFolded,
+    viewportH,
+    bottomSpace,
+    onUserScroll: onDashboardScroll,
+    resyncHeaderFold,
+  });
+  keepAfterChange.current = keep.afterChange;
   const onPrevKeep = useCallback(() => {
-    holdLength();
+    keep.beforeChange();
     onPrev();
-  }, [holdLength, onPrev]);
+  }, [keep.beforeChange, onPrev]);
   const onNextKeep = useCallback(() => {
-    holdLength();
+    keep.beforeChange();
     onNext();
-  }, [holdLength, onNext]);
+  }, [keep.beforeChange, onNext]);
   const onRangeChangeKeep = useCallback(
     (r: Parameters<typeof onRangeChange>[0]) => {
-      holdLength();
+      keep.beforeChange();
       onRangeChange(r);
     },
-    [holdLength, onRangeChange]
-  );
-  const onScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const y = e.nativeEvent.contentOffset.y;
-      scrollY.current = y;
-      // While the dates change, the page moves by itself to keep your card in place: that isn't you
-      // scrolling, so the header neither folds nor unfolds
-      if (Date.now() > anchorFrozenUntil.current) {
-        onDashboardScroll(e);
-        updateAnchor(y);
-      } else {
-        resyncHeaderFold(y);
-      }
-      // Back where the cards really end: let the page take its own length again, with nothing moving
-      if (holdH && y + viewportH <= naturalEndY.current + bottomSpace + 1) setHoldH(0);
-    },
-    [onDashboardScroll, resyncHeaderFold, holdH, viewportH, bottomSpace, updateAnchor]
+    [keep.beforeChange, onRangeChange]
   );
 
   const barData: BarPoint[] = useMemo(() => {
@@ -506,16 +459,15 @@ export default function DashboardWithHouse({
   const attention = isCurrent ? attentionAll : [];
 
   // The scroll view's direct children, top to bottom (for the pinned card, above)
-  sectionOrder.current = [
+  keep.setOrder([
     ...(!house && joinCard.hidden === false ? ["join"] : []),
-    "summary",
-    ...(attention.length > 0 ? ["attention"] : []),
+    "summary", // with "Needs your attention" under it, so the list stays the same when that comes and goes
     "money",
     "goals",
     "pattern",
     "bills",
     ...(house ? ["balances"] : []),
-  ];
+  ]);
 
   const hasMoneyInOut =
     barData.some((d) => d.cost > 0 || d.manual > 0 || d.estimate > 0) ||
@@ -546,8 +498,7 @@ export default function DashboardWithHouse({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         scrollEventThrottle={16}
-        onScroll={onScroll}
-        onContentSizeChange={(_w, h) => (contentH.current = h)}
+        {...keep.scrollProps}
         alwaysBounceVertical
         bounces
         showsVerticalScrollIndicator={false}
@@ -564,10 +515,10 @@ export default function DashboardWithHouse({
         // Changing the dates makes cards above grow or shrink (fewer categories, no attention items...).
         // Keep the card you're looking at where it is, instead of letting it slide out of view.
         // It works on the scroll view's direct children, so the sections sit straight in it.
-        maintainVisibleContentPosition={{ minIndexForVisible: anchorIdx }}
+        maintainVisibleContentPosition={{ minIndexForVisible: keep.anchorIdx }}
         contentContainerStyle={[
           styles.container,
-          { minHeight: Math.max(viewportH, holdH) || undefined, paddingBottom: bottomSpace, paddingTop: topInset },
+          { minHeight: Math.max(viewportH, keep.holdH) || undefined, paddingBottom: bottomSpace, paddingTop: topInset },
         ]}
       >
         {/* <AnimatedCard delay={0} revision={revision}>
@@ -576,7 +527,7 @@ export default function DashboardWithHouse({
         {/* Not in a house: how to split costs with others (join with a house code, or start a house).
             It can be closed; Profile always has it. */}
         {!house && joinCard.hidden === false ? (
-          <Section onLayout={markTop("join")}>
+          <Section onLayout={keep.measure("join")}>
             <AnimatedCard delay={0} revision={revision}>
               <JoinHouseCard onClose={joinCard.hide} />
             </AnimatedCard>
@@ -584,7 +535,7 @@ export default function DashboardWithHouse({
         ) : null}
 
         {/* 1. The shown dates at a glance, each against the period before */}
-        <Section onLayout={markTop("summary")}>
+        <Section onLayout={keep.measure("summary")}>
         <AnimatedCard delay={30} revision={revision}>
           <PeriodSummaryCards
             rangeLabel={rangeMeta.label}
@@ -609,11 +560,12 @@ export default function DashboardWithHouse({
             isCurrent={isCurrent}
           />
         </AnimatedCard>
-        </Section>
 
-        {/* 2. What wants a tap now (only for the current dates, and only when there's something) */}
+        {/* 2. What wants a tap now (only for the current dates, and only when there's something).
+            In the same group as the summary: the page's cards keep their places in the list when it comes
+            and goes, which the scroll view needs to keep the card you're looking at still. */}
         {attention.length > 0 ? (
-          <Reanimated.View entering={sectionIn} exiting={sectionOut} layout={smoothLayout} onLayout={markTop("attention")} collapsable={false} style={{ gap: 10 }}>
+          <Reanimated.View entering={sectionIn} exiting={sectionOut} layout={smoothLayout} style={{ gap: 10 }}>
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
               Needs your attention
             </Text>
@@ -622,9 +574,10 @@ export default function DashboardWithHouse({
             </AnimatedCard>
           </Reanimated.View>
         ) : null}
+        </Section>
 
         {/* 3. Money in and out for the shown dates: bars per day, then by category or by pay */}
-        <Section onLayout={markTop("money")}>
+        <Section onLayout={keep.measure("money")}>
         <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
           Money in and out
         </Text>
@@ -664,7 +617,7 @@ export default function DashboardWithHouse({
         </Section>
 
         {/* 4. The bigger picture: not tied to the dates above */}
-        <Section onLayout={markTop("goals")}>
+        <Section onLayout={keep.measure("goals")}>
         <GoalsCard
           header={
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
@@ -678,7 +631,7 @@ export default function DashboardWithHouse({
           )}
         />
         </Section>
-        <Section onLayout={markTop("pattern")}>
+        <Section onLayout={keep.measure("pattern")}>
         <SpendingPatternCard
           header={
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
@@ -692,7 +645,7 @@ export default function DashboardWithHouse({
           )}
         />
         </Section>
-        <Section onLayout={markTop("bills")}>
+        <Section onLayout={keep.measure("bills")}>
         <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
           {billsHeading}
         </Text>
@@ -706,10 +659,10 @@ export default function DashboardWithHouse({
             layout={smoothLayout}
             onLayout={(e) => {
               balancesY.current = e.nativeEvent.layout.y;
-              sectionTops.current.balances = e.nativeEvent.layout.y;
+              keep.measure("balances")(e);
             }}
             collapsable={false}
-            style={{ gap: 10 }}
+            style={styles.section}
           >
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
               Balances
@@ -727,7 +680,7 @@ export default function DashboardWithHouse({
           </WidgetStack>
         </AnimatedCard> */}
 
-        <View style={{ flexGrow: 1 }} onLayout={(e) => (naturalEndY.current = e.nativeEvent.layout.y)} />
+        <View style={{ flexGrow: 1 }} onLayout={keep.onEndLayout} />
       </ScrollView>
       <DashboardAiSummaryModal
         open={summaryOpen}
@@ -739,6 +692,7 @@ export default function DashboardWithHouse({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  section: { gap: 10, overflow: "hidden" },
   container: {
     padding: 16,
     gap: 10,

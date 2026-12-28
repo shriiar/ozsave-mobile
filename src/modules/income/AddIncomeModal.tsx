@@ -1,9 +1,9 @@
 // src/modules/income/AddIncomeModal.tsx
 //
 // Add income: one form for everything, in the same iOS "grouped" layout as Add Cost:
-//   name, amount   ·   repeats (Never / Weekly / Fortnightly / Monthly)   ·   date   ·   notes
-// Repeats works like Calendar's "Repeat":
-//   Never        one-off money (a tax refund, a gift). Today or before = received; a day ahead =
+//   name, amount   ·   how often (Once / Weekly / Fortnightly / Monthly)   ·   date   ·   notes
+// How often works like Calendar's "Repeat":
+//   Once         one-off money (a tax refund, a gift). Today or before = received; a day ahead =
 //                still to come, with a "did it arrive?" card on that day.
 //   Weekly/...   wages: sets up a pay, the date is the next payday, and each payday asks if it arrived.
 // Changing or stopping a pay is in PayModal.
@@ -51,7 +51,7 @@ export type Repeat = "never" | PayFrequency;
 type Props = {
     open: boolean;
     onClose: () => void;
-    /** What Repeats starts on ("Set up your pay" opens it on Fortnightly); Never by default */
+    /** What Repeats starts on ("Set up your pay" opens it on Fortnightly); Once by default */
     initialRepeat?: Repeat;
 };
 
@@ -64,7 +64,7 @@ type FormState = {
 };
 
 const REPEATS: { value: Repeat; label: string }[] = [
-    { value: "never", label: "Never" },
+    { value: "never", label: "Once" },
     { value: "weekly", label: "Weekly" },
     { value: "fortnightly", label: "Fortnightly" },
     { value: "monthly", label: "Monthly" },
@@ -365,7 +365,7 @@ export default function AddIncomeModal({ open, onClose, initialRepeat = "never" 
                             T={T}
                         />
 
-                        <SectionHeader title="REPEATS" T={T} />
+                        <SectionHeader title="HOW OFTEN" T={T} />
                         <View style={[styles.card, { backgroundColor: T.card }]}>
                             <View style={incomeFormStyles.switchWrap}>
                                 <Segmented value={form.repeat} options={REPEATS} onChange={setRepeat} disabled={saving} isDark={isDark} T={T} />

@@ -145,8 +145,9 @@ export function useAddIncome() {
 
   return useMutation({
     mutationFn: (payload: AddIncomePayload) => IncomeApi.addIncome(payload),
-    onSuccess: async () => {
-      await Promise.all([
+    onSuccess: () => {
+      // The sheet closes as soon as the server has saved; lists and dashboard reload behind it
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: ["incomes"], exact: false }),
         queryClient.invalidateQueries({ queryKey: ["incomes-infinite"], exact: false }),
         queryClient.invalidateQueries({ queryKey: ["income-overview"] }),
@@ -162,8 +163,9 @@ export function useUpdateIncome() {
   return useMutation({
     mutationFn: (input: { id: string; payload: EditIncomePayload }) =>
       IncomeApi.updateIncome(input.id, input.payload),
-    onSuccess: async (_res, vars) => {
-      await Promise.all([
+    onSuccess: (_res, vars) => {
+      // The sheet closes as soon as the server has saved; lists and dashboard reload behind it
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: ["incomes"], exact: false }),
         queryClient.invalidateQueries({ queryKey: ["incomes-infinite"], exact: false }),
         queryClient.invalidateQueries({ queryKey: ["income", vars.id], exact: true }),
@@ -179,8 +181,8 @@ export function useDeleteIncome() {
 
   return useMutation({
     mutationFn: (id: string) => IncomeApi.deleteIncome(id),
-    onSuccess: async (_res, id) => {
-      await Promise.all([
+    onSuccess: (_res, id) => {
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: ["incomes"], exact: false }),
         // No reload here: the list folds the row away, then drops it from the cache itself
         queryClient.invalidateQueries({ queryKey: ["incomes-infinite"], exact: false, refetchType: "none" }),
@@ -211,11 +213,13 @@ function usePayMutation<V>(fn: (v: V) => Promise<unknown>) {
   return useMutation({
     mutationFn: fn,
     onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["income-overview"] }),
+      // The income list and dashboard reload behind the sheet. The pays and paydays (one quick load)
+      // are still waited for, so a payday you've just confirmed doesn't flash back after the sheet closes.
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: ["incomes-infinite"], exact: false }),
         invalidateDashboard(queryClient),
       ]);
+      await queryClient.invalidateQueries({ queryKey: ["income-overview"] });
     },
   });
 }

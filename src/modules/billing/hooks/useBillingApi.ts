@@ -157,8 +157,9 @@ export function useAddBilling() {
 
   return useMutation({
     mutationFn: (payload: AddBillingPayload) => BillingApi.addBilling(payload),
-    onSuccess: async () => {
-      await Promise.all([
+    onSuccess: () => {
+      // The sheet closes as soon as the server has saved; lists and dashboard reload behind it
+      void Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["billings-infinite"],
           exact: false,
@@ -176,8 +177,9 @@ export function useUpdateBilling() {
     mutationFn: (input: { id: string; payload: EditBillingPayload }) =>
       BillingApi.updateBilling(input.id, input.payload),
 
-    onSuccess: async (_res, vars) => {
-      await Promise.all([
+    onSuccess: (_res, vars) => {
+      // The sheet closes as soon as the server has saved; lists and dashboard reload behind it
+      void Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["billings-infinite"],
           exact: false,
@@ -196,8 +198,9 @@ export function useDeleteBilling() {
 
   return useMutation({
     mutationFn: (id: string) => BillingApi.deleteBilling(id),
-    onSuccess: async () => {
-      await Promise.all([
+    onSuccess: () => {
+      // The sheet closes as soon as the server has saved; lists and dashboard reload behind it
+      void Promise.all([
         // No reload here: the list folds the row away, then drops it from the cache itself
         queryClient.invalidateQueries({
           queryKey: ["billings-infinite"],

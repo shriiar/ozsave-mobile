@@ -16,6 +16,7 @@ import {
 
 import { invalidateDashboard } from "../../dashboard/hooks/hook";
 import { useScreenActive } from "../../../hooks/useScreenActive";
+import { saveStarted, logSaveTiming } from "../../../lib/saveTiming";
 
 /**
  * ✅ MOBILE ONLY
@@ -165,11 +166,14 @@ export function useAddCost() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: AddCostPayload) => CostApi.addCost(payload),
-    onSuccess: async () => {
-      await Promise.all([
+    onMutate: saveStarted,
+    // The sheet closes as soon as the server has saved; the list and dashboard reload behind it
+    onSuccess: (_res, _vars, startedAt) => {
+      const reload = Promise.all([
         queryClient.invalidateQueries({ queryKey: ["costs-infinite"], exact: false }),
         invalidateDashboard(queryClient),
       ]);
+      logSaveTiming("add cost", startedAt, reload);
     },
   });
 }
@@ -179,11 +183,14 @@ export function useUpdateCost() {
   return useMutation({
     mutationFn: (input: { id: string; payload: Partial<Omit<CostItemPayload, "files">> & { notes?: string } }) =>
       CostApi.updateCost(input.id, input.payload),
-    onSuccess: async () => {
-      await Promise.all([
+    onMutate: saveStarted,
+    // The sheet closes as soon as the server has saved; the list and dashboard reload behind it
+    onSuccess: (_res, _vars, startedAt) => {
+      const reload = Promise.all([
         queryClient.invalidateQueries({ queryKey: ["costs-infinite"], exact: false }),
         invalidateDashboard(queryClient),
       ]);
+      logSaveTiming("edit cost", startedAt, reload);
     },
   });
 }
@@ -192,12 +199,14 @@ export function useDeleteCost() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => CostApi.deleteCost(id),
-    onSuccess: async () => {
-      await Promise.all([
+    onMutate: saveStarted,
+    onSuccess: (_res, _id, startedAt) => {
+      const reload = Promise.all([
         // No reload here: the list folds the row away, then drops it from the cache itself
         queryClient.invalidateQueries({ queryKey: ["costs-infinite"], exact: false, refetchType: "none" }),
         invalidateDashboard(queryClient),
       ]);
+      logSaveTiming("delete cost", startedAt, reload);
     },
   });
 }

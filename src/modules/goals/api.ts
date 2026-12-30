@@ -131,7 +131,8 @@ export function invalidateGoals(queryClient: QueryClient) {
 
 function useGoalMutation<V>(fn: (v: V) => Promise<unknown>) {
     const queryClient = useQueryClient();
-    return useMutation({ mutationFn: fn, onSuccess: () => invalidateGoals(queryClient) });
+    // The sheet closes as soon as the server has saved; goals reload behind it
+    return useMutation({ mutationFn: fn, onSuccess: () => { void invalidateGoals(queryClient); } });
 }
 
 export const useAddGoal = () => useGoalMutation((p: GoalPayload) => GoalsApi.add(p));

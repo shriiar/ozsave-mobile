@@ -20,7 +20,7 @@ import { useHeldWhileClosing } from "../../lib/useHeldWhileClosing";
 import { createToastConfig } from "@/src/components/toastConfig";
 import { loanErrorText, noAnswer, useLoanAction } from "./hooks";
 import type { Loan, Payback } from "./api";
-import { firstName, isMine, isOpen, loanTitle, money, moneyShort, nameOf, shortDate } from "./format";
+import { firstName, fromHouseText, isMine, isOpen, loanTitle, money, moneyShort, nameOf, shortDate } from "./format";
 import { AddLoanModal } from "./AddLoanModal";
 import { PaymentModal } from "./PaymentModal";
 
@@ -120,20 +120,27 @@ export function LoanSheet({ loan: live, housemates, onClose }: { loan: Loan | nu
           ? `Paid back · the last ${moneyShort(l.forgiven)} was let go`
           : "Paid back in full";
     const share = l.amountCents > 0 ? Math.min(1, (l.paidCents + l.forgivenCents) / l.amountCents) : 0;
-    const noteLine = [l.note ? `“${l.note}”` : null, `${lending ? "lent" : "borrowed"} ${shortDate(l.createdAt)}`].filter(Boolean).join(" · ");
+    const noteLine = [
+        l.note ? `“${l.note}”` : null,
+        l.leftover ? `${fromHouseText(l)}, ${shortDate(l.createdAt)}` : `${lending ? "lent" : "borrowed"} ${shortDate(l.createdAt)}`,
+    ]
+        .filter(Boolean)
+        .join(" · ");
     const paymentsNote = l.outside
         ? `Only you see this loan, so you record every payment.`
         : mine
           ? "You added this loan, so you can fix or delete any payment."
           : `You can change or delete your own payments. ${who}'s are locked.`;
-    const privacy = l.outside
+    const privacy = l.fromHouse
+        ? `Only you see this loan. ${l.leftover ? `It's what was still owed in “who owes whom” when one of you left ${l.fromHouse}` : `It came from ${l.fromHouse}`}, so you and ${who} each have your own copy.`
+        : l.outside
         ? `Only you see this loan. ${who} isn't in the app.`
         : `Only you and ${who} see this loan. It doesn't change who owes whom, spending or goals.${mine ? "" : ` ${who} added it, so only ${who} can change or delete it.`}`;
 
     return (
         <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
             <View style={[styles.modal, { backgroundColor: T.page }]}>
-                <SheetHeader title={lending ? `Loan to ${who}` : `Loan from ${who}`} onClose={onClose} saving={false} isDark={isDark} T={T} />
+                <SheetHeader title={l.leftover ? (lending ? `${who} owes you` : `You owe ${who}`) : lending ? `Loan to ${who}` : `Loan from ${who}`} onClose={onClose} saving={false} isDark={isDark} T={T} />
                 <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body}>
                     {/* What's left */}
                     <View style={[styles.card, local.hero, { backgroundColor: T.card }]}>

@@ -44,11 +44,19 @@ export const isOpen = (l: Loan) => l.status === "waiting" || l.status === "decli
 /** I added it (a server from before doesn't say: there the lender added every loan) */
 export const isMine = (l: Loan) => l.mine ?? l.role === "lender";
 
+/** "Left over from Maple St" / "From Maple St": it came from a house someone left (null otherwise) */
+export function fromHouseText(l: Loan) {
+    if (!l.fromHouse) return null;
+    return l.leftover ? `Left over from ${l.fromHouse}` : `From ${l.fromHouse}`;
+}
+
 /** How a loan names the other person: a housemate by first name, anyone else by the name typed ("Mum and Dad") */
 export const nameOf = (l: Loan) => (l.outside ? l.other.name.trim() || "Them" : firstName(l.other.name));
 
-/** "You lent Cara $1,000" / "Dana lent you $150" */
+/** "You lent Cara $1,000" / "Dana lent you $150"; what was left over when someone left a house:
+ *  "Ben owes you $100" / "You owe Ben $100" */
 export function loanTitle(l: Loan) {
+    if (l.leftover) return l.role === "lender" ? `${nameOf(l)} owes you ${moneyShort(l.amount)}` : `You owe ${nameOf(l)} ${moneyShort(l.amount)}`;
     return l.role === "lender" ? `You lent ${nameOf(l)} ${moneyShort(l.amount)}` : `${nameOf(l)} lent you ${moneyShort(l.amount)}`;
 }
 
@@ -75,7 +83,8 @@ export function rowText(l: Loan): RowText {
     }
     const parts: string[] = [];
     if (l.paidCents > 0) parts.push(`${moneyShort(l.paid)} paid back`);
-    if (l.outside) parts.push("Only you see this");
+    if (l.fromHouse) parts.push(fromHouseText(l)!);
+    else if (l.outside) parts.push("Only you see this");
     if (l.dueDate) parts.push(parts.length || lending ? `by ${shortDate(l.dueDate)}` : `Pay back by ${shortDate(l.dueDate)}`);
     return {
         title,

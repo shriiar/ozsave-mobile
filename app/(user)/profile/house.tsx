@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../../../src/context/AuthContext";
 import { useBlocking } from "../../../src/components/BlockingOverlay";
 import { UserApi, type LeaveCheck } from "../../../src/modules/user/api";
-import { LeaveChecklistModal } from "../../../src/modules/user/LeaveChecklistModal";
+import { LeaveChecklistModal, exitLoansText } from "../../../src/modules/user/LeaveChecklistModal";
 import { AdminApi } from "../../../src/modules/admin/api";
 import { MemberMenu, useMemberActions } from "../../../src/modules/admin/MemberMenu";
 import { HouseCodeRow, JoinRequestsSection } from "../../../src/modules/house/HouseCodeSection";
@@ -99,6 +99,7 @@ export default function HouseScreen() {
         Alert.alert(
             `Leave ${houseName}?`,
             "You'll lose access to this house's costs, bills and balances. Your past costs stay with the house." +
+                exitLoansText(check, null) +
                 (check.billsGoing?.length ? `\n\nBills you pay come with you:\n${check.billsGoing.map((b) => `• ${b}`).join("\n")}` : ""),
             [
                 { text: "Cancel", style: "cancel" },

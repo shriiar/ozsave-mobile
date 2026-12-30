@@ -19,6 +19,27 @@ const ACTIONS: Record<LeaveStep["key"], { label: string; href: string }> = {
     admin: { label: "Pick a new admin", href: "/profile/house" },
 };
 
+const joinNames = (names: string[]) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/**
+ * For the Leave / Remove confirmation: what's still owed becomes loans, and loans with housemates split into a
+ * copy each. `who` is null for you leaving, or the first name of the person being removed. Empty when neither.
+ */
+export function exitLoansText(check: { toLoans?: string[]; loansSplit?: string[] }, who: string | null) {
+    const owed = check.toLoans ?? [];
+    const split = check.loansSplit ?? [];
+    if (!owed.length && !split.length) return "";
+    let text = "";
+    if (owed.length) text += `\n\nWhat's still owed becomes loans, so it can be paid back over time:\n${owed.map((l) => `• ${l}`).join("\n")}`;
+    if (split.length) {
+        text += who
+            ? `\n\n${who}'s loans with ${joinNames(split)} split: they each keep their own copy.`
+            : `\n\nYour loans with ${joinNames(split)} split: you each keep your own copy and update it yourselves.`;
+    }
+    text += who ? `\n\nThey'll find them under Loans on their Dashboard.` : `\n\nYou'll find them under Loans on your Dashboard.`;
+    return text;
+}
+
 export function LeaveChecklistModal({
     open,
     onClose,

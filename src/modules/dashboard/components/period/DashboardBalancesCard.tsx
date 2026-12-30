@@ -57,8 +57,8 @@ export default function DashboardBalancesCard({ house }: Props) {
     const respond = useRespondToSettlement();
     const [respondingId, setRespondingId] = useState<string | null>(null);
 
-    // Which debt the Settle up sheet is open for (null = closed)
-    const [settleFor, setSettleFor] = useState<{ userId: string; name: string; amount: number } | null>(null);
+    // Which row the settle-up sheet is open for (null = closed): "pay" you owe them, "got" they owe you
+    const [settleFor, setSettleFor] = useState<{ userId: string; name: string; amount: number; mode: "pay" | "got" } | null>(null);
 
     // my open request to each person, by their id
     const outgoingTo = useMemo(() => {
@@ -67,6 +67,12 @@ export default function DashboardBalancesCard({ house }: Props) {
         return m;
     }, [requests?.outgoing]);
     const incoming = requests?.incoming ?? [];
+    // their "I paid you" waiting for me, by their id
+    const incomingFrom = useMemo(() => {
+        const m = new Map<string, SettlementRequest>();
+        (requests?.incoming ?? []).forEach((r) => m.set(String(r.other._id), r));
+        return m;
+    }, [requests?.incoming]);
 
     const T = useMemo(
         () => ({
@@ -216,12 +222,14 @@ export default function DashboardBalancesCard({ house }: Props) {
 
             {lines.map((l, i) => {
                 const owesYou = l.direction === "owesYou";
-                // You can only settle a debt you owe (you record paying them back). Money owed to you
-                // is cleared when the other person records their payment, so those rows aren't tappable.
-                const canSettle = !owesYou && l.amount > 0.004;
+                // You owe them: you say you paid them back (they confirm it). They owe you: you record what they
+                // paid you, which counts straight away.
+                const canSettle = l.amount > 0.004;
                 const mine = !owesYou ? outgoingTo.get(l.userId) : undefined;
                 const subtitle = owesYou
-                    ? "owes you"
+                    ? incomingFrom.has(l.userId)
+                        ? "owes you · says they paid"
+                        : "owes you · tap if they paid you"
                     : mine?.status === "rejected"
                       ? `${money(mine.amount)} not confirmed · tap to change`
                       : mine
@@ -231,7 +239,7 @@ export default function DashboardBalancesCard({ house }: Props) {
                     <View key={`${l.direction}-${l.userId}`}>
                         <View style={[i === 0 ? styles.sep : styles.insetSep, { backgroundColor: T.sep }]} />
                         <Pressable
-                            onPress={canSettle ? () => setSettleFor({ userId: l.userId, name: l.name, amount: l.amount }) : undefined}
+                            onPress={canSettle ? () => setSettleFor({ userId: l.userId, name: l.name, amount: l.amount, mode: owesYou ? "got" : "pay" }) : undefined}
                             disabled={!canSettle}
                             style={({ pressed }) => [styles.row, { opacity: pressed && canSettle ? 0.6 : 1 }]}
                         >
@@ -259,12 +267,11 @@ export default function DashboardBalancesCard({ house }: Props) {
             <SettleUpModal
                 open={!!settleFor}
                 onClose={() => setSettleFor(null)}
-                payTo={settleFor ? { userId: settleFor.userId, name: settleFor.name } : null}
+                mode={settleFor?.mode ?? "pay"}
+                person={settleFor ? { userId: settleFor.userId, name: settleFor.name } : null}
                 owed={settleFor?.amount ?? 0}
-                request={(() => {
-                    const r = settleFor ? outgoingTo.get(settleFor.userId) : undefined;
-                    return r ? { id: r._id, amount: r.amount, status: r.status } : null;
-                })()}
+                request={settleFor?.mode === "pay" ? outgoingTo.get(settleFor.userId) ?? null : null}
+                incoming={settleFor?.mode === "got" ? incomingFrom.get(settleFor.userId) ?? null : null}
             />
         </View>
     );

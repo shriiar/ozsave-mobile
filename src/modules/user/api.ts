@@ -18,6 +18,10 @@ export type LeaveCheck = {
   steps: LeaveStep[];
   /** Bills you pay that others share: they go with you as your own, and the others come off them */
   billsGoing: string[];
+  /** What's still owed that becomes loans when you leave: "You owe Ben $100.00" (a server from before: none) */
+  toLoans?: string[];
+  /** First names of the people whose loans with you split into a copy each */
+  loansSplit?: string[];
 };
 
 export const UserApi = {

@@ -8,6 +8,10 @@ export type RemoveCheck = {
   steps: LeaveStep[];
   /** Bills they pay that others share: they go with them, and the others come off them */
   billsGoing: string[];
+  /** What's still owed that becomes loans: "Ben owes Ava $100.00" */
+  toLoans?: string[];
+  /** First names of the people whose loans with them split into a copy each */
+  loansSplit?: string[];
 };
 
 export const AdminApi = {

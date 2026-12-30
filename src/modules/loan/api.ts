@@ -53,6 +53,10 @@ export type Loan = {
     createdAt: string;
     closedAt: string | null;
     clientId?: string;
+    /** "Maple St": it came from that house when someone left it (a copy each, only yours to update) */
+    fromHouse?: string | null;
+    /** what was still owed in "who owes whom" when someone left, not money lent */
+    leftover?: boolean;
     /** newest first */
     paybacks: Payback[];
 };

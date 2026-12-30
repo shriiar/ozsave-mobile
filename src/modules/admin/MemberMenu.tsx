@@ -13,7 +13,7 @@ import { Ionicons } from "@/src/components/Icon";
 import { useAuth } from "@/src/context/AuthContext";
 import { queryClient } from "../../lib/queryClient";
 import { AdminApi, type RemoveCheck } from "./api";
-import { LeaveChecklistModal } from "../user/LeaveChecklistModal";
+import { LeaveChecklistModal, exitLoansText } from "../user/LeaveChecklistModal";
 import type { Tokens } from "../cost/AddCostModal";
 
 type Member = { _id: string; name?: string; email?: string };
@@ -45,6 +45,7 @@ export function useMemberActions() {
         Alert.alert(
             `Remove ${name} from the house?`,
             `${name} will lose access to this house's costs, bills and balances. They can ask to join again with the house code.` +
+                exitLoansText(check, name) +
                 (check.billsGoing.length ? `\n\nBills they pay go with them:\n${check.billsGoing.map((b) => `• ${b}`).join("\n")}` : ""),
             [
                 { text: "Cancel", style: "cancel" },

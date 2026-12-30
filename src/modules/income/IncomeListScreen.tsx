@@ -387,21 +387,13 @@ export default function IncomeListScreen() {
     const [editDraft, setEditDraft] = useState<EditIncomeDraft | null>(null);
     const [differentDraft, setDifferentDraft] = useState<ConfirmDraft["form"] | null>(null);
     const queryClient = useQueryClient();
-    // Income saving on the server right now (the list already shows it): "Saving …" pill
+    // Income saving on the server right now (the list already shows it); those rows stay locked until it has. No pop-up: only a failed save says anything
     const saving = useIncomeSaving();
     const savingIds = new Set(saving.ids);
     // Added with no internet: waiting to be sent ("No internet: 2 waiting to send", faded rows)
     const waiting = useWaitingSaves("income-save");
     const waitText = waitingText(waiting.count);
     const isWaiting = (item?: { clientId?: string | null }) => !!item?.clientId && waiting.tags.has(String(item.clientId));
-    const savingText =
-        saving.names.length === 0
-            ? null
-            : saving.names.length === 1
-              ? saving.names[0]
-                  ? `Saving ${saving.names[0]}…`
-                  : "Saving…"
-              : `Saving ${saving.names.length} changes…`;
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
     // A deleted row folds away first; once it has, it's dropped from the list
     // Rows being deleted (any number at once): locked while the server works, then folding away
@@ -695,10 +687,10 @@ export default function IncomeListScreen() {
                     ]}
                 />
 
-                {(removal.pillText ?? waitText ?? savingText) !== null ? (
+                {waitText !== null ? (
                     <StatusPill
-                        text={(removal.pillText ?? waitText ?? savingText)!}
-                        offline={!removal.pillText && !!waitText}
+                        text={waitText!}
+                        offline
                         isDark={isDark}
                         top={topInset}
                     />

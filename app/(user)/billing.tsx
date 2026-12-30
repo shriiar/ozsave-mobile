@@ -558,22 +558,13 @@ export default function BillingScreen() {
     // Rows being deleted (any number at once): locked while the server works, then folding away
     const removal = useRowRemoval("billings-infinite");
     const queryClient = useQueryClient();
-    // Bills saving on the server right now (the list already shows them): "Saving …" pill
+    // Bills saving on the server right now (the list already shows them); those rows stay locked until it has. No pop-up: only a failed save says anything
     const saving = useBillsSaving();
     const savingIds = new Set(saving.editing.map((v) => String(v.id)));
-    const savingNames = [...saving.editing.map((v) => v.name ?? ""), ...saving.adding];
     // Added with no internet: waiting to be sent ("No internet: 2 waiting to send", faded rows)
     const waiting = useWaitingSaves("bill-save");
     const waitText = waitingText(waiting.count);
     const isWaiting = (item?: { clientId?: string | null }) => !!item?.clientId && waiting.tags.has(String(item.clientId));
-    const savingText =
-        savingNames.length === 0
-            ? null
-            : savingNames.length === 1
-              ? savingNames[0]
-                  ? `Saving ${savingNames[0]}…`
-                  : "Saving…"
-              : `Saving ${savingNames.length} bills…`;
     /** Try again after a failed save: the sheet opens with what was entered */
     const [addDraft, setAddDraft] = useState<AddBillDraft | null>(null);
     const [editDraft, setEditDraft] = useState<EditBillDraft | null>(null);
@@ -746,10 +737,10 @@ export default function BillingScreen() {
                     ]}
                 />
 
-                {(removal.pillText ?? waitText ?? savingText) !== null ? (
+                {waitText !== null ? (
                     <StatusPill
-                        text={(removal.pillText ?? waitText ?? savingText)!}
-                        offline={!removal.pillText && !!waitText}
+                        text={waitText!}
+                        offline
                         isDark={isDark}
                         top={topInset}
                     />

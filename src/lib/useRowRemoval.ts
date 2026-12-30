@@ -81,6 +81,7 @@ export function useRowRemoval(listKey: string) {
         [drop]
     );
 
+    // Not shown any more (deleting happens without a pop-up; only a failed delete says anything), kept for callers
     const names = [...busy.values()];
     const pillText =
         names.length === 0 ? null : names.length === 1 ? (names[0] ? `Deleting ${names[0]}…` : "Deleting…") : `Deleting ${names.length} items…`;

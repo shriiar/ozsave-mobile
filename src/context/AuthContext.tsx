@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import { AppState } from "react-native";
 import Toast from "react-native-toast-message";
 import * as SecureStore from "expo-secure-store";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { unregisterPush } from "../modules/notifications/push";
 import { AuthApi } from "../modules/auth/api";
 import { getGoogleIdToken, googleSignOut } from "../modules/auth/google";
@@ -106,6 +107,28 @@ async function removeToken() {
 }
 
 /**
+ * The account as the server last sent it, kept on the phone. Opening the app with no internet uses it, so
+ * the app opens on what it last showed instead of waiting on the splash for a server it can't reach.
+ * Saved every time the server answers, removed on sign-out.
+ */
+const SAVED_USER_KEY = "ozsave.savedUser.v1";
+async function readSavedUser(): Promise<User | null> {
+  try {
+    const raw = await AsyncStorage.getItem(SAVED_USER_KEY);
+    const u = raw ? (JSON.parse(raw) as User) : null;
+    return u && userId(u) ? u : null;
+  } catch {
+    return null;
+  }
+}
+function saveUser(u: User) {
+  AsyncStorage.setItem(SAVED_USER_KEY, JSON.stringify(u)).catch(() => {});
+}
+function forgetSavedUser() {
+  return AsyncStorage.removeItem(SAVED_USER_KEY).catch(() => {});
+}
+
+/**
  * Extract a status code from different error shapes:
  * - fetch wrappers might throw { status, data }
  * - axios throws { response: { status, data } }
@@ -167,6 +190,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // single place to fully clear auth
     Toast.hide(); // an error from the old account's screens shouldn't follow you to the sign-in page
     await removeToken();
+    await forgetSavedUser();
     // the Home Screen widget stops showing this account
     clearWidgetSummary();
     // a test account (dev builds) signs out back to the real server
@@ -194,6 +218,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (id) await claimQueryCache(id, houseIdOf(me));
       if (!mountedRef.current) return "failed";
       setUser(me);
+      saveUser(me);
       return "ok";
     } catch (err: any) {
       if (!mountedRef.current) return "failed";
@@ -228,6 +253,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         moveSavedToken(saved);
 
         setTokenState(saved);
+        // Open straight away on the account as last saved: with no internet the check below can't
+        // finish, and the splash used to wait for it. The check still runs and updates it (or signs
+        // out if the server no longer accepts the sign-in).
+        const known = await readSavedUser();
+        if (!mountedRef.current) return;
+        if (known) {
+          setUser(known);
+          setBooting(false);
+        }
         // Started by Siri (or a widget) the app can be opened in the background and paused while
         // you answer, which breaks this first check. Someone who is signed in shouldn't land on the
         // sign-in page for that, so try again once the app is on screen, for up to about a minute.
@@ -266,6 +300,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setBooting(true);
     try {
       await clearQueryCache();
+      await forgetSavedUser();
       await setToken(t);
       if (!mountedRef.current) return;
       setTokenState(t);

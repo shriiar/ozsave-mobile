@@ -35,6 +35,8 @@ import { hasTag, isUpdating } from "./optimistic";
 import { badgeText, barLine, byAttention, categoryLabel, goalIcon, lowerTo, suggestionDetail, suggestionTitle, suggestionsFor, goalSentence, moneyShort, nearDate, progressOf, shortDate, useStateColors, goalColors, type GoalColors } from "./format";
 import GoalModal, { type GoalDraft, type GoalFailure } from "./GoalModal";
 import MoreTimeModal from "./MoreTimeModal";
+import { useWaitingSaves, waitingText } from "../../lib/offlineSaves";
+import { StatusPill } from "../../components/StatusPill";
 
 export default function GoalsPage() {
     const { resolvedTheme } = useTheme();
@@ -57,6 +59,10 @@ export default function GoalsPage() {
     const editGoal = useEditGoal();
     const queryClient = useQueryClient();
     const savingIds = useGoalsSaving();
+    // Added with no internet: waiting to be sent ("No internet: 1 waiting to send", "Waiting for internet")
+    const unsent = useWaitingSaves("goal-save");
+    const waitText = waitingText(unsent.count);
+    const isWaiting = (g: { clientId?: string | null }) => !!g.clientId && unsent.tags.has(String(g.clientId));
     // Try again after a failed save: what was typed then
     const [editDraft, setEditDraft] = useState<GoalDraft | null>(null);
     const [moreTimeDraft, setMoreTimeDraft] = useState<string | null>(null);
@@ -81,7 +87,8 @@ export default function GoalsPage() {
      */
     function stillSaving(g: { _id: string; name: string; updating?: boolean }) {
         if (!isUpdating(g) && !savingIds.has(String(g._id))) return false;
-        Toast.show({ type: "info", text1: `Still saving ${g.name}…`, position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+        const text1 = isWaiting(g as any) ? `${g.name} will be sent when you're back online` : `Still saving ${g.name}…`;
+        Toast.show({ type: "info", text1, position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
         return true;
     }
 
@@ -250,6 +257,7 @@ export default function GoalsPage() {
                 onHeight={setHeaderHeight}
                 actions={[{ icon: "add", label: "New goal", primary: true, onPress: () => openEdit(null) }]}
             />
+            {waitText ? <StatusPill text={waitText} offline isDark={isDark} top={topInset} /> : null}
             <ScrollView
                 ref={scrollRef}
                 // The header floats over the page and we pad for it
@@ -298,6 +306,7 @@ export default function GoalsPage() {
                         // Saving: no state yet, so no state colour (the bar shows what you have, in grey)
                         c={isUpdating(g) ? colors.past : goalColors(colors, g)}
                         updating={isUpdating(g)}
+                        waiting={isWaiting(g)}
                         T={T}
                         isDark={isDark}
                         onEdit={() => openEdit(g)}
@@ -375,6 +384,7 @@ function GoalDetail({
     goal: g,
     c,
     updating,
+    waiting,
     T,
     isDark,
     onEdit,
@@ -389,6 +399,8 @@ function GoalDetail({
     c: GoalColors;
     /** Changed here and still saving: what the server works out isn't known yet */
     updating?: boolean;
+    /** Added with no internet and not sent yet: faded, "Waiting for internet" */
+    waiting?: boolean;
     T: Tokens;
     isDark: boolean;
     onEdit: () => void;
@@ -418,10 +430,10 @@ function GoalDetail({
             accessibilityHint={g.state === "past" ? undefined : "Edit this goal"}
         >
             <View style={s.head}>
-                <View style={[s.icon, { backgroundColor: softBtn }]}>
+                <View style={[s.icon, { backgroundColor: softBtn }, waiting ? { opacity: 0.5 } : null]}>
                     <Ionicons name={goalIcon(g.icon)} size={19} color={T.muted} />
                 </View>
-                <Text style={[typography.headline, { color: T.text, flex: 1, minWidth: 0 }]} numberOfLines={1}>
+                <Text style={[typography.headline, { color: T.text, flex: 1, minWidth: 0 }, waiting ? { opacity: 0.5 } : null]} numberOfLines={1}>
                     {g.name}
                 </Text>
                 {updating ? null : (
@@ -432,7 +444,7 @@ function GoalDetail({
             </View>
 
             {updating ? (
-                <Text style={[typography.body, { color: T.muted, marginTop: 12 }]}>Updating…</Text>
+                <Text style={[typography.body, { color: T.muted, marginTop: 12 }]}>{waiting ? "Waiting for internet" : "Updating…"}</Text>
             ) : (
                 <Text style={[typography.body, { color: T.text, marginTop: 12 }]}>
                     {before}

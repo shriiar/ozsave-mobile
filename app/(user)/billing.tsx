@@ -36,6 +36,7 @@ import { isAlreadyGone } from "@/src/lib/useRowRemoval";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useSafeBottom, useHeaderFold } from "@/src/components/LargeTitleHeader";
 import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
+import { useWaitingSaves, waitingText } from "@/src/lib/offlineSaves";
 import { neighbours } from "@/src/lib/removeFromInfinite";
 import { useRowRemoval } from "@/src/lib/useRowRemoval";
 import DeleteBillingModal from "@/src/modules/billing/DeleteBillingModal";
@@ -357,8 +358,11 @@ function BillCard({
     onSwipeStart,
     onSwipeOpen,
     onSwipeClose,
+    waiting,
 }: {
     item: BillingRow;
+    /** Added with no internet and not sent yet: faded, "Waiting for internet" */
+    waiting?: boolean;
     isDark: boolean;
     me?: string;
     heading: string | null;
@@ -478,21 +482,27 @@ function BillCard({
                     {/* hairline between rows of the same group, inset past the icon like iOS lists */}
                     {!isFirst ? <View style={[styles.rowSeparator, { backgroundColor: T.separator }]} /> : null}
 
-                    <View style={[styles.catIcon, { backgroundColor: cc + (isDark ? "33" : "22"), opacity: ended ? 0.55 : 1 }]}>
+                    <View style={[styles.catIcon, { backgroundColor: cc + (isDark ? "33" : "22"), opacity: ended || waiting ? 0.55 : 1 }]}>
                         <Ionicons name={catIcon(item.category)} size={18} color={cc} />
                     </View>
 
                     <View style={styles.mid}>
-                        <Text style={[styles.billName, { color: ended ? T.muted : T.text }]} numberOfLines={1}>
+                        <Text style={[styles.billName, { color: ended ? T.muted : T.text }, waiting ? { opacity: 0.5 } : null]} numberOfLines={1}>
                             {item.name}
                         </Text>
-                        <Text style={[styles.billSub, { color: T.muted }]} numberOfLines={1}>
-                            {freq} ·{" "}
-                            <Text style={soon ? { color: days < 0 ? T.danger : T.accent, fontWeight: "600" } : null}>{status}</Text>
-                        </Text>
+                        {waiting ? (
+                            <Text style={[styles.billSub, { color: T.muted }]} numberOfLines={1}>
+                                Waiting for internet
+                            </Text>
+                        ) : (
+                            <Text style={[styles.billSub, { color: T.muted }]} numberOfLines={1}>
+                                {freq} ·{" "}
+                                <Text style={soon ? { color: days < 0 ? T.danger : T.accent, fontWeight: "600" } : null}>{status}</Text>
+                            </Text>
+                        )}
                     </View>
 
-                    <View style={styles.right}>
+                    <View style={[styles.right, waiting ? { opacity: 0.5 } : null]}>
                         <Text style={[styles.billAmount, { color: ended ? T.muted : T.text }]}>{money(item.amount)}</Text>
                         {shareLine ? (
                             <Text style={[styles.billLine, { color: share ? T.secondary : T.muted }]} numberOfLines={1}>
@@ -552,6 +562,10 @@ export default function BillingScreen() {
     const saving = useBillsSaving();
     const savingIds = new Set(saving.editing.map((v) => String(v.id)));
     const savingNames = [...saving.editing.map((v) => v.name ?? ""), ...saving.adding];
+    // Added with no internet: waiting to be sent ("No internet: 2 waiting to send", faded rows)
+    const waiting = useWaitingSaves("bill-save");
+    const waitText = waitingText(waiting.count);
+    const isWaiting = (item?: { clientId?: string | null }) => !!item?.clientId && waiting.tags.has(String(item.clientId));
     const savingText =
         savingNames.length === 0
             ? null
@@ -600,8 +614,12 @@ export default function BillingScreen() {
      */
     function stillSaving(id: string): boolean {
         if (!isTempId(id) && !savingIds.has(String(id))) return false;
-        const name = saving.editing.find((v) => String(v.id) === String(id))?.name ?? all.find((r) => String(r._id) === String(id))?.name;
-        Toast.show({ type: "info", text1: name ? `Still saving ${name}…` : "Still saving…", position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+        const row = all.find((r) => String(r._id) === String(id));
+        const name = saving.editing.find((v) => String(v.id) === String(id))?.name ?? row?.name;
+        const text1 = isWaiting(row)
+            ? name ? `${name} will be sent when you're back online` : "Waiting for internet"
+            : name ? `Still saving ${name}…` : "Still saving…";
+        Toast.show({ type: "info", text1, position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
         return true;
     }
     function openEdit(id: string) {
@@ -728,8 +746,13 @@ export default function BillingScreen() {
                     ]}
                 />
 
-                {(removal.pillText ?? savingText) !== null ? (
-                    <StatusPill text={(removal.pillText ?? savingText)!} isDark={isDark} top={topInset} />
+                {(removal.pillText ?? waitText ?? savingText) !== null ? (
+                    <StatusPill
+                        text={(removal.pillText ?? waitText ?? savingText)!}
+                        offline={!removal.pillText && !!waitText}
+                        isDark={isDark}
+                        top={topInset}
+                    />
                 ) : null}
 
                 {isInitialLoading ? (
@@ -787,6 +810,7 @@ export default function BillingScreen() {
                                     onSwipeStart={onSwipeStart}
                                     onSwipeOpen={onSwipeOpen}
                                     onSwipeClose={onSwipeClose}
+                                    waiting={isWaiting(item)}
                                 />
                                 </RemovableRow>
                             );

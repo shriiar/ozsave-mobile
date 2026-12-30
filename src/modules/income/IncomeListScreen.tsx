@@ -51,6 +51,7 @@ import EditIncomeModal, { type EditIncomeDraft, type EditIncomeFailure } from "@
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useSafeBottom, useHeaderFold } from "@/src/components/LargeTitleHeader";
 import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
+import { useWaitingSaves, waitingText } from "@/src/lib/offlineSaves";
 import { neighbours } from "@/src/lib/removeFromInfinite";
 import { useRowRemoval } from "@/src/lib/useRowRemoval";
 import DeleteIncomeModal from "@/src/modules/income/DeleteIncomeModal";
@@ -198,8 +199,11 @@ function IncomeCard({
     onSwipeStart,
     onSwipeOpen,
     onSwipeClose,
+    waiting,
 }: {
     item: IncomeRow;
+    /** Added with no internet and not sent yet: faded, "Waiting for internet" */
+    waiting?: boolean;
     isDark: boolean;
     /** Day (or "Upcoming") heading to show above this row, or null. */
     heading: string | null;
@@ -235,7 +239,10 @@ function IncomeCard({
     const fromPay = !!item.pay;
     const iconBg = isDark ? "rgba(48,209,88,0.22)" : "rgba(52,199,89,0.16)";
     const iconFg = isDark ? "#30D158" : "#248A3D";
-    const second = [fromPay ? "Pay" : "One-off", showDate ? shortDate(item.date) : "", item.notes ?? ""].filter(Boolean).join(" · ");
+    const second = waiting
+        ? "Waiting for internet"
+        : [fromPay ? "Pay" : "One-off", showDate ? shortDate(item.date) : "", item.notes ?? ""].filter(Boolean).join(" · ");
+    const faded = waiting ? { opacity: 0.5 } : null;
 
     function renderRightActions(progress: Animated.AnimatedInterpolation<number>, _dragX: Animated.AnimatedInterpolation<number>) {
         // Only transform (scale/translateX) — never opacity here. Opacity on
@@ -312,12 +319,12 @@ function IncomeCard({
                     {/* hairline between rows of the same group, inset past the icon like iOS lists */}
                     {!isFirst ? <View style={[styles.rowSeparator, { backgroundColor: T.separator }]} /> : null}
 
-                    <View style={[styles.typeIcon, { backgroundColor: iconBg }]}>
+                    <View style={[styles.typeIcon, { backgroundColor: iconBg }, faded]}>
                         <Ionicons name={fromPay ? "briefcase-outline" : "gift-outline"} size={17} color={iconFg} />
                     </View>
 
                     <View style={styles.mid}>
-                        <Text style={[styles.incomeName, { color: T.text }]} numberOfLines={1}>
+                        <Text style={[styles.incomeName, { color: T.text }, faded]} numberOfLines={1}>
                             {item.name}
                         </Text>
                         <View style={styles.secondRow}>
@@ -327,7 +334,7 @@ function IncomeCard({
                         </View>
                     </View>
 
-                    <View style={styles.right}>
+                    <View style={[styles.right, faded]}>
                         <Text style={[styles.incomeAmount, { color: T.text }]}>{money(item.amount)}</Text>
                     </View>
                 </Pressable>
@@ -383,6 +390,10 @@ export default function IncomeListScreen() {
     // Income saving on the server right now (the list already shows it): "Saving …" pill
     const saving = useIncomeSaving();
     const savingIds = new Set(saving.ids);
+    // Added with no internet: waiting to be sent ("No internet: 2 waiting to send", faded rows)
+    const waiting = useWaitingSaves("income-save");
+    const waitText = waitingText(waiting.count);
+    const isWaiting = (item?: { clientId?: string | null }) => !!item?.clientId && waiting.tags.has(String(item.clientId));
     const savingText =
         saving.names.length === 0
             ? null
@@ -473,8 +484,12 @@ export default function IncomeListScreen() {
      */
     function stillSaving(id: string): boolean {
         if (!isTempId(id) && !savingIds.has(String(id))) return false;
-        const name = rows.find((r: IncomeRow) => String(r._id) === String(id))?.name;
-        Toast.show({ type: "info", text1: name ? `Still saving ${name}…` : "Still saving…", position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+        const row = rows.find((r: IncomeRow) => String(r._id) === String(id));
+        const name = row?.name;
+        const text1 = isWaiting(row as any)
+            ? name ? `${name} will be sent when you're back online` : "Waiting for internet"
+            : name ? `Still saving ${name}…` : "Still saving…";
+        Toast.show({ type: "info", text1, position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
         return true;
     }
 
@@ -680,8 +695,13 @@ export default function IncomeListScreen() {
                     ]}
                 />
 
-                {(removal.pillText ?? savingText) !== null ? (
-                    <StatusPill text={(removal.pillText ?? savingText)!} isDark={isDark} top={topInset} />
+                {(removal.pillText ?? waitText ?? savingText) !== null ? (
+                    <StatusPill
+                        text={(removal.pillText ?? waitText ?? savingText)!}
+                        offline={!removal.pillText && !!waitText}
+                        isDark={isDark}
+                        top={topInset}
+                    />
                 ) : null}
 
                 {isInitialLoading ? (
@@ -764,6 +784,7 @@ export default function IncomeListScreen() {
                                     onSwipeStart={onSwipeStart}
                                     onSwipeOpen={onSwipeOpen}
                                     onSwipeClose={onSwipeClose}
+                                    waiting={isWaiting(item as any)}
                                 />
                                 </RemovableRow>
                             );

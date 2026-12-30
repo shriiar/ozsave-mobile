@@ -38,6 +38,7 @@ const SF: Record<string, string> = {
     "cart-outline": "cart",
     "cash-outline": "banknote",
     "chatbubble-ellipses": "ellipsis.bubble.fill",
+    "cloud-offline-outline": "icloud.slash",
     checkmark: "checkmark",
     "checkmark-circle": "checkmark.circle.fill",
     "checkmark-done-outline": "checkmark.circle",

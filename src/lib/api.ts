@@ -1,6 +1,7 @@
 // src/lib/api.ts
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { markAnswered, markNoAnswer, setConnectionCheckBase } from "./connection";
 
 const TOKEN_KEY = "ozsave_access_token";
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL; // set this in .env
@@ -25,6 +26,9 @@ export async function apiBase() {
   await devBaseLoaded;
   return __DEV__ && devBase ? devBase : BASE_URL;
 }
+
+// The internet check asks the same server
+setConnectionCheckBase(apiBase);
 
 /** Dev builds only: send requests to the local test server (url) or back to the real server (null). */
 export async function setDevApiBase(url: string | null) {
@@ -60,14 +64,22 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const token = await getToken();
 
-  const res = await fetch(`${await apiBase()}${path}`, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${await apiBase()}${path}`, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (e) {
+    // No answer at all: offline (or the server can't be reached). New things saved now wait for it.
+    markNoAnswer();
+    throw e;
+  }
+  markAnswered();
 
   const json = await res.json().catch(() => null);
 

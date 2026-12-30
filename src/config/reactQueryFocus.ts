@@ -1,5 +1,6 @@
 import { AppState } from "react-native";
-import { focusManager, onlineManager } from "@tanstack/react-query";
+import { focusManager } from "@tanstack/react-query";
+import { setupConnection } from "../lib/connection";
 
 /**
  * Makes React Query behave like web:
@@ -15,7 +16,6 @@ export function setupReactQueryAppState() {
     return () => sub.remove();
   });
 
-  // (Optional) You can also wire onlineManager if you want netinfo later.
-  // For now we just keep it always online.
-  onlineManager.setOnline(true);
+  // Online until a request gets no answer; then a small check finds when the server's back (connection.ts)
+  setupConnection();
 }

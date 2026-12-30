@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { QueryClient } from "@tanstack/react-query";
 import { persistQueryClient } from "@tanstack/react-query-persist-client";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
+import { registerOfflineSaves, resumeWaitingSaves, shouldKeepSave } from "./offlineSaves";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -50,14 +51,22 @@ export async function claimQueryCache(userId: string, houseId: string | null): P
 }
 
 export async function initQueryPersistence() {
-  await persistQueryClient({
+  // How to send each kind of add, before the saved ones are loaded (offlineSaves.ts)
+  registerOfflineSaves(queryClient);
+  // Returns straight away; the saved data loads in the background (`restored`)
+  const [, restored] = persistQueryClient({
     queryClient,
     persister,
-    maxAge: 1000 * 60 * 60 * 24, // keep cache 24h
+    // Kept a week: things added with no internet wait in here until they're sent
+    maxAge: 1000 * 60 * 60 * 24 * 7,
     dehydrateOptions: {
       shouldDehydrateQuery: (query) => {
         return query.state.status === "success";
       },
+      // Adds still waiting for the internet (or on their way) are kept, so closing the app doesn't lose them
+      shouldDehydrateMutation: shouldKeepSave,
     },
   });
+  // Once it's loaded: send what was still waiting when the app closed (it waits again with no internet)
+  void restored.then(() => resumeWaitingSaves(queryClient)).catch(() => {});
 }

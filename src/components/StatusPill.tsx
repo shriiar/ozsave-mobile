@@ -6,15 +6,18 @@ import React from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import Reanimated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { typography } from "../theme/typography";
+import { Ionicons } from "./Icon";
 
 type Props = {
     text: string;
     isDark: boolean;
     /** Distance from the top of the screen: the header's height plus its gap. */
     top: number;
+    /** No internet: a cloud with a line through it instead of the spinner ("No internet: 2 waiting to send") */
+    offline?: boolean;
 };
 
-export function StatusPill({ text, isDark, top }: Props) {
+export function StatusPill({ text, isDark, top, offline }: Props) {
     return (
         <Reanimated.View
             entering={FadeIn.duration(160)}
@@ -27,7 +30,11 @@ export function StatusPill({ text, isDark, top }: Props) {
                 accessibilityLiveRegion="polite"
                 accessibilityLabel={text}
             >
-                <ActivityIndicator size="small" color={isDark ? "#FFFFFF" : "rgba(15,23,42,0.85)"} />
+                {offline ? (
+                    <Ionicons name="cloud-offline-outline" size={17} color={isDark ? "#FFFFFF" : "rgba(15,23,42,0.85)"} />
+                ) : (
+                    <ActivityIndicator size="small" color={isDark ? "#FFFFFF" : "rgba(15,23,42,0.85)"} />
+                )}
                 <Text style={[typography.footnoteEmphasized, { color: isDark ? "#FFFFFF" : "#000000" }]} numberOfLines={1}>
                     {text}
                 </Text>

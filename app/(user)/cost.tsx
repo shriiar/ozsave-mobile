@@ -34,6 +34,7 @@ import { useRemountOnThemeRefocus } from "../../src/hooks/useRemountOnThemeRefoc
 import CostFilterModal, { CostFiltersDraft } from "@/src/modules/cost/CostFilterModal";
 import AddCostModal, { type AddCostDraft, type AddCostFailure } from "@/src/modules/cost/AddCostModal";
 import { isTempCostId } from "@/src/modules/cost/optimistic";
+import { useWaitingSaves, waitingText } from "@/src/lib/offlineSaves";
 import EditCostModal, { type EditCostDraft, type EditCostFailure } from "@/src/modules/cost/EditCostModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { showSaveFailed } from "@/src/lib/saveFailed";
@@ -243,8 +244,11 @@ function CostCard({
     onSwipeStart,
     onSwipeOpen,
     onSwipeClose,
+    waiting,
 }: {
     item: CostRow;
+    /** Added with no internet and not sent yet: faded, "Waiting for internet" */
+    waiting?: boolean;
     isDark: boolean;
     currentUserId?: string;
     payerName: string;
@@ -286,7 +290,10 @@ function CostCard({
     const pos = costPosition(item, currentUserId, payerName, alone);
     // From a house you've left: say which, so it's clear why it can't be changed or deleted
     const pastLabel = item.pastHouse ? `${item.pastHouseName || "Past house"} (left)` : "";
-    const second = [pastLabel, pos.who, showDate ? shortDate(item.date) : ""].filter(Boolean).join(" · ");
+    const second = waiting
+        ? "Waiting for internet"
+        : [pastLabel, pos.who, showDate ? shortDate(item.date) : ""].filter(Boolean).join(" · ");
+    const faded = waiting ? styles.waitingFade : null;
     // Your share reads a touch stronger than "not your share", but both stay grey.
     const lineColor = pos.mine ? T.secondary : T.muted;
 
@@ -376,13 +383,13 @@ function CostCard({
                     {/* hairline between rows of the same day, inset past the icon like iOS lists */}
                     {!isFirst ? <View style={[styles.rowSeparator, { backgroundColor: T.separator }]} /> : null}
 
-                    <View style={[styles.catIcon, { backgroundColor: cc + (isDark ? "33" : "22") }]}>
+                    <View style={[styles.catIcon, { backgroundColor: cc + (isDark ? "33" : "22") }, faded]}>
                         <Ionicons name={catIcon(item.category)} size={18} color={cc} />
                     </View>
 
                     <View style={styles.mid}>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                            <Text style={[styles.costName, { color: T.text, flexShrink: 1 }]} numberOfLines={1}>
+                            <Text style={[styles.costName, { color: T.text, flexShrink: 1 }, faded]} numberOfLines={1}>
                                 {item.name}
                             </Text>
                             {item.locked || item.pastHouse ? (
@@ -396,7 +403,7 @@ function CostCard({
                         ) : null}
                     </View>
 
-                    <View style={styles.right}>
+                    <View style={[styles.right, faded]}>
                         <Text style={[styles.costAmount, { color: T.text }]}>{money(item.amount)}</Text>
                         <Text style={[styles.costLine, { color: lineColor }]} numberOfLines={1}>
                             {pos.line}
@@ -508,6 +515,10 @@ export default function CostScreen() {
     const saving = useCostsSaving();
     const savingIds = new Set(saving.editing.map((v) => String(v.id)));
     const savingNames = [...saving.editing.map((v) => v.name ?? ""), ...saving.adding];
+    // Added with no internet: waiting to be sent ("No internet: 2 waiting to send", faded rows)
+    const waiting = useWaitingSaves("cost-save");
+    const waitText = waitingText(waiting.count);
+    const isWaiting = (item?: { clientId?: string | null }) => !!item?.clientId && waiting.tags.has(String(item.clientId));
     const savingText =
         savingNames.length === 0
             ? null
@@ -566,9 +577,12 @@ export default function CostScreen() {
      */
     function stillSaving(id: string): boolean {
         if (!isTempCostId(id) && !savingIds.has(String(id))) return false;
-        const name =
-            saving.editing.find((v) => String(v.id) === String(id))?.name ?? rows.find((r) => String(r._id) === String(id))?.name;
-        Toast.show({ type: "info", text1: name ? `Still saving ${name}…` : "Still saving…", position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+        const row = rows.find((r) => String(r._id) === String(id));
+        const name = saving.editing.find((v) => String(v.id) === String(id))?.name ?? row?.name;
+        const text1 = isWaiting(row)
+            ? name ? `${name} will be sent when you're back online` : "Waiting for internet"
+            : name ? `Still saving ${name}…` : "Still saving…";
+        Toast.show({ type: "info", text1, position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
         return true;
     }
 
@@ -792,8 +806,13 @@ export default function CostScreen() {
                     ]}
                 />
 
-                {(removal.pillText ?? savingText) !== null ? (
-                    <StatusPill text={(removal.pillText ?? savingText)!} isDark={isDark} top={topInset} />
+                {(removal.pillText ?? waitText ?? savingText) !== null ? (
+                    <StatusPill
+                        text={(removal.pillText ?? waitText ?? savingText)!}
+                        offline={!removal.pillText && !!waitText}
+                        isDark={isDark}
+                        top={topInset}
+                    />
                 ) : null}
 
                 {isInitialLoading ? (
@@ -871,6 +890,7 @@ export default function CostScreen() {
                                 onSwipeStart={onSwipeStart}
                                 onSwipeOpen={onSwipeOpen}
                                 onSwipeClose={onSwipeClose}
+                                waiting={isWaiting(item)}
                             />
                             </RemovableRow>
                             );
@@ -950,6 +970,8 @@ export default function CostScreen() {
 }
 
 const styles = StyleSheet.create({
+    /** A row added with no internet, not sent yet */
+    waitingFade: { opacity: 0.5 },
     screen: { flex: 1, paddingHorizontal: 14 },
 
 

@@ -13,6 +13,7 @@ import { useGoals } from "./api";
 import { isUpdating } from "./optimistic";
 import { badgeText, byAttention, goalIcon, moneyShort, progressOf, shortDate, useStateColors, goalColors } from "./format";
 import { router } from "expo-router";
+import { useWaitingSaves } from "../../lib/offlineSaves";
 
 const PREVIEW = 3;
 
@@ -43,12 +44,15 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
     const q = useGoals();
 
     const goals = [...(q.data?.goals ?? [])].sort(byAttention);
+    const unsent = useWaitingSaves("goal-save");
     const shown = goals.slice(0, PREVIEW);
     const more = goals.length - shown.length;
 
     // A short goal comes first: "spend up to $0 a week" would only confuse
     function footerText() {
         // A goal still saving: what needs doing isn't known until the server works it out
+        // Added with no internet: it's sent when the internet's back
+        if (unsent.count) return "Waiting for internet";
         if (goals.some(isUpdating)) return "Updating…";
         // A date passed: the person picks "more time" or "close" on the Goals page
         const past = goals.filter((g) => g.state === "past");

@@ -21,7 +21,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../components/Glass";
-import { SheetFormFade, SheetLoading } from "../../components/SheetLoading";
+import { SheetFormFade, SheetLoadFailed, SheetLoading } from "../../components/SheetLoading";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useTheme } from "../../context/ThemeContext";
@@ -144,7 +144,7 @@ export default function EditCostModal({ open, costId, draft, onClose, onSaveFail
     const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
 
     // Fetch the full cost only while the sheet is open
-    const { data: fullCost, isLoading } = useQuery({
+    const { data: fullCost, isLoading, isError, isFetching, refetch } = useQuery({
         queryKey: ["cost", costId],
         enabled: open && !!costId,
         queryFn: async () => {
@@ -177,6 +177,8 @@ export default function EditCostModal({ open, costId, draft, onClose, onSaveFail
     // in between, the form would still be empty)
     const [ready, setReady] = useState(false);
     const loading = !ready || (isLoading && !fromList);
+    /** Couldn't load it and there's nothing to fill the form from (e.g. no internet) */
+    const loadFailed = isError && !cost;
     /** Filled from the list's copy: the full cost, when it comes, only updates a form nobody has touched */
     const filledFrom = useRef<"list" | "full" | null>(null);
 
@@ -392,7 +394,9 @@ export default function EditCostModal({ open, costId, draft, onClose, onSaveFail
                         </Pressable>
                     </View>
 
-                    {loading ? (
+                    {loadFailed ? (
+                        <SheetLoadFailed what="cost" onRetry={() => void refetch()} retrying={isFetching} accent={T.accent} textColor={T.muted} />
+                    ) : loading ? (
                         <SheetLoading label="Loading cost…" color={T.accent} textColor={T.muted} />
                     ) : (
                         <SheetFormFade>

@@ -10,7 +10,6 @@ import { confirmSheet } from "@/src/lib/confirmSheet";
 import { tapSuccess } from "@/src/lib/haptics";
 import { afterSheetGone } from "@/src/lib/optimisticSave";
 import { Modal, View, Text, ScrollView, Platform, KeyboardAvoidingView, ActivityIndicator, Alert } from "react-native";
-import { Ionicons } from "@/src/components/Icon";
 import { useQuery } from "@tanstack/react-query";
 
 import { useTheme } from "../../context/ThemeContext";
@@ -19,7 +18,7 @@ import { IncomeApi } from "./api";
 import { useUpdateIncome } from "./hooks/useIncomeApi";
 import { DateRow, SectionHeader, costFormStyles as styles, useTokens, ymdFromDate, ymdToday } from "../cost/AddCostModal";
 import { ErrorCard, NameAmountCard, NotesCard, SheetHeader, incomeFormStyles as local, validateIncome } from "./AddIncomeModal";
-import { SheetFormFade, SheetLoading } from "../../components/SheetLoading";
+import { SheetFormFade, SheetLoadFailed, SheetLoading } from "../../components/SheetLoading";
 
 type Props = {
     open: boolean;
@@ -73,7 +72,7 @@ export default function EditIncomeModal({ open, incomeId, onClose, seed: seedPro
     const [error, setError] = useState<string | null>(null);
     const scrollRef = useRef<ScrollView>(null);
 
-    const { data: fetched, isLoading, isError } = useQuery({
+    const { data: fetched, isLoading, isError, isFetching, refetch } = useQuery({
         queryKey: ["income", incomeId],
         // Only when there's no row to fill in from
         enabled: open && !!incomeId && !seed,
@@ -171,10 +170,7 @@ export default function EditIncomeModal({ open, incomeId, onClose, seed: seedPro
                     <SheetHeader title="Edit income" onClose={requestClose} onSave={handleSave} saving={saving} saveDisabled={busy || isError} isDark={isDark} T={T} />
 
                     {isError ? (
-                        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 32 }}>
-                            <Ionicons name="alert-circle-outline" size={28} color={T.muted} />
-                            <Text style={[typography.subheadline, { color: T.muted, textAlign: "center" }]}>Couldn't load this. Close and try again.</Text>
-                        </View>
+                        <SheetLoadFailed what="income" onRetry={() => void refetch()} retrying={isFetching} accent={T.accent} textColor={T.muted} />
                     ) : loading ? (
                         <SheetLoading label="Loading…" color={T.accent} textColor={T.muted} />
                     ) : (

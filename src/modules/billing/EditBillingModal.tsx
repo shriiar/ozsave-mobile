@@ -27,7 +27,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../components/Glass";
-import { SheetFormFade, SheetLoading } from "../../components/SheetLoading";
+import { SheetFormFade, SheetLoadFailed, SheetLoading } from "../../components/SheetLoading";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useBilling, useUpdateBilling } from "./hooks/useBillingApi";
@@ -166,7 +166,7 @@ export default function EditBillingModal({ billingId, open, onClose, draft, onSa
     /** Just yours: the pickers are hidden */
     const solo = !canShare || !shared;
 
-    const { data: cachedBilling, dataUpdatedAt } = useBilling(billingId, open);
+    const { data: cachedBilling, dataUpdatedAt, isError, isFetching, refetch } = useBilling(billingId, open);
     /** When the sheet last opened: a copy of the bill kept from before then may be out of date */
     const openedAt = useRef(0);
     if (open && openedAt.current === 0) openedAt.current = Date.now();
@@ -363,7 +363,9 @@ export default function EditBillingModal({ billingId, open, onClose, draft, onSa
                         </Pressable>
                     </View>
 
-                    {!loaded ? (
+                    {!loaded && isError && !billing ? (
+                        <SheetLoadFailed what="bill" onRetry={() => void refetch()} retrying={isFetching} accent={T.accent} textColor={T.muted} />
+                    ) : !loaded ? (
                         <SheetLoading label="Loading bill…" color={T.muted} textColor={T.muted} />
                     ) : (
                         <SheetFormFade>

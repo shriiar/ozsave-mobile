@@ -7,6 +7,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Reanimated, { FadeInDown, LayoutAnimationConfig } from "react-native-reanimated";
 import Toast from "react-native-toast-message";
 import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
 import { Ionicons } from "@/src/components/Icon";
@@ -21,6 +22,11 @@ import { newClientId } from "../../lib/optimisticSave";
 import { useLoanAction } from "./hooks";
 import type { Loan } from "./api";
 import { firstName, money, moneyShort } from "./format";
+import { EASE, MOVE_MS, sectionIn, sectionOut, smoothLayout } from "../dashboard/components/period/motion";
+
+/** The name field and the date card ease in (a short drop and a fade) and out, and what's under them slides
+ *  to its new place, the same calm motion as the Goals page, instead of everything jumping */
+const fieldIn = FadeInDown.duration(MOVE_MS).easing(EASE);
 
 /** Its own name, so another sheet closing never takes this one's Done button away */
 const DONE_BAR = "done-bar-AddLoanModal";
@@ -166,6 +172,8 @@ export function AddLoanModal({ open, onClose, housemates, loan }: Props) {
                     <SheetHeader title={loan ? "Change loan" : "Add a loan"} onClose={onClose} saving={saving} isDark={isDark} T={T} />
 
                     <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+                    {/* Nothing eases in when the sheet opens; only what changes after that */}
+                    <LayoutAnimationConfig skipEntering>
                         {!loan ? (
                             <Segmented
                                 value={direction}
@@ -269,7 +277,7 @@ export function AddLoanModal({ open, onClose, housemates, loan }: Props) {
                                     </View>
                                 ) : null}
                                 {outside ? (
-                                    <View style={[styles.card, { backgroundColor: T.card }]}>
+                                    <Reanimated.View entering={fieldIn} exiting={sectionOut} style={[styles.card, { backgroundColor: T.card }]}>
                                         <TextInput
                                             value={name}
                                             onChangeText={(v) => {
@@ -286,15 +294,16 @@ export function AddLoanModal({ open, onClose, housemates, loan }: Props) {
                                             style={[typography.body, local.note, { color: T.text }]}
                                             accessibilityLabel="Their name"
                                         />
-                                    </View>
+                                    </Reanimated.View>
                                 ) : null}
                                 <FieldError message={errors.who} T={T} />
                             </View>
                         )}
 
+                        <Reanimated.View layout={smoothLayout} style={local.stack}>
                         <SectionHeader title="PAY BACK BY" T={T} />
                         {hasDue ? (
-                            <View style={[styles.card, { backgroundColor: T.card }]}>
+                            <Reanimated.View key="date" entering={fieldIn} style={[styles.card, { backgroundColor: T.card }]}>
                                 <DateRow
                                     label="Date"
                                     valueYmd={due}
@@ -309,8 +318,9 @@ export function AddLoanModal({ open, onClose, housemates, loan }: Props) {
                                 <Pressable onPress={() => setHasDue(false)} disabled={saving} style={styles.row} accessibilityRole="button">
                                     <Text style={[typography.body, { color: T.danger }]}>Remove date</Text>
                                 </Pressable>
-                            </View>
+                            </Reanimated.View>
                         ) : (
+                            <Reanimated.View key="add-date" entering={sectionIn}>
                             <Pressable
                                 onPress={() => {
                                     setDue(addDaysYmd(ymdToday(), 30));
@@ -323,10 +333,15 @@ export function AddLoanModal({ open, onClose, housemates, loan }: Props) {
                                 <Ionicons name="calendar-outline" size={18} color={T.accent} />
                                 <Text style={[typography.body, { color: T.accent }]}>Add a date (optional)</Text>
                             </Pressable>
+                            </Reanimated.View>
                         )}
-                        <Text style={[typography.footnote, local.footnote, { color: T.muted }]}>{dueNote}</Text>
+                        <Reanimated.View layout={smoothLayout}>
+                            <Text style={[typography.footnote, local.footnote, { color: T.muted }]}>{dueNote}</Text>
+                        </Reanimated.View>
 
                         <ErrorCard message={error} title="Couldn't save" T={T} />
+                        </Reanimated.View>
+                    </LayoutAnimationConfig>
                     </ScrollView>
 
                     {/* The button at the bottom, above the keyboard, with the privacy line just over it */}
@@ -387,6 +402,8 @@ const local = StyleSheet.create({
     amountInput: { ...StyleSheet.absoluteFillObject, color: "transparent", textAlign: "center", fontSize: 60 },
     note: { paddingHorizontal: 16, paddingVertical: 14, minHeight: 48 },
     addDate: { justifyContent: "flex-start", gap: 10 },
+    /** "Pay back by" and what follows, kept together so they slide as one when the name field comes or goes */
+    stack: { gap: 12 },
     footnote: { marginTop: -6, marginHorizontal: 16 },
     footer: { paddingHorizontal: 16, paddingTop: 10, gap: 10 },
     privacy: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingHorizontal: 16 },

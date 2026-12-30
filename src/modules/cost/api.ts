@@ -19,6 +19,8 @@ export type CostItemPayload = {
   date?: string; // ISO
   files?: CostFilePayload[];
   notes?: string;
+  /** The phone's own tag for a new cost: if the add is sent again, the server doesn't save it twice */
+  clientId?: string;
 };
 
 /**
@@ -75,6 +77,8 @@ export type CostRow = {
   pastHouseName?: string | null;
   /** Someone on it has left (or you have): amount, payer and split are fixed, and it can't be deleted */
   locked?: boolean;
+  /** The phone's tag when this phone added it: the row shown while saving keeps its place when the real one arrives */
+  clientId?: string | null;
 };
 
 export type CostsCursorResponse = {

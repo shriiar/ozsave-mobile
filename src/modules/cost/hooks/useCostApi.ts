@@ -18,7 +18,7 @@ import {
   CostRow,
   COST_MUTATION_KEY,
 } from "../api";
-import { editedCostRow, costMatches, costCompare, type CostEditPayload, type CostListParams } from "../optimistic";
+import { editedCostRow, newCostRow, costMatches, costCompare, type CostEditPayload, type CostListParams } from "../optimistic";
 import { patchRow, findRow, type Infinite } from "../../../lib/patchInfinite";
 import { useAuth } from "../../../context/AuthContext";
 
@@ -195,13 +195,48 @@ function reloadAfterCostSave(
   logSaveTiming(opts.label, opts.startedAt, reload);
 }
 
+/**
+ * Adding costs shows straight away: each new cost is put in every cached list it fits (at its place in the
+ * order) the moment Save is tapped, with a stand-in id, and the server saves behind it. Each cost carries
+ * the phone's tag (clientId), so sending it again never saves it twice, and when the list reloads the real
+ * row (same tag) takes the stand-in's place without a jump. If the save fails, the new rows go again; the
+ * caller says so (a banner with Try again).
+ */
 export function useAddCost() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const me = String((user as any)?._id ?? "");
   return useMutation({
     mutationKey: [...COST_MUTATION_KEY, "add"],
     mutationFn: (payload: AddCostPayload) => CostApi.addCost(payload),
-    onMutate: () => ({ startedAt: saveStarted() }),
-    // The sheet closes as soon as the server has saved; the list and dashboard reload behind it
+    onMutate: async (payload) => {
+      const startedAt = saveStarted();
+      // A reload already on its way would come back without the new rows
+      await queryClient.cancelQueries({ queryKey: ["costs-infinite"] });
+      const today = new Date().toISOString().slice(0, 10);
+      const rows = payload.costs.map((c) => newCostRow(c, me) as CostRow);
+      for (const [key, data] of queryClient.getQueriesData<Infinite<CostRow>>({ queryKey: ["costs-infinite"] })) {
+        const params = (key[1] ?? {}) as CostListParams;
+        let next = data;
+        for (const row of rows) {
+          next = patchRow(next, row._id, row, {
+            matches: (r) => costMatches(r, params, me, today),
+            compare: costCompare(params),
+            insertIfMissing: true,
+          });
+        }
+        if (next !== data) queryClient.setQueryData(key, next);
+      }
+      return { startedAt, tempIds: rows.map((r) => r._id) };
+    },
+    onError: (_err, _payload, ctx) => {
+      // Not saved: the new rows go again
+      for (const [key, data] of queryClient.getQueriesData<Infinite<CostRow>>({ queryKey: ["costs-infinite"] })) {
+        let next = data;
+        for (const id of ctx?.tempIds ?? []) next = patchRow(next, id, null);
+        if (next !== data) queryClient.setQueryData(key, next);
+      }
+    },
     onSettled: (_res, err, _vars, ctx) => {
       reloadAfterCostSave(queryClient, { label: "add cost", startedAt: err ? undefined : ctx?.startedAt, reloadList: true });
     },
@@ -256,12 +291,17 @@ export function useUpdateCost() {
   });
 }
 
-/** Costs being edited right now (saving on the server), for the "Saving …" pill */
-export function useCostsSaving(): CostEditInput[] {
-  return useMutationState({
+/** Costs saving on the server right now, for the "Saving …" pill: edits (by id) and the names of new ones */
+export function useCostsSaving(): { editing: CostEditInput[]; adding: string[] } {
+  const editing = useMutationState({
     filters: { mutationKey: [...COST_MUTATION_KEY, "edit"], status: "pending" },
     select: (m) => m.state.variables as CostEditInput,
   });
+  const adding = useMutationState({
+    filters: { mutationKey: [...COST_MUTATION_KEY, "add"], status: "pending" },
+    select: (m) => ((m.state.variables as AddCostPayload | undefined)?.costs ?? []).map((c) => c.name),
+  }).flat();
+  return { editing, adding };
 }
 
 export function useDeleteCost() {

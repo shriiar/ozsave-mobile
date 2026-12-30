@@ -32,7 +32,8 @@ import { usePullRefresh } from "../../src/hooks/usePullRefresh";
 import { useRemountOnThemeRefocus } from "../../src/hooks/useRemountOnThemeRefocus";
 
 import CostFilterModal, { CostFiltersDraft } from "@/src/modules/cost/CostFilterModal";
-import AddCostModal from "@/src/modules/cost/AddCostModal";
+import AddCostModal, { type AddCostDraft, type AddCostFailure } from "@/src/modules/cost/AddCostModal";
+import { isTempCostId } from "@/src/modules/cost/optimistic";
 import EditCostModal, { type EditCostDraft, type EditCostFailure } from "@/src/modules/cost/EditCostModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { showSaveFailed } from "@/src/lib/saveFailed";
@@ -170,6 +171,14 @@ function catIcon(cat: string | null | undefined): keyof typeof Ionicons.glyphMap
 }
 
 /** Local calendar day, for grouping rows under day headings. */
+/**
+ * A row's key in the list: the phone's tag for a cost it added, else its id. A new cost's row shown while
+ * saving and the real one from the server share the tag, so the row stays put instead of popping in again.
+ */
+function rowKey(item: CostRow): string {
+    return String(item.clientId || item._id);
+}
+
 function dayKey(iso: string) {
     const d = new Date(iso);
     return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -495,11 +504,20 @@ export default function CostScreen() {
     /** Try again after a failed save: the sheet opens with the changes that were typed */
     const [editDraft, setEditDraft] = useState<EditCostDraft | null>(null);
     const queryClient = useQueryClient();
-    // Edits saving on the server right now (the list already shows them): "Saving …" pill
+    // Costs saving on the server right now (the list already shows them): "Saving …" pill
     const saving = useCostsSaving();
-    const savingIds = new Set(saving.map((v) => String(v.id)));
+    const savingIds = new Set(saving.editing.map((v) => String(v.id)));
+    const savingNames = [...saving.editing.map((v) => v.name ?? ""), ...saving.adding];
     const savingText =
-        saving.length === 0 ? null : saving.length === 1 ? (saving[0].name ? `Saving ${saving[0].name}…` : "Saving…") : `Saving ${saving.length} costs…`;
+        savingNames.length === 0
+            ? null
+            : savingNames.length === 1
+              ? savingNames[0]
+                  ? `Saving ${savingNames[0]}…`
+                  : "Saving…"
+              : `Saving ${savingNames.length} costs…`;
+    /** Try again after a failed add: the Add sheet opens with what was entered */
+    const [addDraft, setAddDraft] = useState<AddCostDraft | null>(null);
 
     // delete modal
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
@@ -542,16 +560,46 @@ export default function CostScreen() {
         delete swipeRefs.current[id];
     }
 
+    /**
+     * A cost still on its way to the server (a new one, or an edit) can't be opened or deleted yet: opening
+     * it would show it as it was before (or not find it at all). Says so and returns true.
+     */
+    function stillSaving(id: string): boolean {
+        if (!isTempCostId(id) && !savingIds.has(String(id))) return false;
+        const name =
+            saving.editing.find((v) => String(v.id) === String(id))?.name ?? rows.find((r) => String(r._id) === String(id))?.name;
+        Toast.show({ type: "info", text1: name ? `Still saving ${name}…` : "Still saving…", position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+        return true;
+    }
+
     function openEdit(id: string) {
         closeOpenSwipe();
-        // Opening it now would show it as it was before: wait for the server
-        if (savingIds.has(String(id))) {
-            const name = saving.find((v) => String(v.id) === String(id))?.name;
-            Toast.show({ type: "info", text1: name ? `Still saving ${name}…` : "Still saving…", position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
-            return;
-        }
+        if (stillSaving(id)) return;
         setEditDraft(null);
         setEditingCostId(id);
+    }
+
+    /**
+     * New costs couldn't be saved: they've already gone from the list, so say why, with Try again. When no
+     * answer came back, the server may have saved them anyway: reload first, and if they're all there, say
+     * nothing (they're in the list, and a Try again wouldn't add them twice anyway).
+     */
+    async function onAddFailed({ names, draft, error }: AddCostFailure) {
+        if (!(error as any)?.response) {
+            const tags = draft.items.map((it) => it.clientId).filter(Boolean) as string[];
+            await queryClient.refetchQueries({ queryKey: ["costs-infinite"], type: "active" }).catch(() => {});
+            const seen = new Set<string>();
+            for (const [, data] of queryClient.getQueriesData<{ pages: { data: CostRow[] }[] }>({ queryKey: ["costs-infinite"] })) {
+                for (const page of data?.pages ?? []) for (const r of page.data ?? []) if (r.clientId) seen.add(r.clientId);
+            }
+            if (tags.length && tags.every((t) => seen.has(t))) return;
+        }
+        const label = names.length === 1 ? names[0] || "your cost" : `${names.length} costs`;
+        showSaveFailed(`Couldn't save ${label}`, error, () => {
+            closeOpenSwipe();
+            setAddDraft(draft);
+            setAddOpen(true);
+        });
     }
 
     function closeEdit() {
@@ -577,6 +625,7 @@ export default function CostScreen() {
 
     function openDelete(id: string, name: string) {
         closeOpenSwipe();
+        if (stillSaving(id)) return;
         setDeleting({ id, name });
     }
 
@@ -669,7 +718,7 @@ export default function CostScreen() {
     const isInitialLoading = q.isLoading && rows.length === 0;
     // New rows (just added) open up and push the rest down, instead of popping in
     const appearing = useAppearingIds(
-        rows.map((r: any) => String(r._id)),
+        rows.map((r) => rowKey(r)),
         { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: JSON.stringify(applied), moreToLoad: !!q.hasNextPage }
     );
     const filtersActive = !isSameFilters(applied, emptyFilters);
@@ -776,7 +825,7 @@ export default function CostScreen() {
                         style={{ flex: 1 }}
                         data={rows}
                         extraData={removal.stateKey}
-                        keyExtractor={(item) => item._id}
+                        keyExtractor={rowKey}
                         showsVerticalScrollIndicator={false}
                         showsHorizontalScrollIndicator={false}
                         contentContainerStyle={{
@@ -806,7 +855,7 @@ export default function CostScreen() {
                             const isLast = !byDate || !next || dayKey(next.date) !== dayKey(item.date);
                             const payer = members.find((m: any) => String(m._id) === String(item.paidBy));
                             return (
-                            <RemovableRow removing={removal.isRemoving(item._id)} onRemoved={() => removal.finishRemove(item._id)} locked={removal.isLocked(item._id)} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
+                            <RemovableRow removing={removal.isRemoving(item._id)} onRemoved={() => removal.finishRemove(item._id)} locked={removal.isLocked(item._id)} appearing={appearing.has(rowKey(item))} appearDelay={APPEAR_AFTER_SHEET}>
                             <CostCard
                                 item={item}
                                 isDark={isDark}
@@ -871,7 +920,14 @@ export default function CostScreen() {
                     }}
                 />
 
-                <AddCostModal open={addOpen} spoken={siriSaid} spokenSplit={siriSplit} onClose={() => { setAddOpen(false); setSiriSaid(null); setSiriSplit(null); }} />
+                <AddCostModal
+                    open={addOpen}
+                    spoken={siriSaid}
+                    spokenSplit={siriSplit}
+                    draft={addDraft}
+                    onSaveFailed={onAddFailed}
+                    onClose={() => { setAddOpen(false); setSiriSaid(null); setSiriSplit(null); setAddDraft(null); }}
+                />
 
                 <EditCostModal open={!!editingCostId} costId={editingCostId} draft={editDraft} onClose={closeEdit} onSaveFailed={onEditFailed} />
 

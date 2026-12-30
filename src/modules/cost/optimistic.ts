@@ -18,7 +18,28 @@ export type CostRowLike = {
     paidBy?: string;
     sharedCount?: number;
     includesMe?: boolean;
+    clientId?: string | null;
 };
+
+/** What the Add sheet sends for each new cost (CostItemPayload in ./api) */
+export type NewCostItem = {
+    name: string;
+    amount: number;
+    category: string;
+    paidBy?: string;
+    sharedBy?: string[];
+    date?: string; // ISO
+    clientId?: string;
+};
+
+/** The id a new cost's row has until the server has saved it */
+export const TEMP_ID_PREFIX = "temp-";
+export const isTempCostId = (id: string) => String(id).startsWith(TEMP_ID_PREFIX);
+
+/** A made-up tag for a new cost (letters, digits, - and _ only, as the server wants) */
+export function newClientId(): string {
+    return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 /** What the edit sheet sends (CostApi.updateCost) */
 export type CostEditPayload = {
@@ -63,6 +84,28 @@ export function editedCostRow<T extends CostRowLike>(old: T, payload: CostEditPa
     // Your share: the amount split evenly between everyone on it, or nothing if you're not on it (as the server)
     row.userShare = includesMe && sharedCount ? round2(amount / sharedCount) : includesMe === false ? 0 : old.userShare;
     return row;
+}
+
+/** The row a new cost will have once the server has saved it. Left out paidBy/sharedBy = just you. */
+export function newCostRow(item: NewCostItem, me: string, now: Date = new Date()): CostRowLike {
+    const amount = Number(item.amount) || 0;
+    const paidBy = item.paidBy ?? me;
+    const sharedBy = item.sharedBy?.length ? item.sharedBy.map(String) : [String(paidBy)];
+    const includesMe = sharedBy.includes(String(me));
+    const tag = item.clientId ?? newClientId();
+    return {
+        _id: TEMP_ID_PREFIX + tag,
+        clientId: tag,
+        name: item.name,
+        category: item.category,
+        date: item.date ?? now.toISOString(),
+        amount: round2(amount),
+        amountCents: Math.round(amount * 100),
+        userShare: includesMe ? round2(amount / sharedBy.length) : 0,
+        paidBy: String(paidBy),
+        sharedCount: sharedBy.length,
+        includesMe,
+    };
 }
 
 /** The day a cost is on, as the server's date filter sees it (it filters by UTC days) */

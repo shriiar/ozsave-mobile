@@ -86,3 +86,31 @@ test("filters: yours, paid by, only mine, category and dates", () => {
   assert.equal(costMatches(r, { from: "2026-12-07" }, ME, "2026-12-30"), false);
   assert.equal(costMatches(r, { to: "2026-12-31" }, ME, "2026-12-30"), false, "only 'to': runs from today");
 });
+
+test("a new cost's row: just yours, or split, before the server has it", async () => {
+  const { newCostRow, isTempCostId } = await import("../../src/modules/cost/optimistic");
+  const mine = newCostRow({ name: "Coles", amount: 12.5, category: "groceries", date: "2026-12-30T00:00:00.000Z", clientId: "c_x" }, ME);
+  assert.equal(mine._id, "temp-c_x");
+  assert.equal(isTempCostId(mine._id), true);
+  assert.equal(mine.clientId, "c_x");
+  assert.equal(mine.paidBy, ME);
+  assert.equal(mine.sharedCount, 1);
+  assert.equal(mine.userShare, 12.5);
+  const split = newCostRow({ name: "Rent", amount: 100, category: "rent", paidBy: "sam", sharedBy: ["sam", ME, "ava"], clientId: "c_y" }, ME);
+  assert.equal(split.userShare, 33.33);
+  assert.equal(split.includesMe, true);
+  const notMine = newCostRow({ name: "Gift", amount: 30, category: "other", paidBy: ME, sharedBy: ["sam", "ava"], clientId: "c_z" }, ME);
+  assert.equal(notMine.userShare, 0);
+  assert.equal(costMatches(notMine, {}, ME, "2026-12-30"), true, "you paid, so it's in your list");
+});
+
+test("a new cost goes in at its place, and only in lists it fits", () => {
+  const d = list([row("c", "2026-12-21", 10), row("b", "2026-12-18", 20)], [row("a", "2026-12-06", 35)]);
+  const fresh = row("temp-c_new", "2026-12-19", 5);
+  const out = patchRow(d, fresh._id, fresh, { compare: newestFirst, insertIfMissing: true, matches: (r) => costMatches(r, {}, ME, "2026-12-30") });
+  assert.deepEqual(ids(out), [["c", "temp-c_new"], ["b", "a"]]);
+  const filtered = patchRow(d, fresh._id, fresh, { compare: newestFirst, insertIfMissing: true, matches: (r) => costMatches(r, { category: "rent" }, ME, "2026-12-30") });
+  assert.equal(filtered, d, "doesn't fit the filter: list unchanged");
+  const gone = patchRow(out, fresh._id, null);
+  assert.deepEqual(ids(gone), [["c", "b"], ["a"]], "a failed add takes it out again");
+});

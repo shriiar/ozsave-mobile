@@ -58,6 +58,7 @@ import { MAX_SENTENCE, parseSpokenCost, type SpokenCost } from "../voice/parseSp
 import { canChooseVoiceEngine, trainVoice, useListen } from "../voice/useListen";
 import { applyLearned, diffPairs, learnedWords } from "../voice/learned";
 import Toast from "react-native-toast-message";
+import { newClientId } from "./optimistic";
 import { learnFixes, rememberedText, useVoiceStore } from "../voice/voiceStore";
 import { understandSpokenCost } from "../voice/understand";
 
@@ -75,7 +76,28 @@ type ItemForm = {
     notes: string;
     expanded: boolean;
     sharedBy: string[];
+    /** The phone's tag sent with this item, kept for Try again so a save that did go through isn't added twice */
+    clientId?: string;
+    /** What the item was when it got its tag: changed since, it gets a new one */
+    taggedAs?: string;
 };
+
+/** Everything in the sheet when Save was tapped: Try again opens the sheet with it */
+export type AddCostDraft = {
+    date: string;
+    paidBy: string;
+    shared: boolean;
+    sharedAll: string[];
+    perItem: boolean;
+    items: ItemForm[];
+    receipt: ParsedReceipt | null;
+};
+
+/** New costs the server didn't save (the list has already taken them out again) */
+export type AddCostFailure = { names: string[]; draft: AddCostDraft; error: unknown };
+
+/** Long enough for the sheet to slide away, or it would cover the banner */
+const SHEET_GONE_MS = 450;
 
 type Props = {
     open: boolean;
@@ -84,6 +106,10 @@ type Props = {
     spoken?: string | null;
     /** Who pays as picked on Siri's card: "solo", or "paidById:sharedId,sharedId". Wins over the sentence. */
     spokenSplit?: string | null;
+    /** Try again after a failed save: opens with what was entered then */
+    draft?: AddCostDraft | null;
+    /** The save failed after the sheet closed (it closes at once and saves behind) */
+    onSaveFailed?: (failure: AddCostFailure) => void;
 };
 
 
@@ -932,7 +958,7 @@ function VoiceCheck({
 
 /* ---------------- main ---------------- */
 
-export default function AddCostModal({ open, onClose, spoken: siriSpoken, spokenSplit: siriSplit }: Props) {
+export default function AddCostModal({ open, onClose, spoken: siriSpoken, spokenSplit: siriSplit, draft, onSaveFailed }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
@@ -992,7 +1018,8 @@ export default function AddCostModal({ open, onClose, spoken: siriSpoken, spoken
     /** Names used before, offered under the item being typed ("ub" → Uber Eats · Eating out) */
     const costNames = useCostNames(open);
     const [typingKey, setTypingKey] = useState<string | null>(null);
-    const saving = add.isPending;
+    // The sheet closes as soon as Save is tapped; the costs show in the list while they save
+    const saving = false;
     const receiptScan = useReceiptScan();
     /** Test builds: name the model that read the receipt */
     const showModel = useShowScanModel();
@@ -1010,19 +1037,19 @@ export default function AddCostModal({ open, onClose, spoken: siriSpoken, spoken
 
     React.useEffect(() => {
         if (!open) return;
-        setDate(ymdToday());
-        setPaidBy(currentUserId ?? "");
-        setShared(false);
-        setSharedAll(everyone());
-        setPerItem(false);
-        setItems([makeItem({ sharedBy: justMe() })]);
+        setDate(draft?.date ?? ymdToday());
+        setPaidBy(draft?.paidBy ?? currentUserId ?? "");
+        setShared(draft?.shared ?? false);
+        setSharedAll(draft?.sharedAll ?? everyone());
+        setPerItem(draft?.perItem ?? false);
+        setItems(draft?.items.length ? draft.items : [makeItem({ sharedBy: justMe() })]);
         stopReveal();
-        setReceipt(null);
+        setReceipt(draft?.receipt ?? null);
         setSpoken("");
         setHeard(null);
         setError(null);
         setShowErrors(false);
-        setSiriPending(siriSpoken?.trim() || null);
+        setSiriPending(draft ? null : siriSpoken?.trim() || null);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 
@@ -1514,14 +1541,26 @@ export default function AddCostModal({ open, onClose, spoken: siriSpoken, spoken
     }
 
     /* ---- save ---- */
-    function buildPayload() {
-        const costs = items.map((it) => ({
+    /**
+     * Each item with the phone's tag for it. A Try again keeps an item's tag when nothing about it changed,
+     * so if the first save did reach the server, it isn't saved twice; a changed item is a new cost.
+     */
+    function taggedItems(): ItemForm[] {
+        return items.map((it) => {
+            const as = JSON.stringify([it.name.trim(), it.amount, it.category, it.notes.trim(), date, solo, paidBy, perItem ? it.sharedBy : sharedAll]);
+            return it.clientId && it.taggedAs === as ? it : { ...it, clientId: newClientId(), taggedAs: as };
+        });
+    }
+
+    function buildPayload(list: ItemForm[]) {
+        const costs = list.map((it) => ({
             name: it.name.trim(),
             amount: Number(it.amount),
             category: it.category,
             ...(solo ? {} : { paidBy, sharedBy: perItem ? it.sharedBy : sharedAll }),
             date: new Date(date).toISOString(),
             notes: it.notes.trim() || undefined,
+            clientId: it.clientId,
         }));
         // Backend rule: categorized=false means exactly one item.
         return { categorized: costs.length > 1, costs };
@@ -1541,19 +1580,23 @@ export default function AddCostModal({ open, onClose, spoken: siriSpoken, spoken
         if (said && heard?.result.name && said.name.trim() && said.name.trim() !== heard.result.name) {
             remembered = rememberedText(learnFixes(diffPairs(heard.result.name, said.name.trim())));
         }
-        add.mutate(buildPayload() as any, {
-            onSuccess: () => {
-                tapSuccess();
-                onClose();
-                // Once the form has slid away, or it would cover the message
-                if (remembered) {
-                    const text1 = remembered;
-                    setTimeout(() => Toast.show({ type: "success", text1, position: "top" }), 450);
-                }
-            },
-            onError: (err: any) =>
-                setError({ title: "Can’t save", message: err?.response?.data?.message || err?.message || "Failed to save cost" }),
+        // Closes now: the new costs show in the list straight away and save behind it
+        const list = taggedItems();
+        const kept: AddCostDraft = { date, paidBy, shared, sharedAll, perItem, items: list, receipt };
+        const names = list.map((it) => it.name.trim());
+        const closedAt = Date.now();
+        add.mutateAsync(buildPayload(list) as any).catch((error) => {
+            // Once the sheet has slid away, or it would cover the banner
+            const wait = Math.max(0, SHEET_GONE_MS - (Date.now() - closedAt));
+            setTimeout(() => onSaveFailed?.({ names, draft: kept, error }), wait);
         });
+        tapSuccess();
+        onClose();
+        // Once the form has slid away, or it would cover the message
+        if (remembered) {
+            const text1 = remembered;
+            setTimeout(() => Toast.show({ type: "success", text1, position: "top" }), SHEET_GONE_MS);
+        }
     }
 
     /* ---- render ---- */

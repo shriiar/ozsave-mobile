@@ -19,6 +19,16 @@ export const queryClient = new QueryClient({
 const persister = createAsyncStoragePersister({
   storage: AsyncStorage,
   key: "OZSAVE_RQ_CACHE",
+  // A list whose latest refresh failed (no internet) is saved as the plain loaded data it still shows, so the
+  // next start opens it normally instead of as "failed" (an Edit sheet would show its error screen)
+  serialize: (client) => {
+    for (const q of client.clientState.queries) {
+      if (q.state.status === "error" && q.state.data !== undefined) {
+        q.state = { ...q.state, status: "success", error: null, fetchFailureReason: null, fetchStatus: "idle" };
+      }
+    }
+    return JSON.stringify(client);
+  },
 });
 
 /** Which user, in which house, the saved cache belongs to, so nobody sees data from another account or house. */
@@ -60,9 +70,9 @@ export async function initQueryPersistence() {
     // Kept a week: things added with no internet wait in here until they're sent
     maxAge: 1000 * 60 * 60 * 24 * 7,
     dehydrateOptions: {
-      shouldDehydrateQuery: (query) => {
-        return query.state.status === "success";
-      },
+      // Anything that has loaded once is kept, even if the latest try failed (no internet): otherwise a
+      // failed refresh dropped it (the Loans card was gone when the app next opened with no internet)
+      shouldDehydrateQuery: (query) => query.state.data !== undefined,
       // Adds still waiting for the internet (or on their way) are kept, so closing the app doesn't lose them
       shouldDehydrateMutation: shouldKeepSave,
     },

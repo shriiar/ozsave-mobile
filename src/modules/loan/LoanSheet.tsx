@@ -18,7 +18,7 @@ import { SectionHeader, Separator, costFormStyles as styles, useTokens } from ".
 import { SheetHeader } from "../income/AddIncomeModal";
 import { useHeldWhileClosing } from "../../lib/useHeldWhileClosing";
 import { createToastConfig } from "@/src/components/toastConfig";
-import { useLoanAction } from "./hooks";
+import { loanErrorText, noAnswer, useLoanAction } from "./hooks";
 import type { Loan, Payback } from "./api";
 import { firstName, isMine, isOpen, loanTitle, money, moneyShort, nameOf, shortDate } from "./format";
 import { AddLoanModal } from "./AddLoanModal";
@@ -55,7 +55,14 @@ export function LoanSheet({ loan: live, housemates, onClose }: { loan: Loan | nu
             Toast.show({ type: "success", ...done, position: "top", visibilityTime: 3000, onPress: () => Toast.hide() });
             return true;
         } catch (e: any) {
-            Toast.show({ type: "error", text1: "Couldn't do that", text2: e?.message, position: "top", onPress: () => Toast.hide() });
+            Toast.show({
+                type: "error",
+                text1: noAnswer(e) ? "No internet" : "Couldn't do that",
+                text2: loanErrorText(e, "nothing was changed"),
+                position: "top",
+                visibilityTime: 5000,
+                onPress: () => Toast.hide(),
+            });
             return false;
         } finally {
             setBusy(null);

@@ -16,7 +16,7 @@ import { RollingNumber } from "../../components/RollingText";
 import { DateRow, FieldError, SectionHeader, costFormStyles as styles, useTokens, ymdToday } from "../cost/AddCostModal";
 import { ErrorCard, SheetHeader, cleanAmount } from "../income/AddIncomeModal";
 import { addDaysYmd } from "../goals/GoalModal";
-import { useLoanAction } from "./hooks";
+import { loanErrorText, useLoanAction } from "./hooks";
 import type { Loan, Payback } from "./api";
 import { money, moneyShort, nameOf } from "./format";
 
@@ -114,7 +114,7 @@ export function PaymentModal({ open, onClose, loan, payment }: Props) {
             });
             onClose();
         } catch (e: any) {
-            setError(e?.message || "Couldn't save that. Try again.");
+            setError(loanErrorText(e, payment ? "your change wasn't saved" : "the payment wasn't added"));
         }
     }
 
@@ -133,7 +133,7 @@ export function PaymentModal({ open, onClose, loan, payment }: Props) {
                     Toast.show({ type: "success", text1: "Payment deleted", position: "top", visibilityTime: 2500, onPress: () => Toast.hide() });
                     onClose();
                 } catch (e: any) {
-                    setError(e?.message || "Couldn't delete that. Try again.");
+                    setError(loanErrorText(e, "the payment wasn't deleted"));
                 } finally {
                     setDeleting(false);
                 }

@@ -19,7 +19,7 @@ import { ChipSlider, DateRow, FieldError, MemberChip, SectionHeader, Separator, 
 import { ErrorCard, Segmented, SheetHeader, cleanAmount } from "../income/AddIncomeModal";
 import { addDaysYmd } from "../goals/GoalModal";
 import { newClientId } from "../../lib/optimisticSave";
-import { useLoanAction } from "./hooks";
+import { loanErrorText, useLoanAction } from "./hooks";
 import type { Loan } from "./api";
 import { firstName, money, moneyShort } from "./format";
 import { EASE, MOVE_MS, sectionIn, sectionOut, smoothLayout } from "../dashboard/components/period/motion";
@@ -137,7 +137,7 @@ export function AddLoanModal({ open, onClose, housemates, loan }: Props) {
             });
             onClose();
         } catch (err: any) {
-            setError(err?.message || "Couldn't save that. Try again.");
+            setError(loanErrorText(err, loan ? "your change wasn't saved" : "the loan wasn't added"));
         }
     }
 

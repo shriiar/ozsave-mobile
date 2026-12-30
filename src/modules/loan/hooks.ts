@@ -2,6 +2,7 @@
 // The loans list and the actions on a loan. Loans never touch balances, costs or goals, so an action
 // only re-reads the loans list.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { saveErrorText } from "../../lib/saveFailed";
 import { LoanApi, type AddLoanPayload, type EditLoanPayload, type EditPaymentPayload, type Loans, type PaymentPayload } from "./api";
 
 export const loanKeys = { list: ["loans"] as const };
@@ -57,6 +58,19 @@ function run(a: Action): Promise<unknown> {
         case "deletePayment":
             return LoanApi.deletePayment(a.id, a.paymentId);
     }
+}
+
+/** No answer at all from the server: no internet (or the server can't be reached) */
+export const noAnswer = (e: any) => !e?.response;
+
+/**
+ * Why a loan change didn't save, in plain words. With no internet nothing was sent, so it says so (the
+ * sheet keeps what was typed, and its button is the "try again"); otherwise the server's own reason
+ * ("That's more than the $40 left", a form check), like the other screens.
+ */
+export function loanErrorText(e: any, notDone = "this wasn't saved"): string {
+    if (noAnswer(e)) return `No internet, so ${notDone}. Try again when you're back online.`;
+    return saveErrorText(e);
 }
 
 /** Every loan action; the list is re-read after it, whether it worked or not (someone else may have changed it). */

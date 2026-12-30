@@ -105,6 +105,7 @@ export function routeFor(data: any): string | null {
         case "house-requests":
             return "/(user)/profile";
         case "settlement":
+        case "loan": // loans are on the Balances card
             return "/(user)/dashboard";
         case "income-confirm": // "Did your Woolworths pay arrive?": the card is at the top of Income
             return "/(user)/income";

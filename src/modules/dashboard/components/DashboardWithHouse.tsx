@@ -311,6 +311,7 @@ export default function DashboardWithHouse({
         onRefresh(),
         queryClient.refetchQueries({ queryKey: ["goals"] }),
         queryClient.refetchQueries({ queryKey: ["spendingPattern"] }),
+        queryClient.refetchQueries({ queryKey: ["loans"] }),
         !house ? queryClient.refetchQueries({ queryKey: ["myJoinRequest"] }) : null,
       ]);
     } finally {

@@ -1,12 +1,10 @@
-// Balances, iOS style: one card.
-//   [ You're owed $X / You owe $X / All settled up  ·  $A owed to you · $B you owe ]
+// Who owes whom (shared costs), iOS style: one card.
+//   [ You're owed $X / You owe $X / All settled up ]
 //   [ payments waiting for you: "Ben says they paid you $10"  Reject | Accept ]
 //   [ one row per person: initials, name, "owes you" / "you owe", amount ]
 // Paying back is a request: the other person accepts it before the balance changes. Rows you owe
 // show your request's state (waiting / not confirmed) and open the sheet to change or cancel it.
-// Names only: emails are never shown.
-// Under them, the Loans part (src/modules/loan): money lent between two housemates, kept apart
-// from everything above it.
+// Names only: emails are never shown. Loans have their own card under this one (src/modules/loan).
 import React, { useMemo, useState } from "react";
 import { RollingNumber } from "../../../../components/RollingText";
 import { View, Text, StyleSheet, Pressable, Alert, ActivityIndicator } from "react-native";
@@ -20,7 +18,6 @@ import type { BalanceRow } from "../../api";
 import { SettleUpModal } from "../../../settlement/SettleUpModal";
 import { useRespondToSettlement, useSettlementRequests } from "../../../settlement/hooks";
 import type { SettlementRequest } from "../../../settlement/api";
-import { LoansSection } from "../../../loan/LoansSection";
 
 type HouseMember = { _id: string; name: string; email?: string };
 type House = { _id: string; name: string; members?: HouseMember[] };
@@ -169,9 +166,6 @@ export default function DashboardBalancesCard({ house }: Props) {
                         <View style={{ marginTop: 1 }}>
                             <RollingNumber value={Math.abs(net)} text={money(Math.abs(net))} height={34} style={[styles.heroValue, { color: heroColor, marginTop: 0 }]} />
                         </View>
-                        <Text style={[typography.footnote, { color: T.muted }]}>
-                            {money(owedToYou)} owed to you · {money(youOwe)} you owe
-                        </Text>
                         {updating ? <Text style={[typography.footnote, { color: T.muted }]}>Updating…</Text> : null}
                     </>
                 )}
@@ -261,8 +255,6 @@ export default function DashboardBalancesCard({ house }: Props) {
                     </View>
                 );
             })}
-
-            <LoansSection meId={String(meId)} members={house?.members ?? []} T={T} />
 
             <SettleUpModal
                 open={!!settleFor}

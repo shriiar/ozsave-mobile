@@ -2,7 +2,7 @@
 // The loans list and the actions on a loan. Loans never touch balances, costs or goals, so an action
 // only re-reads the loans list.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoanApi, type AddLoanPayload, type EditLoanPayload, type Loans, type PaybackPayload } from "./api";
+import { LoanApi, type AddLoanPayload, type EditLoanPayload, type EditPaymentPayload, type Loans, type PaymentPayload } from "./api";
 
 export const loanKeys = { list: ["loans"] as const };
 
@@ -10,7 +10,7 @@ export const loanKeys = { list: ["loans"] as const };
 const WATCH_EVERY_MS = 60 * 1000;
 
 /**
- * Your loans in this house. A server that doesn't have loans yet answers "not found": then this is
+ * Your loans (house or not). A server that doesn't have loans yet answers "not found": then this is
  * `null` and the app shows no Loans part at all (not an error).
  * `watching` (the Dashboard is on screen and the app is open): re-read every minute, and as soon as it
  * comes back on screen. A push about a loan re-reads it at once too.
@@ -34,16 +34,11 @@ export function useLoans(enabled = true, watching = false) {
 type Action =
     | { kind: "add"; payload: AddLoanPayload }
     | { kind: "edit"; id: string; payload: EditLoanPayload }
-    | { kind: "cancel"; id: string }
-    | { kind: "received"; id: string; payload: PaybackPayload }
-    | { kind: "acceptPayback"; id: string; paybackId: string }
-    | { kind: "rejectPayback"; id: string; paybackId: string }
-    | { kind: "removePayback"; id: string; paybackId: string }
-    | { kind: "forgive"; id: string }
-    | { kind: "confirm"; id: string }
-    | { kind: "decline"; id: string }
-    | { kind: "askPayback"; id: string; payload: PaybackPayload }
-    | { kind: "cancelPayback"; id: string; paybackId: string };
+    | { kind: "remove"; id: string }
+    | { kind: "wrong"; id: string; message?: string }
+    | { kind: "addPayment"; id: string; payload: PaymentPayload }
+    | { kind: "editPayment"; id: string; paymentId: string; payload: EditPaymentPayload }
+    | { kind: "deletePayment"; id: string; paymentId: string };
 
 function run(a: Action): Promise<unknown> {
     switch (a.kind) {
@@ -51,26 +46,16 @@ function run(a: Action): Promise<unknown> {
             return LoanApi.add(a.payload);
         case "edit":
             return LoanApi.edit(a.id, a.payload);
-        case "cancel":
-            return LoanApi.cancel(a.id);
-        case "received":
-            return LoanApi.received(a.id, a.payload);
-        case "acceptPayback":
-            return LoanApi.acceptPayback(a.id, a.paybackId);
-        case "rejectPayback":
-            return LoanApi.rejectPayback(a.id, a.paybackId);
-        case "removePayback":
-            return LoanApi.removePayback(a.id, a.paybackId);
-        case "forgive":
-            return LoanApi.forgive(a.id);
-        case "confirm":
-            return LoanApi.confirm(a.id);
-        case "decline":
-            return LoanApi.decline(a.id);
-        case "askPayback":
-            return LoanApi.askPayback(a.id, a.payload);
-        case "cancelPayback":
-            return LoanApi.cancelPayback(a.id, a.paybackId);
+        case "remove":
+            return LoanApi.remove(a.id);
+        case "wrong":
+            return LoanApi.wrong(a.id, a.message);
+        case "addPayment":
+            return LoanApi.addPayment(a.id, a.payload);
+        case "editPayment":
+            return LoanApi.editPayment(a.id, a.paymentId, a.payload);
+        case "deletePayment":
+            return LoanApi.deletePayment(a.id, a.paymentId);
     }
 }
 

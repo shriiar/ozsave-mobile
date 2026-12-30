@@ -38,65 +38,50 @@ export function shortDate(when: string | null | undefined) {
     return d.toLocaleDateString("en-AU", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
+/** Still money to pay back (loans from before could also be waiting or turned down: shown as open) */
 export const isOpen = (l: Loan) => l.status === "waiting" || l.status === "declined" || l.status === "active";
-export const waitingPayback = (l: Loan) => l.paybacks.find((p) => p.status === "waiting") ?? null;
 
-/** "$300 paid back of $1,000 · by 1 Mar" */
-export function progressLine(l: Loan) {
-    const parts = [l.paidCents > 0 ? `${moneyShort(l.paid)} paid back of ${moneyShort(l.amount)}` : "Nothing paid back yet"];
-    if (l.dueDate && l.status === "active") parts.push(`by ${shortDate(l.dueDate)}`);
-    return parts.join(" · ");
+/** I added it (a server from before doesn't say: there the lender added every loan) */
+export const isMine = (l: Loan) => l.mine ?? l.role === "lender";
+
+/** How a loan names the other person: a housemate by first name, anyone else by the name typed ("Mum and Dad") */
+export const nameOf = (l: Loan) => (l.outside ? l.other.name.trim() || "Them" : firstName(l.other.name));
+
+/** "You lent Cara $1,000" / "Dana lent you $150" */
+export function loanTitle(l: Loan) {
+    return l.role === "lender" ? `You lent ${nameOf(l)} ${moneyShort(l.amount)}` : `${nameOf(l)} lent you ${moneyShort(l.amount)}`;
 }
 
 export type RowText = {
     title: string;
     subtitle: string;
-    /** what the subtitle means for its colour */
-    tone: "muted" | "accent" | "danger";
+    /** the big number on the right */
     amount: number;
     /** colour of the amount */
     amountTone: "green" | "red" | "muted";
+    /** under the amount: "to come", "to pay", "paid back" */
+    caption: string;
 };
 
-/** What a loan's row on the Balances card says */
+/** What a loan's row on the Loans card says:
+ *  "You lent Cara $1,000 · $300 paid back · by 1 Mar          $700 to come"
+ *  "Dana lent you $150 · Pay back by 15 Jan                   $150 to pay" */
 export function rowText(l: Loan): RowText {
-    const who = firstName(l.other.name);
     const lending = l.role === "lender";
-    const wp = waitingPayback(l);
-    switch (l.status) {
-        case "waiting":
-            return {
-                title: l.other.name,
-                subtitle: lending ? `Waiting for ${who} to confirm` : "Waiting for you to confirm",
-                tone: "muted",
-                amount: l.amount,
-                amountTone: "muted",
-            };
-        case "declined":
-            return { title: l.other.name, subtitle: `${who} said it's not right · tap to change`, tone: "danger", amount: l.amount, amountTone: "muted" };
-        case "repaid":
-            return { title: l.other.name, subtitle: "Paid back in full", tone: "muted", amount: l.amount, amountTone: "muted" };
-        case "forgiven":
-            return {
-                title: l.other.name,
-                subtitle: lending ? `You let the last ${moneyShort(l.forgiven)} go` : `${who} let the last ${moneyShort(l.forgiven)} go`,
-                tone: "muted",
-                amount: l.amount,
-                amountTone: "muted",
-            };
-        default: {
-            const subtitle = wp
-                ? lending
-                    ? `${who} says they paid you ${money(wp.amount)}`
-                    : `${money(wp.amount)} sent · waiting for ${who}`
-                : progressLine(l);
-            return {
-                title: lending ? `${who} owes you` : `You owe ${who}`,
-                subtitle,
-                tone: wp && lending ? "accent" : "muted",
-                amount: l.left,
-                amountTone: lending ? "green" : "red",
-            };
-        }
+    const title = loanTitle(l);
+    if (!isOpen(l)) {
+        const subtitle = l.status === "forgiven" && l.forgivenCents > 0 ? `Paid back · the last ${moneyShort(l.forgiven)} was let go` : "Paid back in full";
+        return { title, subtitle, amount: l.amount, amountTone: "muted", caption: "paid back" };
     }
+    const parts: string[] = [];
+    if (l.paidCents > 0) parts.push(`${moneyShort(l.paid)} paid back`);
+    if (l.outside) parts.push("Only you see this");
+    if (l.dueDate) parts.push(parts.length || lending ? `by ${shortDate(l.dueDate)}` : `Pay back by ${shortDate(l.dueDate)}`);
+    return {
+        title,
+        subtitle: parts.length ? parts.join(" · ") : "Nothing paid back yet",
+        amount: l.left,
+        amountTone: lending ? "green" : "red",
+        caption: lending ? "to come" : "to pay",
+    };
 }

@@ -1,34 +1,43 @@
 // src/modules/loan/api.ts
-// Loans between two housemates ("I lent Cara $1,000"). They are kept apart from the house balance,
-// costs, spending and goals: only the lender and the borrower ever see one.
-//   - The lender adds it; it counts once the borrower confirms it ("Yes, that's right").
-//   - "Not right" sends it back to the lender to change and send again, or cancel.
-//   - Paying back, in parts: the borrower says "I paid $200" and the lender accepts or rejects it,
-//     or the lender records "Cara paid me back $200" (counts at once). One waiting payback at a time.
-//   - The lender can let the rest go ("Forget the rest").
+// Loans: money lent or borrowed ("I lent Cara $1,000", "I borrowed $50 from Mum"). They are kept apart
+// from who owes whom, costs, spending and goals.
+//   - A loan counts as soon as it's added. With a housemate, they see it too and get a notification.
+//     With anyone else (just a name), only the person who added it sees it.
+//   - Only the person who added it can change the total, note or date, or delete it. The other person
+//     can tell them it's wrong (a message, nothing more).
+//   - Payments count as soon as they're added, by either person. Each person can change or delete the
+//     payments they added; the person who added the loan can change or delete any.
+//   - Lowering the total to what's been paid marks it paid back.
+// No house needed.
 import { apiRequest } from "../../lib/api";
 
 export type LoanStatus = "waiting" | "declined" | "active" | "repaid" | "forgiven";
-export type PaybackStatus = "waiting" | "accepted" | "rejected";
 
 export type Payback = {
     _id: string;
     amount: number; // dollars
     amountCents: number;
+    /** when it was paid */
     date: string;
-    status: PaybackStatus;
     note: string | null;
-    /** entered by me (the lender's "paid me back", or the borrower's "I paid") */
+    /** I added it */
     byMe: boolean;
-    respondedAt: string | null;
+    /** who added it, when it wasn't me ("Cara Tester") */
+    byName?: string;
+    /** I can change or delete it (I added it, or I added the loan) */
+    canChange?: boolean;
 };
 
 export type Loan = {
     _id: string;
     /** me on this loan */
     role: "lender" | "borrower";
-    /** the other person */
-    other: { _id: string; name: string };
+    /** I added it: I can change the total, note and date, and delete it */
+    mine?: boolean;
+    /** the other person isn't in the app (just a name): only I see it */
+    outside?: boolean;
+    /** the other person (no _id when they aren't in the app) */
+    other: { _id: string | null; name: string };
     status: LoanStatus;
     amount: number;
     amountCents: number;
@@ -42,7 +51,6 @@ export type Loan = {
     /** pay back by, YYYY-MM-DD */
     dueDate: string | null;
     createdAt: string;
-    respondedAt: string | null;
     closedAt: string | null;
     clientId?: string;
     /** newest first */
@@ -51,29 +59,31 @@ export type Loan = {
 
 export type Loans = { lent: Loan[]; borrowed: Loan[] };
 
-export type AddLoanPayload = { borrower: string; amount: number; notes?: string; dueDate?: string | null; clientId?: string };
-export type EditLoanPayload = { amount?: number; notes?: string; dueDate?: string | null };
-export type PaybackPayload = { amount: number; notes?: string };
+export type AddLoanPayload = {
+    direction: "lent" | "borrowed";
+    /** a housemate */
+    person?: string;
+    /** or anyone else, by name */
+    name?: string;
+    amount: number;
+    notes?: string;
+    dueDate?: string | null;
+    clientId?: string;
+};
+export type EditLoanPayload = { amount?: number; notes?: string; dueDate?: string | null; name?: string };
+export type PaymentPayload = { amount: number; notes?: string; date?: string };
+export type EditPaymentPayload = { amount?: number; notes?: string; date?: string };
 
 type Envelope<T> = { data: T };
 const data = <T,>(r: Envelope<T>) => r.data;
 
 export const LoanApi = {
     list: () => apiRequest<Envelope<Loans>>("GET", "/loans").then(data),
-
-    // the lender
     add: (p: AddLoanPayload) => apiRequest<Envelope<Loan>>("POST", "/loans/add", p).then(data),
     edit: (id: string, p: EditLoanPayload) => apiRequest<Envelope<Loan>>("PUT", `/loans/${id}`, p).then(data),
-    cancel: (id: string) => apiRequest("DELETE", `/loans/${id}`),
-    received: (id: string, p: PaybackPayload) => apiRequest("POST", `/loans/${id}/received`, p),
-    acceptPayback: (id: string, paybackId: string) => apiRequest("PUT", `/loans/${id}/paybacks/${paybackId}/accept`),
-    rejectPayback: (id: string, paybackId: string) => apiRequest("PUT", `/loans/${id}/paybacks/${paybackId}/reject`),
-    removePayback: (id: string, paybackId: string) => apiRequest("DELETE", `/loans/${id}/paybacks/${paybackId}/counted`),
-    forgive: (id: string) => apiRequest("PUT", `/loans/${id}/forgive`),
-
-    // the borrower
-    confirm: (id: string) => apiRequest("PUT", `/loans/${id}/confirm`),
-    decline: (id: string) => apiRequest("PUT", `/loans/${id}/decline`),
-    askPayback: (id: string, p: PaybackPayload) => apiRequest("POST", `/loans/${id}/paybacks`, p),
-    cancelPayback: (id: string, paybackId: string) => apiRequest("DELETE", `/loans/${id}/paybacks/${paybackId}`),
+    remove: (id: string) => apiRequest("DELETE", `/loans/${id}`),
+    wrong: (id: string, message?: string) => apiRequest("POST", `/loans/${id}/wrong`, { message }),
+    addPayment: (id: string, p: PaymentPayload) => apiRequest("POST", `/loans/${id}/payments`, p),
+    editPayment: (id: string, paymentId: string, p: EditPaymentPayload) => apiRequest("PUT", `/loans/${id}/payments/${paymentId}`, p),
+    deletePayment: (id: string, paymentId: string) => apiRequest("DELETE", `/loans/${id}/payments/${paymentId}`),
 };

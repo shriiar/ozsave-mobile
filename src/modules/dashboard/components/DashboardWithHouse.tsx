@@ -28,6 +28,8 @@ import {
 import { IncomeBreakdownCard } from "./period/IncomeBreakdownCard";
 import { PeriodSummaryCards } from "./period/PeriodSummaryCards";
 import DashboardBalancesCard from "./period/DashboardBalancesCard";
+import { LoansCard } from "../../loan/LoansCard";
+import { useAuth } from "../../../context/AuthContext";
 import { JoinHouseCard, useJoinCardHidden } from "./period/JoinHouseCard";
 import { NeedsAttentionCard, useAttentionItems } from "./period/NeedsAttentionCard";
 import { useKeepCardInView } from "../useKeepCardInView";
@@ -300,6 +302,7 @@ export default function DashboardWithHouse({
     [bounds.start, range, relativeLabel]
   );
 
+  const { user } = useAuth();
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const queryClient = useQueryClient();
 
@@ -468,6 +471,7 @@ export default function DashboardWithHouse({
     "pattern",
     "bills",
     ...(house ? ["balances"] : []),
+    "loans",
   ]);
 
   const hasMoneyInOut =
@@ -654,7 +658,7 @@ export default function DashboardWithHouse({
           <BillingSavingsPlannerCard data={period?.billingSavingsPlanner} />
         </AnimatedCard>
         </Section>
-        {/* Balances (who owes who) belong to a house; always all-time, not tied to the shown dates */}
+        {/* Who owes whom (shared costs) belongs to a house; always all-time, not tied to the shown dates */}
         {house ? (
           <Reanimated.View
             layout={smoothLayout}
@@ -666,13 +670,26 @@ export default function DashboardWithHouse({
             style={styles.section}
           >
             <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-              Balances
+              Who owes whom
             </Text>
             <AnimatedCard delay={110} revision={revision}>
               <DashboardBalancesCard house={house as any} />
             </AnimatedCard>
           </Reanimated.View>
         ) : null}
+        {/* Loans: their own card, with or without a house; all-time too */}
+        <Section onLayout={keep.measure("loans")}>
+          <LoansCard
+            meId={String((user as any)?._id ?? "")}
+            members={(house as any)?.members ?? []}
+            headerStyle={[typography.caption1, styles.sectionHeader, { color: T.muted }]}
+            wrap={(card) => (
+              <AnimatedCard delay={120} revision={revision}>
+                {card}
+              </AnimatedCard>
+            )}
+          />
+        </Section>
         {/* <AnimatedCard delay={180} revision={revision}>
           <WidgetStack height={400}>
             <SmartAlertsCard alerts={period?.smartAlerts ?? []} />

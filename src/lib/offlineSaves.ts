@@ -22,8 +22,8 @@ type OfflineAdd = {
     names: (v: any) => string[];
     /** The phone's tags, to fade the rows still waiting */
     tags: (v: any) => string[];
-    /** What to reload once a save brought back after a restart is done (or refused) */
-    reload: (qc: QueryClient) => Promise<unknown>;
+    /** The lists that show it while it waits (they're reloaded once it's sent) */
+    lists: string[][];
     /** "cost", "bill"… for "Couldn't save your cost" when there's no name */
     noun: string;
 };
@@ -34,7 +34,7 @@ const ADDS: OfflineAdd[] = [
         send: (v: AddCostPayload) => CostApi.addCost(v),
         names: (v: AddCostPayload) => (v?.costs ?? []).map((c) => c.name ?? ""),
         tags: (v: AddCostPayload) => (v?.costs ?? []).map((c) => String(c.clientId ?? "")).filter(Boolean),
-        reload: (qc) => Promise.all([qc.invalidateQueries({ queryKey: ["costs-infinite"] }), invalidateDashboard(qc)]),
+        lists: [["costs-infinite"]],
         noun: "cost",
     },
     {
@@ -42,7 +42,7 @@ const ADDS: OfflineAdd[] = [
         send: (v: AddBillingPayload) => BillingApi.addBilling(v),
         names: (v: AddBillingPayload) => [v?.name ?? ""],
         tags: (v: AddBillingPayload) => [String((v as any)?.clientId ?? "")].filter(Boolean),
-        reload: (qc) => Promise.all([qc.invalidateQueries({ queryKey: ["billings-infinite"] }), invalidateDashboard(qc)]),
+        lists: [["billings-infinite"]],
         noun: "bill",
     },
     {
@@ -50,13 +50,7 @@ const ADDS: OfflineAdd[] = [
         send: (v: AddIncomePayload) => IncomeApi.addIncome(v),
         names: (v: AddIncomePayload) => [v?.name ?? ""],
         tags: (v: AddIncomePayload) => [String(v?.clientId ?? "")].filter(Boolean),
-        reload: (qc) =>
-            Promise.all([
-                qc.invalidateQueries({ queryKey: ["incomes"] }),
-                qc.invalidateQueries({ queryKey: ["incomes-infinite"] }),
-                qc.invalidateQueries({ queryKey: ["income-overview"] }),
-                invalidateDashboard(qc),
-            ]),
+        lists: [["incomes"], ["incomes-infinite"], ["income-overview"]],
         noun: "income",
     },
     {
@@ -64,7 +58,7 @@ const ADDS: OfflineAdd[] = [
         send: (v: GoalPayload) => GoalsApi.add(v),
         names: (v: GoalPayload) => [v?.name ?? ""],
         tags: (v: GoalPayload) => [String(v?.clientId ?? "")].filter(Boolean),
-        reload: (qc) => Promise.all([qc.invalidateQueries({ queryKey: ["goals"] }), invalidateDashboard(qc)]),
+        lists: [["goals"]],
         noun: "goal",
     },
 ];
@@ -72,6 +66,11 @@ const ADDS: OfflineAdd[] = [
 const sameKey = (a: MutationKey | undefined, b: readonly string[]) =>
     !!a && a.length === b.length && a.every((x, i) => x === b[i]);
 const addFor = (key: MutationKey | undefined) => ADDS.find((a) => sameKey(key, a.key));
+const startsWith = (key: readonly unknown[], prefix: string[]) => prefix.every((x, i) => key[i] === x);
+
+/** What to reload once a save brought back after a restart is done (or refused) */
+const reload = (qc: QueryClient, a: OfflineAdd) =>
+    Promise.all([...a.lists.map((queryKey) => qc.invalidateQueries({ queryKey })), invalidateDashboard(qc)]);
 
 /** Keep trying while there's no answer (paused while offline); a refusal from the server stops at once */
 const keepTrying = (count: number, err: unknown) => noAnswer(err) && count < 30;
@@ -107,12 +106,29 @@ export function registerOfflineSaves(qc: QueryClient) {
         const a = addFor(e.mutation.options.mutationKey);
         if (!a) return;
         // The lists still have the row shown while it waited: the server's copy replaces it (or drops it)
-        void a.reload(qc);
+        void reload(qc, a);
         if (t === "error") {
             const names = a.names(e.mutation.state.variables).filter(Boolean);
             const what = names.length === 1 ? names[0] : names.length > 1 ? `${names.length} ${a.noun}s` : `your ${a.noun}`;
             showSaveFailed(`Couldn't save ${what}`, (e.action as any).error);
         }
+    });
+    /**
+     * Opening the app with something still waiting: the lists reload as the screens open, and the server
+     * doesn't have it yet, so it would drop out of the list for a moment until it's sent. While such a save
+     * is on its way, those reloads are stopped (the list stays as it was, row included); once it's sent the
+     * lists reload anyway (above).
+     */
+    qc.getQueryCache().subscribe((e) => {
+        // Only lists with something to show: a first load is never held (it would spin instead)
+        if (e.type !== "updated" || e.action.type !== "fetch" || e.query.state.data === undefined) return;
+        const key = e.query.queryKey;
+        const holding = qc
+            .getMutationCache()
+            .getAll()
+            .some((m) => restored.has(m) && m.state.status === "pending" && !!addFor(m.options.mutationKey)?.lists.some((p) => startsWith(key, p)));
+        // Next tick: the reload has only just been asked for and isn't running yet
+        if (holding) setTimeout(() => void e.query.cancel({ revert: true }), 0);
     });
 }
 
@@ -149,6 +165,22 @@ export function useWaitingSaves(prefix: string) {
         return { count: names.length, names, tags };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [vars, prefix]);
+}
+
+/**
+ * Before logging out: what was added with no internet and not sent yet is lost on logging out (it can't be
+ * sent for someone else). Says so, or null when nothing is waiting.
+ */
+export function unsentWarning(qc: QueryClient): string | null {
+    let count = 0;
+    for (const m of qc.getMutationCache().getAll()) {
+        const a = m.state.status === "pending" ? addFor(m.options.mutationKey) : undefined;
+        if (a) count += Math.max(1, a.names(m.state.variables).length);
+    }
+    if (!count) return null;
+    return count === 1
+        ? "1 thing you added with no internet hasn't been sent yet. If you log out now, it'll be lost."
+        : `${count} things you added with no internet haven't been sent yet. If you log out now, they'll be lost.`;
 }
 
 /** The pill's words while things wait: "No internet: 2 waiting to send" */

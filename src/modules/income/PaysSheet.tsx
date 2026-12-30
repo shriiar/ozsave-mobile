@@ -11,6 +11,7 @@ import Toast from "react-native-toast-message";
 import { createToastConfig } from "@/src/components/toastConfig";
 import { isTempId } from "@/src/lib/optimisticSave";
 import { showSaveFailed } from "@/src/lib/saveFailed";
+import { useWaitingSaves } from "@/src/lib/offlineSaves";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@/src/components/Icon";
 
@@ -56,11 +57,16 @@ export default function PaysSheet({ open, data, onClose }: Props) {
     const today = data?.today ?? "";
     const softBtn = isDark ? "rgba(255,255,255,0.10)" : "rgba(118,118,128,0.12)";
     const pressedBg = isDark ? "#2C2C2E" : "#E5E5EA";
+    // Money dated ahead added with no internet: faded, "Waiting for internet", until it's sent
+    const unsent = useWaitingSaves("income-save");
+    const isWaiting = (u: { clientId?: string | null }) => !!u.clientId && unsent.tags.has(String(u.clientId));
 
     /** Still on its way to the server (just added): can't be opened yet */
     function stillSaving(id: string | null | undefined, name: string) {
         if (!isTempId(id)) return false;
-        Toast.show({ type: "info", text1: `Still saving ${name}…`, position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+        const waiting = (data?.upcoming ?? []).some((u) => u._id === id && isWaiting(u));
+        const text1 = waiting ? `${name} will be sent when you're back online` : `Still saving ${name}…`;
+        Toast.show({ type: "info", text1, position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
         return true;
     }
     function openPay(p: Pay) {
@@ -121,6 +127,8 @@ export default function PaysSheet({ open, data, onClose }: Props) {
                         <View style={[s.group, { backgroundColor: T.card }]}>
                             {upcoming.map((u, i) => {
                                 const fromPay = u.pay ? pays.find((p) => p._id === u.pay) : undefined;
+                                const waiting = isWaiting(u);
+                                const faded = waiting ? { opacity: 0.5 } : null;
                                 return (
                                     <Pressable
                                         key={`${u._id ?? u.pay}-${u.date}`}
@@ -129,18 +137,18 @@ export default function PaysSheet({ open, data, onClose }: Props) {
                                         accessibilityRole="button"
                                     >
                                         {i > 0 ? <View style={[s.sep, { backgroundColor: T.separator }]} /> : null}
-                                        <View style={[s.icon, { backgroundColor: softBtn }]}>
+                                        <View style={[s.icon, { backgroundColor: softBtn }, faded]}>
                                             <Ionicons name={u.pay ? "time-outline" : "gift-outline"} size={17} color={T.muted} />
                                         </View>
                                         <View style={{ flex: 1, minWidth: 0 }}>
-                                            <Text style={[typography.body, { color: T.text }]} numberOfLines={1}>
+                                            <Text style={[typography.body, { color: T.text }, faded]} numberOfLines={1}>
                                                 {u.name}
                                             </Text>
                                             <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]} numberOfLines={1}>
-                                                {u.pay ? comingLabel(u.date, today) : `One-off · ${comingLabel(u.date, today)}`}
+                                                {waiting ? "Waiting for internet" : u.pay ? comingLabel(u.date, today) : `One-off · ${comingLabel(u.date, today)}`}
                                             </Text>
                                         </View>
-                                        <Text style={[typography.body, { color: T.muted, fontVariant: ["tabular-nums"] }]}>{money(u.amount)}</Text>
+                                        <Text style={[typography.body, { color: T.muted, fontVariant: ["tabular-nums"] }, faded]}>{money(u.amount)}</Text>
                                     </Pressable>
                                 );
                             })}

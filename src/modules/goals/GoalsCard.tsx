@@ -118,21 +118,24 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
                     {shown.map((g, i) => {
                         // Still saving: no state yet, so "Updating…" in grey instead of a badge that could be wrong
                         const updating = isUpdating(g);
+                        // Added with no internet: faded, and the badge says so
+                        const waiting = !!g.clientId && unsent.tags.has(String(g.clientId));
+                        const faded = waiting ? { opacity: 0.5 } : null;
                         const c = updating ? colors.past : goalColors(colors, g);
                         return (
                             <View key={g._id}>
                                 {i > 0 ? <View style={[s.sep, { backgroundColor: T.sep }]} /> : null}
                                 <View style={s.goalRow}>
-                                    <View style={[s.icon, { backgroundColor: T.iconBg }]}>
+                                    <View style={[s.icon, { backgroundColor: T.iconBg }, faded]}>
                                         <Ionicons name={goalIcon(g.icon)} size={17} color={T.muted} />
                                     </View>
                                     <View style={{ flex: 1, minWidth: 0 }}>
                                         <View style={s.titleRow}>
-                                            <Text style={[typography.body, { color: T.text, fontWeight: "500", flexShrink: 1 }]} numberOfLines={1}>
+                                            <Text style={[typography.body, { color: T.text, fontWeight: "500", flexShrink: 1 }, faded]} numberOfLines={1}>
                                                 {g.name}
                                             </Text>
                                             <View style={[s.badge, { backgroundColor: c.bg }]}>
-                                                <Text style={[typography.caption1, { color: c.fg, fontWeight: "600" }]}>{updating ? "Updating…" : badgeText(g)}</Text>
+                                                <Text style={[typography.caption1, { color: c.fg, fontWeight: "600" }]}>{waiting ? "Waiting for internet" : updating ? "Updating…" : badgeText(g)}</Text>
                                             </View>
                                         </View>
                                         <View style={[s.track, { backgroundColor: T.track }]}>

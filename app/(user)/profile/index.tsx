@@ -7,7 +7,8 @@ import React from "react";
 import { View, Text, Image, Pressable, StyleSheet, ScrollView, ActionSheetIOS, Alert, Platform } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@/src/components/Icon";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { unsentWarning } from "../../../src/lib/offlineSaves";
 
 import { useAuth } from "../../../src/context/AuthContext";
 import { useBlocking } from "../../../src/components/BlockingOverlay";
@@ -50,6 +51,7 @@ export default function ProfileScreen() {
         refetchIntervalInBackground: false,
     });
 
+    const queryClient = useQueryClient();
     async function performLogout() {
         try {
             await blocking.run("Logging out…", async () => {
@@ -66,7 +68,8 @@ export default function ProfileScreen() {
 
     function handleLogout() {
         const title = "Log out";
-        const message = "Are you sure you want to log out?";
+        // Things added with no internet and not sent yet would be lost
+        const message = unsentWarning(queryClient) ?? "Are you sure you want to log out?";
         if (Platform.OS === "ios") {
             ActionSheetIOS.showActionSheetWithOptions(
                 { title, message, options: ["Log out", "Cancel"], destructiveButtonIndex: 0, cancelButtonIndex: 1 },

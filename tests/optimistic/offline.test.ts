@@ -112,3 +112,32 @@ test("an edit doesn't wait: with no internet it fails straight away", async () =
     onlineManager.setOnline(true);
     qc.unmount();
 });
+
+test("restart with a save on its way: a list reload is held, so the waiting row doesn't drop out", async () => {
+    onlineManager.setOnline(true);
+    let server: string[] = []; // the server doesn't have it yet
+    let release!: () => void;
+    const qc = client(() => new Promise((r) => { release = () => { server = ["Bakery"]; r({ ok: true }); }; }));
+    // As offlineSaves.ts does: while a restored add is on its way, reloads of its list are stopped
+    const restored = new Set<any>();
+    qc.getQueryCache().subscribe((e: any) => {
+        if (e.type !== "updated" || e.action.type !== "fetch" || e.query.state.data === undefined) return;
+        const holding = qc.getMutationCache().getAll().some((m) => restored.has(m) && m.state.status === "pending");
+        if (holding) setTimeout(() => void e.query.cancel({ revert: true }), 0);
+    });
+    const LIST = ["costs-infinite", {}];
+    qc.setQueryData(LIST, ["Bakery (waiting)"]); // the list as saved, waiting row included
+    hydrate(qc, { mutations: [{ mutationKey: KEY, state: { status: "pending", isPaused: true, variables: { costs: [{ name: "Bakery" }] }, context: undefined, data: undefined, error: null, failureCount: 0, failureReason: null, submittedAt: 1 } as any }], queries: [] } as any);
+    const m = qc.getMutationCache().getAll()[0];
+    restored.add(m);
+    const sending = m.continue();
+    // The screen opens and reloads the list before the save reaches the server
+    await qc.fetchQuery({ queryKey: LIST, queryFn: async () => { await tick(5); return [...server]; }, staleTime: 0 }).catch(() => {});
+    assert.deepEqual(qc.getQueryData(LIST), ["Bakery (waiting)"], "the row is still there");
+    release();
+    await sending;
+    restored.delete(m);
+    await qc.fetchQuery({ queryKey: LIST, queryFn: async () => [...server], staleTime: 0 });
+    assert.deepEqual(qc.getQueryData(LIST), ["Bakery"], "then the server's copy");
+    qc.unmount();
+});

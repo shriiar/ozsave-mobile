@@ -21,6 +21,9 @@ import { GlassView } from "../../components/Glass";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { fireScrollToTop } from "../../lib/scrollToTop";
+import { useQueryClient } from "@tanstack/react-query";
+import { unsentWarning } from "../../lib/offlineSaves";
+import { confirmSheet } from "../../lib/confirmSheet";
 
 type NavItem = {
   name: string;
@@ -69,6 +72,7 @@ function GlassSurface({
 export default function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, loading, logout } = useAuth();
+  const queryClient = useQueryClient();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const insets = useSafeAreaInsets();
@@ -233,12 +237,18 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     })
   ).current;
 
-  async function handleLogout() {
+  async function doLogout() {
     try {
       await logout();
     } finally {
       router.replace(ROUTES.login as any);
     }
+  }
+  /** Things added with no internet and not sent yet would be lost: asks first (otherwise logs out at once, as before) */
+  function handleLogout() {
+    const warning = unsentWarning(queryClient);
+    if (!warning) return void doLogout();
+    confirmSheet({ title: "Log out", message: warning, confirmText: "Log out", onConfirm: () => void doLogout() });
   }
 
   // ===== Pill bounce + stretch physics =====

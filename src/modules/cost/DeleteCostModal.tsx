@@ -11,8 +11,8 @@ type Props = {
   /** The request has gone to the server (the screen shows "Deleting…"). */
   onDeleting?: (id: string) => void;
   onDeleted?: (id: string) => void;
-  /** The server said no; an alert explains why. */
-  onFailed?: (id: string) => void;
+  /** The server said no (or didn't answer); the row comes back and the caller says why (banner with Try again). */
+  onFailed?: (id: string, failure: { name: string; error: unknown }) => void;
 };
 
 export default function DeleteCostModal({ open, costId, costName, onClose, onDeleting, onDeleted, onFailed }: Props) {
@@ -24,6 +24,7 @@ export default function DeleteCostModal({ open, costId, costName, onClose, onDel
     function handleDelete() {
       if (!costId) return;
       const id = costId;
+      const name = costName;
       onDeleting?.(id);
       // One promise per delete, so a quick second delete never loses track of the first
       del.mutateAsync(id).then(
@@ -31,9 +32,7 @@ export default function DeleteCostModal({ open, costId, costName, onClose, onDel
         (err: any) => {
           // Already deleted (e.g. an earlier tap went through): just take it off the list
           if (isAlreadyGone(err)) return onDeleted?.(id);
-          onFailed?.(id);
-          const msg = err?.response?.data?.message || err?.message || "Failed to delete cost";
-          Alert.alert("Delete failed", msg);
+          onFailed?.(id, { name, error: err });
         }
       );
     }

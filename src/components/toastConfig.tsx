@@ -1,6 +1,7 @@
 // src/components/toastConfig.tsx
 // The app's toasts drawn as an iOS-style banner: a frosted capsule with an SF Symbol, a bold line
 // and an optional second line. Swipe it up or tap it to close (a toast's own onPress runs instead).
+// props.action (e.g. "Try again") shows on the right: tapping the banner does it (the toast's onPress).
 //
 // Frosted material, not GlassView: react-native-toast-message fades its container's opacity, and an
 // opacity-animated ancestor breaks the native glass rendering on iOS 26+.
@@ -20,8 +21,9 @@ const KINDS: Record<Kind, { symbol: SFSymbol; ionicon: keyof typeof Ionicons.gly
   info: { symbol: "info.circle.fill", ionicon: "information-circle", color: "#FF9500", label: "Note" },
 };
 
-function Banner({ kind, isDark, text1, text2, onPress }: { kind: Kind; isDark: boolean } & ToastConfigParams<any>) {
+function Banner({ kind, isDark, text1, text2, onPress, props }: { kind: Kind; isDark: boolean } & ToastConfigParams<any>) {
   const k = KINDS[kind];
+  const action: string | undefined = props?.action;
   const translateY = useRef(new Animated.Value(0)).current;
 
   const pan = useRef(
@@ -54,7 +56,7 @@ function Banner({ kind, isDark, text1, text2, onPress }: { kind: Kind; isDark: b
           onPress={() => (onPress ? onPress() : Toast.hide())}
           accessibilityRole="alert"
           accessibilityLabel={[k.label, text1, text2].filter(Boolean).join(". ")}
-          accessibilityHint="Swipe up or tap to close"
+          accessibilityHint={action ? `Tap to ${action.toLowerCase()}, or swipe up to close` : "Swipe up or tap to close"}
         >
           <BlurView
             intensity={Platform.OS === "ios" ? 80 : 100}
@@ -88,6 +90,9 @@ function Banner({ kind, isDark, text1, text2, onPress }: { kind: Kind; isDark: b
                 </Text>
               ) : null}
             </View>
+            {action ? (
+              <Text style={[typography.subheadlineEmphasized, styles.action, { color: isDark ? "#FF9F0A" : "#FF9500" }]}>{action}</Text>
+            ) : null}
           </BlurView>
         </Pressable>
       </Animated.View>
@@ -144,6 +149,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   title: {
+    letterSpacing: -0.2,
+  },
+  action: {
+    marginLeft: 4,
     letterSpacing: -0.2,
   },
   body: {

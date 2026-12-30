@@ -3,7 +3,10 @@ import { useEffect, useMemo } from "react";
 import {
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQueryClient,
+  type QueryClient,
+  type QueryKey,
 } from "@tanstack/react-query";
 
 import {
@@ -12,7 +15,12 @@ import {
   CostsCursorResponse,
   AddCostPayload,
   CostItemPayload,
+  CostRow,
+  COST_MUTATION_KEY,
 } from "../api";
+import { editedCostRow, costMatches, costCompare, type CostEditPayload, type CostListParams } from "../optimistic";
+import { patchRow, findRow, type Infinite } from "../../../lib/patchInfinite";
+import { useAuth } from "../../../context/AuthContext";
 
 import { invalidateDashboard } from "../../dashboard/hooks/hook";
 import { useScreenActive } from "../../../hooks/useScreenActive";
@@ -156,57 +164,114 @@ export function useInfiniteCosts(params: Omit<GetCostsCursorParams, "cursor">) {
   };
 }
 
-/* ---------------- MUTATIONS ----------------
- * Keep names same.
- * If your mobile repo does NOT have add/edit/delete endpoints wired yet,
- * comment these out to avoid TS errors.
+/* ---------------- MUTATIONS ---------------- */
+
+type CostEditInput = {
+  id: string;
+  payload: Partial<Omit<CostItemPayload, "files">> & { notes?: string };
+  /** For the "Saving …" pill */
+  name?: string;
+};
+
+/**
+ * After a cost save (done or failed): reload the cost list and the dashboard from the server. If another
+ * cost save is still on its way, that one reloads when it's done instead, so a reload never brings back
+ * a list without the other change in it.
  */
+function reloadAfterCostSave(
+  queryClient: QueryClient,
+  opts: { label: string; startedAt?: number; reloadList: boolean }
+) {
+  if (queryClient.isMutating({ mutationKey: COST_MUTATION_KEY }) > 1) return;
+  const reload = Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: ["costs-infinite"],
+      exact: false,
+      // A delete doesn't reload the list: the row folds away, then is dropped from the cache
+      refetchType: opts.reloadList ? "active" : "none",
+    }),
+    invalidateDashboard(queryClient),
+  ]);
+  logSaveTiming(opts.label, opts.startedAt, reload);
+}
 
 export function useAddCost() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: [...COST_MUTATION_KEY, "add"],
     mutationFn: (payload: AddCostPayload) => CostApi.addCost(payload),
-    onMutate: saveStarted,
+    onMutate: () => ({ startedAt: saveStarted() }),
     // The sheet closes as soon as the server has saved; the list and dashboard reload behind it
-    onSuccess: (_res, _vars, startedAt) => {
-      const reload = Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["costs-infinite"], exact: false }),
-        invalidateDashboard(queryClient),
-      ]);
-      logSaveTiming("add cost", startedAt, reload);
+    onSettled: (_res, err, _vars, ctx) => {
+      reloadAfterCostSave(queryClient, { label: "add cost", startedAt: err ? undefined : ctx?.startedAt, reloadList: true });
     },
   });
 }
 
+/**
+ * Editing a cost shows straight away: the row changes in every cached list the moment Save is tapped
+ * (moving to its new day, or leaving a filtered list it no longer fits), and the server saves behind it.
+ * If the save fails, the row goes back to how it was; the caller says so (a banner with Try again).
+ */
 export function useUpdateCost() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const me = String((user as any)?._id ?? "");
   return useMutation({
-    mutationFn: (input: { id: string; payload: Partial<Omit<CostItemPayload, "files">> & { notes?: string } }) =>
-      CostApi.updateCost(input.id, input.payload),
-    onMutate: saveStarted,
-    // The sheet closes as soon as the server has saved; the list and dashboard reload behind it
-    onSuccess: (_res, _vars, startedAt) => {
-      const reload = Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["costs-infinite"], exact: false }),
-        invalidateDashboard(queryClient),
-      ]);
-      logSaveTiming("edit cost", startedAt, reload);
+    mutationKey: [...COST_MUTATION_KEY, "edit"],
+    mutationFn: (input: CostEditInput) => CostApi.updateCost(input.id, input.payload),
+    onMutate: async ({ id, payload }) => {
+      const startedAt = saveStarted();
+      // A reload already on its way would bring the old row back over the new one
+      await queryClient.cancelQueries({ queryKey: ["costs-infinite"] });
+      const today = new Date().toISOString().slice(0, 10);
+      const before: { key: QueryKey; row: CostRow; index: number }[] = [];
+      for (const [key, data] of queryClient.getQueriesData<Infinite<CostRow>>({ queryKey: ["costs-infinite"] })) {
+        const found = findRow(data, id);
+        if (!found) continue;
+        before.push({ key, ...found });
+        const params = (key[1] ?? {}) as CostListParams;
+        queryClient.setQueryData(
+          key,
+          patchRow(data, id, editedCostRow(found.row, payload as CostEditPayload, me), {
+            matches: (r) => costMatches(r, params, me, today),
+            compare: costCompare(params),
+          })
+        );
+      }
+      return { startedAt, before };
     },
+    onError: (_err, { id }, ctx) => {
+      // Back to how it was, in every list it was in
+      for (const b of ctx?.before ?? []) {
+        const params = (b.key[1] ?? {}) as CostListParams;
+        queryClient.setQueryData<Infinite<CostRow>>(b.key, (data) =>
+          patchRow(data, id, b.row, { compare: costCompare(params), insertIfMissing: true, at: b.index })
+        );
+      }
+    },
+    onSettled: (_res, err, _vars, ctx) => {
+      reloadAfterCostSave(queryClient, { label: "edit cost", startedAt: err ? undefined : ctx?.startedAt, reloadList: true });
+    },
+  });
+}
+
+/** Costs being edited right now (saving on the server), for the "Saving …" pill */
+export function useCostsSaving(): CostEditInput[] {
+  return useMutationState({
+    filters: { mutationKey: [...COST_MUTATION_KEY, "edit"], status: "pending" },
+    select: (m) => m.state.variables as CostEditInput,
   });
 }
 
 export function useDeleteCost() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: [...COST_MUTATION_KEY, "delete"],
     mutationFn: (id: string) => CostApi.deleteCost(id),
-    onMutate: saveStarted,
-    onSuccess: (_res, _id, startedAt) => {
-      const reload = Promise.all([
-        // No reload here: the list folds the row away, then drops it from the cache itself
-        queryClient.invalidateQueries({ queryKey: ["costs-infinite"], exact: false, refetchType: "none" }),
-        invalidateDashboard(queryClient),
-      ]);
-      logSaveTiming("delete cost", startedAt, reload);
+    onMutate: () => ({ startedAt: saveStarted() }),
+    onSettled: (_res, err, _id, ctx) => {
+      reloadAfterCostSave(queryClient, { label: "delete cost", startedAt: err ? undefined : ctx?.startedAt, reloadList: false });
     },
   });
 }

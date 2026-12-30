@@ -9,6 +9,7 @@
     "web": "expo start --web",
     "test:receipt": "rm -rf .test-build && tsc -p tests/receipt && node --test .test-build/tests/receipt/",
     "test:voice": "rm -rf .test-build-voice && tsc -p tests/voice && node --test .test-build-voice/tests/voice/",
+    "test:optimistic": "rm -rf .test-build-optimistic && tsc -p tests/optimistic && node --test .test-build-optimistic/tests/optimistic/",
     "postinstall": "patch-package",
     "build:siri-reader": "npx --yes esbuild@0.28.2 src/modules/siri/readerEntry.ts --bundle --format=iife --target=es2019 --legal-comments=none --outfile=plugins/siri/siri-reader.js"
   },

@@ -33,15 +33,17 @@ import { useRemountOnThemeRefocus } from "../../src/hooks/useRemountOnThemeRefoc
 
 import CostFilterModal, { CostFiltersDraft } from "@/src/modules/cost/CostFilterModal";
 import AddCostModal from "@/src/modules/cost/AddCostModal";
-import EditCostModal from "@/src/modules/cost/EditCostModal";
+import EditCostModal, { type EditCostDraft, type EditCostFailure } from "@/src/modules/cost/EditCostModal";
+import { useQueryClient } from "@tanstack/react-query";
+import { showSaveFailed } from "@/src/lib/saveFailed";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useSafeBottom, useHeaderFold } from "@/src/components/LargeTitleHeader";
 import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
-import { neighbours } from "@/src/lib/removeFromInfinite";
-import { useRowRemoval } from "@/src/lib/useRowRemoval";
+import { neighbours, removeFromInfinite } from "@/src/lib/removeFromInfinite";
+import { isAlreadyGone, useRowRemoval } from "@/src/lib/useRowRemoval";
 import DeleteCostModal from "@/src/modules/cost/DeleteCostModal";
 import type { CostRow } from "../../src/modules/cost/api";
-import { useInfiniteCosts } from "../../src/modules/cost/hooks/useCostApi";
+import { useCostsSaving, useInfiniteCosts } from "../../src/modules/cost/hooks/useCostApi";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
@@ -490,6 +492,14 @@ export default function CostScreen() {
 
     // edit modal
     const [editingCostId, setEditingCostId] = useState<string | null>(null);
+    /** Try again after a failed save: the sheet opens with the changes that were typed */
+    const [editDraft, setEditDraft] = useState<EditCostDraft | null>(null);
+    const queryClient = useQueryClient();
+    // Edits saving on the server right now (the list already shows them): "Saving …" pill
+    const saving = useCostsSaving();
+    const savingIds = new Set(saving.map((v) => String(v.id)));
+    const savingText =
+        saving.length === 0 ? null : saving.length === 1 ? (saving[0].name ? `Saving ${saving[0].name}…` : "Saving…") : `Saving ${saving.length} costs…`;
 
     // delete modal
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
@@ -534,11 +544,35 @@ export default function CostScreen() {
 
     function openEdit(id: string) {
         closeOpenSwipe();
+        // Opening it now would show it as it was before: wait for the server
+        if (savingIds.has(String(id))) {
+            const name = saving.find((v) => String(v.id) === String(id))?.name;
+            Toast.show({ type: "info", text1: name ? `Still saving ${name}…` : "Still saving…", position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+            return;
+        }
+        setEditDraft(null);
         setEditingCostId(id);
     }
 
     function closeEdit() {
         setEditingCostId(null);
+        setEditDraft(null);
+    }
+
+    /** An edit couldn't be saved: the row is already back as it was, so say why, with Try again */
+    function onEditFailed({ id, name, draft, error }: EditCostFailure) {
+        const label = name || "this cost";
+        if (isAlreadyGone(error)) {
+            // Deleted (by a housemate, or on another phone) before the change reached the server
+            removeFromInfinite(queryClient, "costs-infinite", id);
+            Toast.show({ type: "error", text1: `${label} was already deleted`, text2: "Someone deleted it before your change was saved.", position: "top", visibilityTime: 5000, onPress: () => Toast.hide() });
+            return;
+        }
+        showSaveFailed(`Couldn't save ${label}`, error, () => {
+            closeOpenSwipe();
+            setEditDraft(draft);
+            setEditingCostId(id);
+        });
     }
 
     function openDelete(id: string, name: string) {
@@ -709,8 +743,8 @@ export default function CostScreen() {
                     ]}
                 />
 
-                {removal.pillText !== null ? (
-                    <StatusPill text={removal.pillText} isDark={isDark} top={topInset} />
+                {(removal.pillText ?? savingText) !== null ? (
+                    <StatusPill text={(removal.pillText ?? savingText)!} isDark={isDark} top={topInset} />
                 ) : null}
 
                 {isInitialLoading ? (
@@ -839,7 +873,7 @@ export default function CostScreen() {
 
                 <AddCostModal open={addOpen} spoken={siriSaid} spokenSplit={siriSplit} onClose={() => { setAddOpen(false); setSiriSaid(null); setSiriSplit(null); }} />
 
-                <EditCostModal open={!!editingCostId} costId={editingCostId} onClose={closeEdit} />
+                <EditCostModal open={!!editingCostId} costId={editingCostId} draft={editDraft} onClose={closeEdit} onSaveFailed={onEditFailed} />
 
                 <DeleteCostModal
                     open={!!deleting}
@@ -848,7 +882,11 @@ export default function CostScreen() {
                     onClose={closeDelete}
                     onDeleting={(id) => removal.onDeleting(id, deleting?.id === id ? deleting.name : "")}
                     onDeleted={removal.onDeleted}
-                    onFailed={removal.onFailed}
+                    onFailed={(id, { name, error }) => {
+                        // The row has opened back up; say why, and Try again asks to delete it again
+                        removal.onFailed(id);
+                        showSaveFailed(`Couldn't delete ${name || "this cost"}`, error, () => openDelete(id, name));
+                    }}
                 />
             </View>
         </>

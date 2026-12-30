@@ -46,6 +46,9 @@ import {
     ymdToday,
 } from "./AddCostModal";
 
+/** How long the sheet takes to slide away after Save (a failed save's banner waits for it) */
+const SHEET_GONE_MS = 450;
+
 /** Its own name, so another sheet closing never takes this one's Done button away */
 const DONE_BAR = "done-bar-EditCostModal";
 
@@ -63,10 +66,20 @@ type FormState = {
 
 type Errors = { paidBy?: string; name?: string; amount?: string; category?: string; sharedBy?: string };
 
+/** What was typed in the sheet, kept when a save fails so "Try again" opens it just as it was */
+export type EditCostDraft = { form: FormState; shared: boolean };
+
+/** A save that couldn't be done on the server (the row has already gone back to how it was) */
+export type EditCostFailure = { id: string; name: string; draft: EditCostDraft; error: unknown };
+
 type Props = {
     open: boolean;
     costId: string | null;
+    /** Open with these changes already made (Try again after a failed save) */
+    draft?: EditCostDraft | null;
     onClose: () => void;
+    /** The save failed after the sheet closed: the caller shows the banner with Try again */
+    onSaveFailed?: (failure: EditCostFailure) => void;
 };
 
 function firstName(name?: string) {
@@ -88,7 +101,7 @@ function validate(form: FormState, solo = false): Errors {
     return e;
 }
 
-export default function EditCostModal({ open, costId, onClose }: Props) {
+export default function EditCostModal({ open, costId, draft, onClose, onSaveFailed }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
@@ -99,7 +112,8 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
     const hasHouse = !!(user as any)?.house;
 
     const update = useUpdateCost();
-    const saving = update.isPending;
+    // Saves happen behind the closed sheet (the list shows the change at once), so the sheet never waits
+    const saving = false;
 
     const emptyForm: FormState = useMemo(
         () => ({
@@ -170,14 +184,16 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
             notes: c.notes ?? "",
         };
         const isShared = !(loaded.paidBy === currentUserId && loaded.sharedBy.length === 1 && loaded.sharedBy[0] === currentUserId);
-        setForm(loaded);
+        // Try again after a failed save: the changes you'd made, over the cost as it is now
+        const start = draft?.form ?? loaded;
+        setForm(start);
         setInitialForm(loaded);
-        setShared(isShared);
+        setShared(draft ? draft.shared : isShared);
         setInitialShared(isShared);
-        setNotesOpen(!!loaded.notes.trim()); // existing notes start open, so they aren't hidden
+        setNotesOpen(!!start.notes.trim()); // existing notes start open, so they aren't hidden
         setError(null);
         setReady(true);
-    }, [open, cost, currentUserId]);
+    }, [open, cost, currentUserId, draft]);
 
     // People on this cost who've left the house. They stay on it (shown as "Ben (left)"), and because they
     // can't settle up any more, the server won't let the amount, payer or split change; the form matches.
@@ -261,9 +277,15 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
             if (e.paidBy || e.sharedBy) scrollRef.current?.scrollTo({ y: 0, animated: true });
             return;
         }
-        update.mutate(
+        const id = costId;
+        const kept: EditCostDraft = { form, shared };
+        const name = form.name.trim();
+        // The list shows the change straight away and the server saves behind it; one promise per save,
+        // so a quick second edit never loses track of the first
+        update.mutateAsync(
             {
-                id: costId,
+                id,
+                name,
                 payload: {
                     name: form.name.trim(),
                     amount: Number(form.amount),
@@ -273,12 +295,15 @@ export default function EditCostModal({ open, costId, onClose }: Props) {
                     date: new Date(form.date).toISOString(),
                     notes: form.notes.trim() || undefined,
                 },
-            } as any,
-            {
-                onSuccess: () => { tapSuccess(); onClose(); },
-                onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Failed to update cost"),
-            }
-        );
+            } as any
+        ).catch((error: unknown) => {
+            // Not before the sheet has slid away, or it would cover the banner
+            const wait = Math.max(0, SHEET_GONE_MS - (Date.now() - closedAt));
+            setTimeout(() => onSaveFailed?.({ id, name, draft: kept, error }), wait);
+        });
+        const closedAt = Date.now();
+        tapSuccess();
+        onClose();
     }
 
     const itemHasError = !!(shown.name || shown.amount || shown.category);

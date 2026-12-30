@@ -127,6 +127,10 @@ function appendQS(qs: URLSearchParams, key: string, value: unknown) {
   qs.set(key, String(value));
 }
 
+/** Every cost save (add, edit, delete) carries this key, so other screens can tell one is on its way
+ * (who-owes-whom shows "Updating…" meanwhile). */
+export const COST_MUTATION_KEY = ["cost-save"] as const;
+
 /** ===== API ===== */
 
 export const CostApi = {

@@ -1,7 +1,8 @@
 // src/modules/dashboard/hooks.ts
 "use client";
 
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { QueryClient, useIsMutating, useQuery } from "@tanstack/react-query";
+import { COST_MUTATION_KEY } from "../../cost/api";
 import {
   DashboardApi,
   type DashboardBalancesResponse,
@@ -44,6 +45,16 @@ export function useDashboardBalances(enabled = true) {
     refetchOnWindowFocus: false,
     retry: 1,
   });
+}
+
+/**
+ * Who-owes-whom is being worked out again: a cost is saving on the server, or the balances are reloading
+ * (after a save, or a pull to refresh). The cards keep showing the figures they have, with "Updating…".
+ */
+export function useBalancesUpdating(enabled = true) {
+  const costsSaving = useIsMutating({ mutationKey: COST_MUTATION_KEY });
+  const { data, isFetching } = useDashboardBalances(enabled);
+  return enabled && !!data && (costsSaving > 0 || isFetching);
 }
 
 export function invalidateDashboard(queryClient: QueryClient) {

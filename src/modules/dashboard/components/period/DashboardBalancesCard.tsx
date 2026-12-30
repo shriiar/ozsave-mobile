@@ -13,7 +13,7 @@ import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../../../context/ThemeContext";
 import { useAuth } from "../../../../context/AuthContext";
 import { typography } from "../../../../theme/typography";
-import { useDashboardBalances } from "../../hooks/hook";
+import { useBalancesUpdating, useDashboardBalances } from "../../hooks/hook";
 import type { BalanceRow } from "../../api";
 import { SettleUpModal } from "../../../settlement/SettleUpModal";
 import { useRespondToSettlement, useSettlementRequests } from "../../../settlement/hooks";
@@ -51,6 +51,8 @@ export default function DashboardBalancesCard({ house }: Props) {
     const { user } = useAuth();
     const meId = (user as any)?._id;
     const { data } = useDashboardBalances();
+    // A cost is saving, or the figures are reloading: keep these figures and say they're updating
+    const updating = useBalancesUpdating();
     const { data: requests } = useSettlementRequests(!!meId);
     const respond = useRespondToSettlement();
     const [respondingId, setRespondingId] = useState<string | null>(null);
@@ -153,7 +155,9 @@ export default function DashboardBalancesCard({ house }: Props) {
                         <Ionicons name="checkmark-circle" size={26} color={T.green} />
                         <View style={{ flex: 1 }}>
                             <Text style={[typography.headline, { color: T.text }]}>All settled up</Text>
-                            <Text style={[typography.footnote, { color: T.muted }]}>You don't owe anyone, and no one owes you.</Text>
+                            <Text style={[typography.footnote, { color: T.muted }]}>
+                                {updating ? "Updating…" : "You don't owe anyone, and no one owes you."}
+                            </Text>
                         </View>
                     </View>
                 ) : (
@@ -165,6 +169,7 @@ export default function DashboardBalancesCard({ house }: Props) {
                         <Text style={[typography.footnote, { color: T.muted }]}>
                             {money(owedToYou)} owed to you · {money(youOwe)} you owe
                         </Text>
+                        {updating ? <Text style={[typography.footnote, { color: T.muted }]}>Updating…</Text> : null}
                     </>
                 )}
             </View>

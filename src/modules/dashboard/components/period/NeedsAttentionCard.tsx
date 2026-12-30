@@ -13,7 +13,7 @@ import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../../../context/ThemeContext";
 import { useAuth } from "../../../../context/AuthContext";
 import { typography } from "../../../../theme/typography";
-import { useDashboardBalances } from "../../hooks/hook";
+import { useBalancesUpdating, useDashboardBalances } from "../../hooks/hook";
 import { useSettlementRequests } from "../../../settlement/hooks";
 import { useGoals } from "../../../goals/api";
 import { GOAL_URGENT_DAYS, moneyShort } from "../../../goals/format";
@@ -68,6 +68,7 @@ export function useAttentionItems({ inHouse, paydaysToCheck, planner, onOpenBala
     const { user } = useAuth();
     const meId = (user as any)?._id;
     const { data: balances } = useDashboardBalances(inHouse);
+    const balancesUpdating = useBalancesUpdating(inHouse);
     const { data: requests } = useSettlementRequests(inHouse && !!meId);
     const { data: goalsData } = useGoals();
 
@@ -84,7 +85,7 @@ export function useAttentionItems({ inHouse, paydaysToCheck, planner, onOpenBala
             }
             const owe = Number(balances?.totals?.youOwe ?? 0);
             if (owe >= 0.01) {
-                items.push({ key: "you-owe", icon: "people-outline", tone: "accent", title: `You owe ${money(owe)} in the house`, onPress: onOpenBalances });
+                items.push({ key: "you-owe", icon: "people-outline", tone: "accent", title: `You owe ${money(owe)} in the house`, value: balancesUpdating ? "Updating…" : undefined, onPress: onOpenBalances });
             }
         }
 
@@ -125,7 +126,7 @@ export function useAttentionItems({ inHouse, paydaysToCheck, planner, onOpenBala
         }
 
         return items;
-    }, [inHouse, requests?.incoming, balances?.totals?.youOwe, paydaysToCheck, planner?.bills?.upcoming, goalsData?.goals, onOpenBalances]);
+    }, [inHouse, requests?.incoming, balances?.totals?.youOwe, balancesUpdating, paydaysToCheck, planner?.bills?.upcoming, goalsData?.goals, onOpenBalances]);
 }
 
 export function NeedsAttentionCard({ items }: { items: Item[] }) {

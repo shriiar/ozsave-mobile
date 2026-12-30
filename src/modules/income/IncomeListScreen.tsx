@@ -31,17 +31,23 @@ import { useAuth } from "@/src/context/AuthContext";
 import { typography } from "@/src/theme/typography";
 import { accentColor } from "@/src/theme/accent";
 
-import type { IncomeRow, WaitingIncome } from "@/src/modules/income/api";
-import { useIncomeOverview, useInfiniteIncomes } from "@/src/modules/income/hooks/useIncomeApi";
+import type { IncomeOverview, IncomeRow, WaitingIncome } from "@/src/modules/income/api";
+import { useIncomeOverview, useIncomeSaving, useInfiniteIncomes } from "@/src/modules/income/hooks/useIncomeApi";
+import { useQueryClient } from "@tanstack/react-query";
+import { isTempId, noAnswer, tagsInCachedLists } from "@/src/lib/optimisticSave";
+import { showSaveFailed } from "@/src/lib/saveFailed";
+import { removeFromInfinite } from "@/src/lib/removeFromInfinite";
+import { isAlreadyGone } from "@/src/lib/useRowRemoval";
+import { tagInOverview } from "@/src/modules/income/optimistic";
 import IncomeTop from "@/src/modules/income/IncomeTop";
 import PaysSheet from "@/src/modules/income/PaysSheet";
-import ConfirmIncomeModal from "@/src/modules/income/ConfirmIncomeModal";
+import ConfirmIncomeModal, { type ConfirmDraft, type ConfirmFailure } from "@/src/modules/income/ConfirmIncomeModal";
 import { useTokens } from "@/src/modules/cost/AddCostModal";
 import Reanimated, { Easing as REasing, FadeIn } from "react-native-reanimated";
 
 import IncomeFilterModal, { IncomeFiltersDraft } from "@/src/modules/income/IncomeFilterModal";
-import AddIncomeModal, { type Repeat } from "@/src/modules/income/AddIncomeModal";
-import EditIncomeModal from "@/src/modules/income/EditIncomeModal";
+import AddIncomeModal, { type AddIncomeDraft, type AddIncomeFailure, type Repeat } from "@/src/modules/income/AddIncomeModal";
+import EditIncomeModal, { type EditIncomeDraft, type EditIncomeFailure } from "@/src/modules/income/EditIncomeModal";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useSafeBottom, useHeaderFold } from "@/src/components/LargeTitleHeader";
 import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
@@ -79,6 +85,14 @@ function dayLabel(iso: string) {
 function shortDate(iso: string) {
     return new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
 }
+/**
+ * A row's key in the list: the phone's tag for income it added, else its id. The row shown while saving
+ * and the real one from the server share the tag, so the row stays put instead of popping in again.
+ */
+function rowKey(item: IncomeRow): string {
+    return String(item.clientId || item._id);
+}
+
 /** Which day heading a row belongs under when the list is sorted by date. */
 function groupKey(item: IncomeRow) {
     return dayKey(item.date);
@@ -361,6 +375,22 @@ export default function IncomeListScreen() {
     }, [isFocused]);
 
     const [editingId, setEditingId] = useState<string | null>(null);
+    /** Try again after a failed save: the sheet opens with what was entered */
+    const [addDraft, setAddDraft] = useState<AddIncomeDraft | null>(null);
+    const [editDraft, setEditDraft] = useState<EditIncomeDraft | null>(null);
+    const [differentDraft, setDifferentDraft] = useState<ConfirmDraft["form"] | null>(null);
+    const queryClient = useQueryClient();
+    // Income saving on the server right now (the list already shows it): "Saving …" pill
+    const saving = useIncomeSaving();
+    const savingIds = new Set(saving.ids);
+    const savingText =
+        saving.names.length === 0
+            ? null
+            : saving.names.length === 1
+              ? saving.names[0]
+                  ? `Saving ${saving.names[0]}…`
+                  : "Saving…"
+              : `Saving ${saving.names.length} changes…`;
     const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
     // A deleted row folds away first; once it has, it's dropped from the list
     // Rows being deleted (any number at once): locked while the server works, then folding away
@@ -437,15 +467,80 @@ export default function IncomeListScreen() {
         if (openSwipe.current?.id === id) openSwipe.current = null;
     }
 
+    /**
+     * Income still on its way to the server (new, or just changed) can't be opened or deleted yet: opening
+     * it would show it as it was before (or not find it at all). Says so and returns true.
+     */
+    function stillSaving(id: string): boolean {
+        if (!isTempId(id) && !savingIds.has(String(id))) return false;
+        const name = rows.find((r: IncomeRow) => String(r._id) === String(id))?.name;
+        Toast.show({ type: "info", text1: name ? `Still saving ${name}…` : "Still saving…", position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+        return true;
+    }
+
     function openEdit(id: string) {
         closeOpenSwipe();
+        if (stillSaving(id)) return;
+        setEditDraft(null);
         setEditingId(id);
     }
     function openDelete(id: string, name: string) {
+        if (stillSaving(id)) {
+            closeOpenSwipe();
+            return;
+        }
         // Deliberately not closing the swipe here — keeping the card open
         // makes it clear which item is being deleted while the
         // confirmation is up.
         setDeleting({ id, name });
+    }
+
+    /** Look again after a save that got no answer: did it land after all? (Its tag is then in a list.) */
+    async function landedAnyway(tag: string) {
+        await Promise.all([
+            queryClient.refetchQueries({ queryKey: ["incomes-infinite"], type: "active" }),
+            queryClient.refetchQueries({ queryKey: ["income-overview"] }),
+        ]).catch(() => {});
+        return tagsInCachedLists(queryClient, ["incomes-infinite"], [tag]) || tagInOverview(queryClient.getQueryData<IncomeOverview>(["income-overview"]), tag);
+    }
+
+    /** New income or a new pay couldn't be saved: it's already gone again, so say why, with Try again */
+    async function onAddFailed({ name, repeating, draft, error }: AddIncomeFailure) {
+        if (noAnswer(error) && (await landedAnyway(draft.clientId))) return;
+        showSaveFailed(`Couldn't save ${name || (repeating ? "your pay" : "your income")}`, error, () => {
+            closeOpenSwipe();
+            setAddDraft(draft);
+            setAddRepeat(draft.form.repeat);
+        });
+    }
+
+    /** An edit couldn't be saved: the row is already back as it was, so say why, with Try again */
+    function onEditFailed({ id, name, draft, error }: EditIncomeFailure) {
+        const label = name || "this income";
+        if (isAlreadyGone(error)) {
+            // Deleted (on another phone) before the change reached the server
+            removeFromInfinite(queryClient, "incomes-infinite", id);
+            Toast.show({ type: "error", text1: `${label} was already deleted`, text2: "It was deleted before your change was saved.", position: "top", visibilityTime: 5000, onPress: () => Toast.hide() });
+            return;
+        }
+        showSaveFailed(`Couldn't save ${label}`, error, () => {
+            closeOpenSwipe();
+            setEditDraft(draft);
+            setEditingId(id);
+        });
+    }
+
+    /** "What arrived?" couldn't be saved: the payday is back under "check your pay"; Try again reopens it */
+    async function onDifferentFailed({ draft, error }: ConfirmFailure) {
+        if (noAnswer(error)) {
+            await queryClient.refetchQueries({ queryKey: ["income-overview"] }).catch(() => {});
+            const ov = queryClient.getQueryData<IncomeOverview>(["income-overview"]);
+            if (ov && !ov.toConfirm.some((i) => i._id === draft.item._id)) return;
+        }
+        showSaveFailed(`Couldn't save ${draft.item.name}`, error, () => {
+            setDifferentDraft(draft.form);
+            setDifferent(draft.item);
+        });
     }
 
     const shownErrorRef = useRef<string | null>(null);
@@ -506,7 +601,7 @@ export default function IncomeListScreen() {
     const isInitialLoading = q.isLoading && rows.length === 0;
     // New rows (just added) open up and push the rest down, instead of popping in
     const appearing = useAppearingIds(
-        rows.map((r: any) => String(r._id)),
+        rows.map((r: IncomeRow) => rowKey(r)),
         { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: JSON.stringify(applied), moreToLoad: !!q.hasNextPage }
     );
     const filtersActive = !isSameFilters(applied, emptyFilters);
@@ -585,8 +680,8 @@ export default function IncomeListScreen() {
                     ]}
                 />
 
-                {removal.pillText !== null ? (
-                    <StatusPill text={removal.pillText} isDark={isDark} top={topInset} />
+                {(removal.pillText ?? savingText) !== null ? (
+                    <StatusPill text={(removal.pillText ?? savingText)!} isDark={isDark} top={topInset} />
                 ) : null}
 
                 {isInitialLoading ? (
@@ -613,7 +708,7 @@ export default function IncomeListScreen() {
                         style={{ flex: 1 }}
                         data={rows}
                         extraData={removal.stateKey}
-                        keyExtractor={(item) => item._id}
+                        keyExtractor={rowKey}
                         showsVerticalScrollIndicator={false}
                         showsHorizontalScrollIndicator={false}
                         contentContainerStyle={{
@@ -656,7 +751,7 @@ export default function IncomeListScreen() {
                             const isFirst = !byDate || !prev || groupKey(prev) !== key;
                             const isLast = !byDate || !next || groupKey(next) !== key;
                             return (
-                                <RemovableRow removing={removal.isRemoving(item._id)} onRemoved={() => removal.finishRemove(item._id)} locked={removal.isLocked(item._id)} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
+                                <RemovableRow removing={removal.isRemoving(item._id)} onRemoved={() => removal.finishRemove(item._id)} locked={removal.isLocked(item._id)} appearing={appearing.has(rowKey(item))} appearDelay={APPEAR_AFTER_SHEET}>
                                 <IncomeCard
                                     item={item}
                                     isDark={isDark}
@@ -720,10 +815,38 @@ export default function IncomeListScreen() {
                 />
 
                 {/* keep your modals same as cost pattern */}
-                <AddIncomeModal open={addRepeat !== undefined} initialRepeat={addRepeat} onClose={() => setAddRepeat(undefined)} />
+                <AddIncomeModal
+                    open={addRepeat !== undefined}
+                    initialRepeat={addRepeat}
+                    draft={addDraft}
+                    onSaveFailed={onAddFailed}
+                    onClose={() => {
+                        setAddRepeat(undefined);
+                        setAddDraft(null);
+                    }}
+                />
                 <PaysSheet open={paysOpen} data={overview.data} onClose={() => setPaysOpen(false)} />
-                <ConfirmIncomeModal item={different} onClose={() => setDifferent(null)} />
-                <EditIncomeModal incomeId={editingId} open={!!editingId} onClose={() => setEditingId(null)} />
+                <ConfirmIncomeModal
+                    item={different}
+                    draftForm={differentDraft}
+                    onSaveFailed={onDifferentFailed}
+                    onClose={() => {
+                        setDifferent(null);
+                        setDifferentDraft(null);
+                    }}
+                />
+                <EditIncomeModal
+                    incomeId={editingId}
+                    open={!!editingId}
+                    // Filled in straight from the row: it has everything the form needs
+                    seed={editingId ? rows.find((r: IncomeRow) => String(r._id) === String(editingId)) ?? null : null}
+                    draft={editDraft}
+                    onSaveFailed={onEditFailed}
+                    onClose={() => {
+                        setEditingId(null);
+                        setEditDraft(null);
+                    }}
+                />
                 <DeleteIncomeModal
                     open={!!deleting}
                     incomeId={deleting?.id ?? null}

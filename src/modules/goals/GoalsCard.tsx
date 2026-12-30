@@ -10,6 +10,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
 import { accentAlpha, accentColor } from "../../theme/accent";
 import { useGoals } from "./api";
+import { isUpdating } from "./optimistic";
 import { badgeText, byAttention, goalIcon, moneyShort, progressOf, shortDate, useStateColors, goalColors } from "./format";
 import { router } from "expo-router";
 
@@ -47,6 +48,8 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
 
     // A short goal comes first: "spend up to $0 a week" would only confuse
     function footerText() {
+        // A goal still saving: what needs doing isn't known until the server works it out
+        if (goals.some(isUpdating)) return "Updating…";
         // A date passed: the person picks "more time" or "close" on the Goals page
         const past = goals.filter((g) => g.state === "past");
         if (past.length === 1) return `${past[0].name}'s date passed. Choose what to do with it.`;
@@ -109,7 +112,9 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
                     accessibilityLabel="Open your goals"
                 >
                     {shown.map((g, i) => {
-                        const c = goalColors(colors, g);
+                        // Still saving: no state yet, so "Updating…" in grey instead of a badge that could be wrong
+                        const updating = isUpdating(g);
+                        const c = updating ? colors.past : goalColors(colors, g);
                         return (
                             <View key={g._id}>
                                 {i > 0 ? <View style={[s.sep, { backgroundColor: T.sep }]} /> : null}
@@ -123,7 +128,7 @@ export function GoalsCard({ header = null, wrap = (c) => c }: Props) {
                                                 {g.name}
                                             </Text>
                                             <View style={[s.badge, { backgroundColor: c.bg }]}>
-                                                <Text style={[typography.caption1, { color: c.fg, fontWeight: "600" }]}>{badgeText(g)}</Text>
+                                                <Text style={[typography.caption1, { color: c.fg, fontWeight: "600" }]}>{updating ? "Updating…" : badgeText(g)}</Text>
                                             </View>
                                         </View>
                                         <View style={[s.track, { backgroundColor: T.track }]}>

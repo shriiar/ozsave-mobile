@@ -9,7 +9,9 @@ import React, { useState } from "react";
 import { tapSuccess } from "@/src/lib/haptics";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@/src/components/Icon";
-import Toast from "react-native-toast-message";
+import { useQueryClient } from "@tanstack/react-query";
+import { noAnswer } from "@/src/lib/optimisticSave";
+import { showSaveFailed } from "@/src/lib/saveFailed";
 
 import { typography } from "../../theme/typography";
 import type { IncomeOverview, WaitingIncome } from "./api";
@@ -31,7 +33,6 @@ export function moneyShort(n: number) {
     return `$${n.toLocaleString("en-AU", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 })}`;
 }
 
-const errText = (err: any) => err?.response?.data?.message || err?.message || "Try again.";
 
 /** "today", "yesterday", "3 days ago", or the date */
 function dueLabel(ymd: string, today: string) {
@@ -60,26 +61,45 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
     const [showAllCards, setShowAllCards] = useState(false);
     const confirm = useConfirmIncome();
     const missed = useMissedIncome();
+    const queryClient = useQueryClient();
 
     // Answering a card folds it away straight away (the rest slide up), without waiting for the server.
     // leaving: folding now. gone: folded, hidden until the refreshed list drops it. A failed save brings it back.
     const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
     const [gone, setGone] = useState<Set<string>>(() => new Set());
+    // The answer takes the card out of the saved list at once, so the card being folded is kept here (with
+    // its place) until it has folded away
+    const [held, setHeld] = useState<Record<string, { item: WaitingIncome; index: number }>>({});
     const without = (set: Set<string>, ids: string[]) => {
         const next = new Set(set);
         ids.forEach((id) => next.delete(id));
         return next;
     };
+    const dropHeld = (ids: string[]) =>
+        setHeld((h) => {
+            const next = { ...h };
+            ids.forEach((id) => delete next[id]);
+            return next;
+        });
     const markGone = (ids: string[]) => {
         setGone((g) => new Set([...g, ...ids]));
         setLeaving((l) => without(l, ids));
+        dropHeld(ids);
     };
     const bringBack = (id: string) => {
         setLeaving((l) => without(l, [id]));
         setGone((g) => without(g, [id]));
+        dropHeld([id]);
     };
 
-    const waiting = (data?.toConfirm ?? []).filter((i) => !i._id || !gone.has(i._id));
+    const live = data?.toConfirm ?? [];
+    const withHeld = [...live];
+    Object.values(held)
+        .sort((a, b) => a.index - b.index)
+        .forEach(({ item, index }) => {
+            if (!withHeld.some((i) => i._id === item._id)) withHeld.splice(Math.min(index, withHeld.length), 0, item);
+        });
+    const waiting = withHeld.filter((i) => !i._id || !gone.has(i._id));
     const remaining = waiting.filter((i) => !i._id || !leaving.has(i._id));
     // The last one answered: the whole "Check your pay" section folds away instead
     const sectionLeaving = waiting.length > 0 && remaining.length === 0;
@@ -102,21 +122,36 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
     const { upcoming, pays, today } = data;
     const activePays = pays.filter((p) => !p.stopped);
 
+    /** Start folding a card away; it's kept on screen (in its place) while it folds */
+    function startLeaving(item: WaitingIncome) {
+        const id = item._id!;
+        const index = waiting.findIndex((i) => i._id === id);
+        setHeld((h) => ({ ...h, [id]: { item, index: Math.max(0, index) } }));
+        setLeaving((l) => new Set(l).add(id));
+    }
+
+    /**
+     * The answer couldn't be saved: the card is already back in the list, so say why, with Try again. With
+     * no answer at all it may have saved anyway: look again first, and if the card has gone, say nothing.
+     */
+    async function answerFailed(item: WaitingIncome, error: unknown, again: () => void) {
+        const id = item._id!;
+        if (noAnswer(error)) {
+            await queryClient.refetchQueries({ queryKey: ["income-overview"] }).catch(() => {});
+            const ov = queryClient.getQueryData<IncomeOverview>(["income-overview"]);
+            if (ov && !ov.toConfirm.some((i) => i._id === id)) return;
+        }
+        bringBack(id);
+        showSaveFailed(`Couldn't save ${item.name}`, error, again);
+    }
+
     function received(item: WaitingIncome) {
         const id = item._id;
         if (!id) return;
-        setLeaving((l) => new Set(l).add(id));
-        confirm.mutate(
-            { id },
-            {
-                // The row moves to Received on its own, so a tap you feel says it's done (no pop-up)
-                onSuccess: () => tapSuccess(),
-                onError: (err) => {
-                    bringBack(id);
-                    Toast.show({ type: "error", text1: "Couldn't save", text2: errText(err), position: "top" });
-                },
-            }
-        );
+        startLeaving(item);
+        // The row moves to Received on its own, so a tap you feel says it's done (no pop-up)
+        tapSuccess();
+        confirm.mutateAsync({ id, item }).catch((err) => answerFailed(item, err, () => received(item)));
     }
 
     function notPaid(item: WaitingIncome) {
@@ -126,21 +161,15 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
             {
                 text: "Didn't get paid",
                 style: "destructive",
-                onPress: () => {
-                    const id = item._id!;
-                    setLeaving((l) => new Set(l).add(id));
-                    missed.mutate(
-                        { id },
-                        {
-                            onError: (err) => {
-                                bringBack(id);
-                                Toast.show({ type: "error", text1: "Couldn't save", text2: errText(err), position: "top" });
-                            },
-                        }
-                    );
-                },
+                onPress: () => sendMissed(item),
             },
         ]);
+    }
+
+    function sendMissed(item: WaitingIncome) {
+        const id = item._id!;
+        startLeaving(item);
+        missed.mutateAsync({ id, item }).catch((err) => answerFailed(item, err, () => sendMissed(item)));
     }
 
     const card = { backgroundColor: T.card };
@@ -248,7 +277,8 @@ export default function IncomeTop({ data, loading, T, isDark, onDifferent, onSet
                             {pays.length === 0 ? "Coming up" : activePays.length === 1 && pays.length === 1 ? "Your pay" : `Your pays (${pays.length})`}
                         </Text>
                         <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]} numberOfLines={1}>
-                            {upcoming[0] ? `Next: ${upcoming[0].name}, ${comingLabel(upcoming[0].date, today)}` : "Nothing coming up"}
+                            {/* A pay just changed: what's next is worked out again by the server */}
+                            {data.updating ? "Updating…" : upcoming[0] ? `Next: ${upcoming[0].name}, ${comingLabel(upcoming[0].date, today)}` : "Nothing coming up"}
                         </Text>
                     </View>
                     <Ionicons name="chevron-forward" size={16} color={T.placeholder} />

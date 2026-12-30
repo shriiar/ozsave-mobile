@@ -114,3 +114,27 @@ test("a new cost goes in at its place, and only in lists it fits", () => {
   const gone = patchRow(out, fresh._id, null);
   assert.deepEqual(ids(gone), [["c", "b"], ["a"]], "a failed add takes it out again");
 });
+
+test("the edit sheet's copy from a list row: only when the phone knows everyone on it", async () => {
+  const { fullCostFromRow } = await import("../../src/modules/cost/optimistic");
+  const people = [{ _id: ME, name: "Ava Tester" }, { _id: "ben", name: "Ben Tester" }];
+  const row = { _id: "x", name: "Rent", category: "rent", date: "2026-12-01T00:00:00.000Z", amount: 90, amountCents: 9000, userShare: 45, paidBy: ME, sharedBy: [ME, "ben"], notes: "Dec", addedBy: ME, updatedBy: "ben" };
+  const full = fullCostFromRow(row, people)!;
+  assert.equal(full.paidBy.name, "Ava Tester");
+  assert.deepEqual(full.sharedBy.map((p) => p.name), ["Ava Tester", "Ben Tester"]);
+  assert.equal(full.notes, "Dec");
+  assert.equal(full.updatedBy.name, "Ben Tester");
+  assert.equal(fullCostFromRow({ ...row, sharedBy: undefined }, people), null, "older server: wait for the full cost");
+  assert.equal(fullCostFromRow({ ...row, sharedBy: [ME, "gone"] }, people), null, "someone who left: wait");
+  assert.equal(fullCostFromRow({ ...row, locked: true }, people), null, "locked: wait");
+  assert.equal(fullCostFromRow({ ...row, addedBy: "stranger" }, people)!.addedBy.name, "", "unknown adder only blanks the line");
+});
+
+test("an edit keeps the row's split and notes true, for reopening before the list reloads", () => {
+  const old = { ...row("x", "2026-12-01", 90), sharedBy: [ME, "ben"], notes: "old" } as any;
+  const out = editedCostRow(old, { sharedBy: [ME], notes: "new" }, ME) as any;
+  assert.deepEqual(out.sharedBy, [ME]);
+  assert.equal(out.notes, "new");
+  const plain = editedCostRow(row("y", "2026-12-01", 10), { sharedBy: [ME] }, ME) as any;
+  assert.equal(plain.sharedBy, undefined, "older server rows don't get fields they never had");
+});

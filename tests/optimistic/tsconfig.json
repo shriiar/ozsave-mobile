@@ -12,5 +12,5 @@
     "types": ["node"],
     "lib": ["ES2020"]
   },
-  "include": ["*.ts", "../../src/lib/patchInfinite.ts", "../../src/modules/cost/optimistic.ts"]
+  "include": ["*.ts", "../../src/lib/patchInfinite.ts", "../../src/modules/cost/optimistic.ts", "../../src/lib/optimisticSave.ts"]
 }

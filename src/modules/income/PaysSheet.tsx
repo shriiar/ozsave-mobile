@@ -4,7 +4,13 @@
 //   YOUR PAYS   each pay with its amount and next payday (tap to change, stop or delete it)
 //   NEXT UP     the next 5 paydays and money dated ahead (later ones come by themselves)
 // Adding a pay stays on the + button, so there's one place to add things.
+// Changes show at once; what the server works out (the next payday after a new schedule, what's coming
+// up) shows "Updating…" until it has. A banner (Try again) here says when a change couldn't be saved.
 import React, { useState } from "react";
+import Toast from "react-native-toast-message";
+import { createToastConfig } from "@/src/components/toastConfig";
+import { isTempId } from "@/src/lib/optimisticSave";
+import { showSaveFailed } from "@/src/lib/saveFailed";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@/src/components/Icon";
 
@@ -14,7 +20,7 @@ import type { IncomeOverview, Pay } from "./api";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
 import { SheetHeader } from "./AddIncomeModal";
 import PayModal, { PER, dayName } from "./PayModal";
-import EditIncomeModal from "./EditIncomeModal";
+import EditIncomeModal, { type EditIncomeDraft, type EditIncomeFailure } from "./EditIncomeModal";
 import { money, moneyShort } from "./IncomeTop";
 
 const NEXT_FEW = 5;
@@ -41,6 +47,8 @@ export default function PaysSheet({ open, data, onClose }: Props) {
     // Opened on top of this sheet, so you come back to the list afterwards
     const [pay, setPay] = useState<Pay | undefined>(undefined);
     const [incomeId, setIncomeId] = useState<string | null>(null);
+    const [editDraft, setEditDraft] = useState<EditIncomeDraft | null>(null);
+    const editing = (data?.upcoming ?? []).find((u) => u._id && u._id === incomeId);
 
     const pays = data?.pays ?? [];
     // Just the next few; later ones appear on their own as their day gets closer
@@ -48,6 +56,29 @@ export default function PaysSheet({ open, data, onClose }: Props) {
     const today = data?.today ?? "";
     const softBtn = isDark ? "rgba(255,255,255,0.10)" : "rgba(118,118,128,0.12)";
     const pressedBg = isDark ? "#2C2C2E" : "#E5E5EA";
+
+    /** Still on its way to the server (just added): can't be opened yet */
+    function stillSaving(id: string | null | undefined, name: string) {
+        if (!isTempId(id)) return false;
+        Toast.show({ type: "info", text1: `Still saving ${name}…`, position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+        return true;
+    }
+    function openPay(p: Pay) {
+        if (stillSaving(p._id, p.name)) return;
+        setPay(p);
+    }
+    function openIncome(id: string, name: string) {
+        if (stillSaving(id, name)) return;
+        setEditDraft(null);
+        setIncomeId(id);
+    }
+    /** An edit to money still to come couldn't be saved: it's back as it was; Try again opens it with what was entered */
+    function onEditFailed({ id, name, draft, error }: EditIncomeFailure) {
+        showSaveFailed(`Couldn't save ${name || "this"}`, error, () => {
+            setEditDraft(draft);
+            setIncomeId(id);
+        });
+    }
 
     return (
         <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -59,7 +90,7 @@ export default function PaysSheet({ open, data, onClose }: Props) {
                             <Heading T={T} text={pays.length === 1 ? "YOUR PAY" : "YOUR PAYS"} />
                             <View style={[s.group, { backgroundColor: T.card }]}>
                                 {pays.map((p, i) => (
-                                    <Pressable key={p._id} onPress={() => setPay(p)} style={({ pressed }) => [s.row, pressed ? { backgroundColor: pressedBg } : null]} accessibilityRole="button">
+                                    <Pressable key={p.clientId || p._id} onPress={() => openPay(p)} style={({ pressed }) => [s.row, pressed ? { backgroundColor: pressedBg } : null]} accessibilityRole="button">
                                         {i > 0 ? <View style={[s.sep, { backgroundColor: T.separator }]} /> : null}
                                         <View style={[s.icon, { backgroundColor: p.stopped ? softBtn : T.accentSoft }]}>
                                             <Ionicons name="briefcase-outline" size={18} color={p.stopped ? T.muted : T.accent} />
@@ -71,7 +102,7 @@ export default function PaysSheet({ open, data, onClose }: Props) {
                                             <Text style={[typography.footnote, { color: T.muted, marginTop: 2 }]} numberOfLines={1}>
                                                 {p.stopped
                                                     ? `Stopped · was ${moneyShort(p.amount)} ${PER[p.frequency]}`
-                                                    : `${moneyShort(p.amount)} ${PER[p.frequency]}${p.nextPayday ? ` · next ${dayName(p.nextPayday)}` : ""}`}
+                                                    : `${moneyShort(p.amount)} ${PER[p.frequency]}${p.updating ? " · Updating…" : p.nextPayday ? ` · next ${dayName(p.nextPayday)}` : ""}`}
                                             </Text>
                                         </View>
                                         <Ionicons name="chevron-forward" size={16} color={T.placeholder} />
@@ -83,14 +114,17 @@ export default function PaysSheet({ open, data, onClose }: Props) {
                     ) : null}
 
                     <Heading T={T} text="NEXT UP" />
-                    {upcoming.length ? (
+                    {data?.updating ? (
+                        // A pay just changed: the server works out the paydays coming up again
+                        <Text style={[typography.footnote, s.foot, { color: T.muted }]}>Updating…</Text>
+                    ) : upcoming.length ? (
                         <View style={[s.group, { backgroundColor: T.card }]}>
                             {upcoming.map((u, i) => {
                                 const fromPay = u.pay ? pays.find((p) => p._id === u.pay) : undefined;
                                 return (
                                     <Pressable
                                         key={`${u._id ?? u.pay}-${u.date}`}
-                                        onPress={() => (u._id ? setIncomeId(u._id) : fromPay ? setPay(fromPay) : undefined)}
+                                        onPress={() => (u._id ? openIncome(u._id, u.name) : fromPay ? openPay(fromPay) : undefined)}
                                         style={({ pressed }) => [s.row, pressed ? { backgroundColor: pressedBg } : null]}
                                         accessibilityRole="button"
                                     >
@@ -114,7 +148,7 @@ export default function PaysSheet({ open, data, onClose }: Props) {
                     ) : (
                         <Text style={[typography.footnote, s.foot, { color: T.muted }]}>Nothing in the next few weeks.</Text>
                     )}
-                    {upcoming.length ? (
+                    {upcoming.length && !data?.updating ? (
                         <Text style={[typography.footnote, s.foot, { color: T.muted }]}>
                             The next {upcoming.length === 1 ? "one" : upcoming.length} coming in. Later paydays are added by themselves, every week, fortnight or
                             month, so you never need to add them. On each payday we'll ask if the money arrived.
@@ -124,7 +158,19 @@ export default function PaysSheet({ open, data, onClose }: Props) {
             </View>
 
             <PayModal open={pay !== undefined} pay={pay ?? null} onClose={() => setPay(undefined)} />
-            <EditIncomeModal incomeId={incomeId} open={!!incomeId} onClose={() => setIncomeId(null)} />
+            <EditIncomeModal
+                incomeId={incomeId}
+                open={!!incomeId}
+                seed={editing ? { name: editing.name, amount: editing.amount, date: editing.date, notes: editing.notes, status: editing.status, pay: editing.pay } : null}
+                draft={editDraft}
+                onSaveFailed={onEditFailed}
+                onClose={() => {
+                    setIncomeId(null);
+                    setEditDraft(null);
+                }}
+            />
+            {/* Banners show over this sheet while it's open (the app's own banner sits under it) */}
+            <Toast config={createToastConfig(resolvedTheme)} topOffset={12} />
         </Modal>
     );
 }

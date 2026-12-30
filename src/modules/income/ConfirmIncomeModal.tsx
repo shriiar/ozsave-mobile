@@ -1,11 +1,13 @@
 // src/modules/income/ConfirmIncomeModal.tsx
 //
 // "It arrived, but not quite as expected": another amount, another day, and a note.
-// Saving marks it received.
+// Saving marks it received: the sheet closes at once, the payday leaves "check your pay" and shows in the
+// list straight away, and the server saves behind it.
 import React, { useMemo, useState } from "react";
 import { confirmSheet } from "@/src/lib/confirmSheet";
 import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
 import { tapSuccess } from "@/src/lib/haptics";
+import { afterSheetGone } from "@/src/lib/optimisticSave";
 import { Modal, View, Text, ScrollView, Platform, KeyboardAvoidingView, Alert } from "react-native";
 
 import { useTheme } from "../../context/ThemeContext";
@@ -21,18 +23,32 @@ import { dayName } from "./PayModal";
 /** Its own name, so another sheet closing never takes this one's Done button away */
 const DONE_BAR = "done-bar-ConfirmIncomeModal";
 
-type Props = { item: WaitingIncome | null; onClose: () => void; onDone?: (item: WaitingIncome) => void };
+type Form = { amount: string; date: string; notes: string };
+/** Try again after a failed save: the payday, and what was entered */
+export type ConfirmDraft = { item: WaitingIncome; form: Form };
+export type ConfirmFailure = { draft: ConfirmDraft; error: unknown };
 
-export default function ConfirmIncomeModal({ item, onClose, onDone }: Props) {
+type Props = {
+    item: WaitingIncome | null;
+    onClose: () => void;
+    onDone?: (item: WaitingIncome) => void;
+    /** What was entered last time (Try again) */
+    draftForm?: Form | null;
+    /** A save that failed (after the sheet has gone): the payday is back in "check your pay" */
+    onSaveFailed?: (failure: ConfirmFailure) => void;
+};
+
+export default function ConfirmIncomeModal({ item, onClose, onDone, draftForm, onSaveFailed }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
     const confirm = useConfirmIncome();
-    const saving = confirm.isPending;
+    // The sheet closes the moment Received is tapped, so it never waits here
+    const saving = false;
     const open = !!item;
 
     const today = ymdToday();
-    const initial = useMemo(
+    const initial = useMemo<Form>(
         () => ({
             // empty = the expected amount (shown faintly), so typing a new one never adds to it
             amount: "",
@@ -47,9 +63,10 @@ export default function ConfirmIncomeModal({ item, onClose, onDone }: Props) {
     const [showErrors, setShowErrors] = useState(false);
     React.useEffect(() => {
         if (!open) return;
-        setForm(initial);
+        setForm(draftForm ?? initial);
         setError(null);
         setShowErrors(false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, initial]);
 
     const dirty = JSON.stringify(form) !== JSON.stringify(initial);
@@ -65,17 +82,16 @@ export default function ConfirmIncomeModal({ item, onClose, onDone }: Props) {
         if (!item?._id) return;
         setError(null);
         if (amountError) return setShowErrors(true);
-        confirm.mutate(
-            { id: item._id, amount: form.amount === "" ? undefined : Number(form.amount), date: form.date, notes: form.notes.trim() || null },
-            {
-                onSuccess: () => {
-                    tapSuccess();
-                    onDone?.(item);
-                    onClose();
-                },
-                onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Couldn't save. Try again."),
-            }
-        );
+        const done = item;
+        const kept: ConfirmDraft = { item, form };
+        const closedAt = Date.now();
+        confirm
+            .mutateAsync({ id: item._id, amount: form.amount === "" ? undefined : Number(form.amount), date: form.date, notes: form.notes.trim() || null, item })
+            .catch((error) => afterSheetGone(closedAt, () => onSaveFailed?.({ draft: kept, error })));
+        // Shows straight away; the server saves behind it
+        tapSuccess();
+        onDone?.(done);
+        onClose();
     }
 
     return (

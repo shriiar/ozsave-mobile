@@ -5,27 +5,43 @@ import React, { useMemo, useRef, useState } from "react";
 import { confirmSheet } from "@/src/lib/confirmSheet";
 import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
 import { tapSuccess, tapRemove } from "@/src/lib/haptics";
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@/src/components/Icon";
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
 import { DateRow, SectionHeader, costFormStyles as styles, useTokens, ymdToday, type Tokens } from "../cost/AddCostModal";
 import { ErrorCard, NameAmountCard, SheetHeader, cleanAmount, incomeFormStyles as local, validateIncome } from "../income/AddIncomeModal";
-import { useAddGoal, useDeleteGoal, useEditGoal, useSetSaved, type Goal } from "./api";
+import { useAddGoal, useDeleteGoal, useEditGoal, type Goal } from "./api";
 import { GOAL_ICONS, moneyShort, nearDate } from "./format";
 import { useHeldWhileClosing } from "../../lib/useHeldWhileClosing";
+import { afterSheetGone, newClientId } from "../../lib/optimisticSave";
 
 /** Its own name, so another sheet closing never takes this one's Done button away */
 const DONE_BAR = "done-bar-GoalModal";
+
+type FormState = { name: string; amount: string; deadline: string; saved: string; icon: string };
+
+/**
+ * What was in the sheet when Save was tapped: Try again opens the sheet with it. A new goal keeps the
+ * phone's tag while nothing in it changes, so a save that did reach the server isn't added twice.
+ */
+export type GoalDraft = { form: FormState; clientId?: string; taggedAs?: string };
+
+/** A goal save that didn't go through (the card has already gone back to how it was) */
+export type GoalFailure = { goalId: string | null; name: string; draft: GoalDraft; error: unknown };
 
 type Props = {
     open: boolean;
     /** null = a new goal */
     goal: Goal | null;
     onClose: () => void;
+    /** Try again after a failed save: opens with what was typed then */
+    draft?: GoalDraft | null;
+    /** The save failed after the sheet closed (it closes at once and saves behind) */
+    onSaveFailed?: (failure: GoalFailure) => void;
+    /** Deleting failed after the sheet closed (the goal is back on the list) */
+    onDeleteFailed?: (failure: { goalId: string; name: string; error: unknown }) => void;
 };
-
-type FormState = { name: string; amount: string; deadline: string; saved: string; icon: string };
 
 export function addDaysYmd(ymd: string, days: number) {
     const [y, m, d] = ymd.split("-").map(Number);
@@ -33,7 +49,7 @@ export function addDaysYmd(ymd: string, days: number) {
     return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 
-export default function GoalModal({ open, goal: goalProp, onClose }: Props) {
+export default function GoalModal({ open, goal: goalProp, onClose, draft, onSaveFailed, onDeleteFailed }: Props) {
     // Keep showing this goal while the sheet slides away (it would turn into "New goal" otherwise)
     const goal = useHeldWhileClosing(open, goalProp);
     const { resolvedTheme } = useTheme();
@@ -42,8 +58,8 @@ export default function GoalModal({ open, goal: goalProp, onClose }: Props) {
     const add = useAddGoal();
     const edit = useEditGoal();
     const del = useDeleteGoal();
-    const setSaved = useSetSaved();
-    const saving = add.isPending || edit.isPending || del.isPending || setSaved.isPending;
+    // The sheet closes as soon as Save is tapped; the goal changes on the page while it saves
+    const saving = false;
     const tomorrow = addDaysYmd(ymdToday(), 1);
 
     const initial = useMemo<FormState>(
@@ -61,16 +77,16 @@ export default function GoalModal({ open, goal: goalProp, onClose }: Props) {
 
     React.useEffect(() => {
         if (!open) return;
-        setForm(initial);
+        setForm(draft?.form ?? initial);
         setShowErrors(false);
         setError(null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, initial]);
 
     const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((p) => ({ ...p, [k]: v }));
     const dirty = JSON.stringify(form) !== JSON.stringify(initial);
     const errors = validateIncome(form);
     const shown = showErrors ? errors : {};
-    const fail = (err: any) => setError(err?.response?.data?.message || err?.message || "Something went wrong. Try again.");
 
     function requestClose() {
         if (saving) return;
@@ -91,49 +107,62 @@ export default function GoalModal({ open, goal: goalProp, onClose }: Props) {
         }
         const target = Number(form.amount);
         const saved = form.saved ? Number(form.saved) : 0;
+        const name = form.name.trim();
+        // Closes now: the goal changes on the page straight away and saves behind it
+        const closedAt = Date.now();
+        const failed = (goalId: string | null, kept: GoalDraft) => (error: unknown) =>
+            afterSheetGone(closedAt, () => onSaveFailed?.({ goalId, name, draft: kept, error }));
         if (!goal) {
-            add.mutate(
-                { name: form.name.trim(), target, deadline: form.deadline, saved, icon: form.icon },
-                { onSuccess: () => { tapSuccess(); onClose(); }, onError: fail }
-            );
+            // Same entry as last time (Try again): same tag, so it isn't added twice
+            const as = JSON.stringify(form);
+            const clientId = draft?.clientId && draft.taggedAs === as ? draft.clientId : newClientId();
+            const kept: GoalDraft = { form, clientId, taggedAs: as };
+            add.mutateAsync({ name, target, deadline: form.deadline, saved, icon: form.icon, clientId }).catch(failed(null, kept));
+            tapSuccess();
+            onClose();
             return;
         }
         if (!dirty) return onClose();
         const haveChanged = form.saved !== initial.saved;
         const rest = { ...form, saved: initial.saved };
         const othersChanged = JSON.stringify(rest) !== JSON.stringify(initial);
-        (async () => {
-            try {
-                if (othersChanged)
-                    await edit.mutateAsync({
-                        id: goal._id,
-                        payload: {
-                            name: form.name.trim(),
-                            target,
-                            icon: form.icon,
-                            ...(form.deadline !== goal.deadline ? { deadline: form.deadline } : {}),
-                        },
-                    });
+        edit
+            .mutateAsync({
+                id: goal._id,
+                name,
+                payload: othersChanged
+                    ? { name, target, icon: form.icon, ...(form.deadline !== goal.deadline ? { deadline: form.deadline } : {}) }
+                    : {},
                 // "Have now" changed: it becomes the new starting point
-                if (haveChanged) await setSaved.mutateAsync({ id: goal._id, amount: saved });
-                tapSuccess();
-                onClose();
-            } catch (err) {
-                fail(err);
-            }
-        })();
+                ...(haveChanged ? { saved } : {}),
+            })
+            .catch(failed(goal._id, { form }));
+        tapSuccess();
+        onClose();
     }
 
     function handleDelete() {
         if (!goal) return;
-        confirmSheet({ title: `Delete ${goal.name}?`, message: "The goal goes away. Your costs and income stay as they are.", confirmText: "Delete", onConfirm: () => del.mutate(goal._id, { onSuccess: () => { tapRemove(); onClose(); }, onError: fail }) });
+        const { _id: goalId, name } = goal;
+        confirmSheet({
+            title: `Delete ${name}?`,
+            message: "The goal goes away. Your costs and income stay as they are.",
+            confirmText: "Delete",
+            onConfirm: () => {
+                // Goes from the page at once; if the server says no, it comes back with a banner
+                const closedAt = Date.now();
+                del.mutateAsync(goalId).catch((error) => afterSheetGone(closedAt, () => onDeleteFailed?.({ goalId, name, error })));
+                tapRemove();
+                onClose();
+            },
+        });
     }
 
     return (
         <Modal visible={open} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={!dirty && !saving} onRequestClose={requestClose}>
             <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
                 <View style={[styles.modal, { backgroundColor: T.page }]}>
-                    <SheetHeader title={goal ? "Edit goal" : "New goal"} onClose={requestClose} onSave={handleSave} saving={add.isPending || edit.isPending || setSaved.isPending} isDark={isDark} T={T} />
+                    <SheetHeader title={goal ? "Edit goal" : "New goal"} onClose={requestClose} onSave={handleSave} saving={saving} isDark={isDark} T={T} />
 
                     <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
                         {!goal ? (
@@ -208,7 +237,6 @@ export default function GoalModal({ open, goal: goalProp, onClose }: Props) {
                             <View style={[styles.card, { backgroundColor: T.card, marginTop: 12 }]}>
                                 <Pressable onPress={handleDelete} disabled={saving} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
                                     <Text style={[typography.body, { color: T.danger, flex: 1 }]}>Delete goal</Text>
-                                    {del.isPending ? <ActivityIndicator size="small" color={T.muted} /> : null}
                                 </Pressable>
                             </View>
                         ) : null}

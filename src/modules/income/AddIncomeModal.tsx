@@ -11,6 +11,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { confirmSheet } from "@/src/lib/confirmSheet";
 import { KeyboardDoneBar } from "@/src/components/KeyboardDoneBar";
 import { tapSuccess } from "@/src/lib/haptics";
+import { afterSheetGone, newClientId } from "@/src/lib/optimisticSave";
 import { FadeSwapText, SlidingSegments } from "../../components/SlidingSegments";
 import {
     Modal,
@@ -53,7 +54,19 @@ type Props = {
     onClose: () => void;
     /** What Repeats starts on ("Set up your pay" opens it on Fortnightly); Once by default */
     initialRepeat?: Repeat;
+    /** Try again after a failed save: opens with what was entered */
+    draft?: AddIncomeDraft | null;
+    /** The sheet closes as soon as Save is tapped; a save that then fails comes here (after the sheet has gone) */
+    onSaveFailed?: (failure: AddIncomeFailure) => void;
 };
+
+/**
+ * What was entered, kept for Try again, with the phone's tag (clientId) it was sent with. The tag is used
+ * again only while nothing has changed (taggedAs), so a save that did arrive after all is never added twice,
+ * and a changed one is a new save.
+ */
+export type AddIncomeDraft = { form: FormState; clientId: string; taggedAs: string };
+export type AddIncomeFailure = { name: string; repeating: boolean; draft: AddIncomeDraft; error: unknown };
 
 type FormState = {
     name: string;
@@ -262,14 +275,15 @@ export function ErrorCard({ title = "Can’t save", message, T }: { title?: stri
     );
 }
 
-export default function AddIncomeModal({ open, onClose, initialRepeat = "never" }: Props) {
+export default function AddIncomeModal({ open, onClose, initialRepeat = "never", draft, onSaveFailed }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
 
     const add = useAddIncome();
     const addPay = useAddPay();
-    const saving = add.isPending || addPay.isPending;
+    // The sheet closes the moment Save is tapped (the list shows it straight away), so it never waits here
+    const saving = false;
 
     const emptyForm = useMemo<FormState>(
         () => ({ name: "", amount: "", repeat: initialRepeat, date: ymdToday(), notes: "" }),
@@ -286,10 +300,10 @@ export default function AddIncomeModal({ open, onClose, initialRepeat = "never" 
 
     React.useEffect(() => {
         if (!open) return;
-        setForm(emptyForm);
+        setForm(draft?.form ?? emptyForm);
         setShowErrors(false);
         setError(null);
-    }, [open, emptyForm]);
+    }, [open, emptyForm, draft]);
 
     const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm);
 
@@ -325,24 +339,31 @@ export default function AddIncomeModal({ open, onClose, initialRepeat = "never" 
             scrollRef.current?.scrollTo({ y: 0, animated: true });
             return;
         }
-        const fail = (err: any) => setError(err?.response?.data?.message || err?.message || "Couldn't add it. Try again.");
-        if (form.repeat !== "never") {
-            addPay.mutate(
-                { name: form.name.trim(), amount: Number(form.amount), frequency: form.repeat, nextPayday: form.date, notes: form.notes.trim() || null },
-                { onSuccess: () => { tapSuccess(); onClose(); }, onError: fail }
-            );
-            return;
+        // Same tag as the failed try only while nothing has changed since
+        const taggedAs = JSON.stringify(form);
+        const clientId = draft && draft.taggedAs === taggedAs ? draft.clientId : newClientId();
+        const kept: AddIncomeDraft = { form, clientId, taggedAs };
+        const name = form.name.trim();
+        const repeatingNow = form.repeat !== "never";
+        const closedAt = Date.now();
+        const failed = (error: unknown) => afterSheetGone(closedAt, () => onSaveFailed?.({ name, repeating: repeatingNow, draft: kept, error }));
+        if (repeatingNow) {
+            addPay
+                .mutateAsync({ name, amount: Number(form.amount), frequency: form.repeat as PayFrequency, nextPayday: form.date, notes: form.notes.trim() || null, clientId })
+                .catch(failed);
+        } else {
+            const payload: AddIncomePayload & { clientId: string } = {
+                name,
+                amount: Number(form.amount),
+                date: new Date(form.date).toISOString(),
+                notes: form.notes.trim() || undefined,
+                clientId,
+            };
+            add.mutateAsync(payload).catch(failed);
         }
-        const payload: AddIncomePayload = {
-            name: form.name.trim(),
-            amount: Number(form.amount),
-            date: new Date(form.date).toISOString(),
-            notes: form.notes.trim() || undefined,
-        };
-        add.mutate(payload, {
-            onSuccess: () => { tapSuccess(); onClose(); },
-            onError: fail,
-        });
+        // Shows straight away; the server saves behind it
+        tapSuccess();
+        onClose();
     }
 
     return (

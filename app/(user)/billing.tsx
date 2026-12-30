@@ -23,11 +23,16 @@ import { usePullRefresh } from "../../src/hooks/usePullRefresh";
 import { useRemountOnThemeRefocus } from "../../src/hooks/useRemountOnThemeRefocus";
 
 import type { BillingRow } from "../../src/modules/billing/api";
-import { useInfiniteBillings } from "../../src/modules/billing/hooks/useBillingApi";
-import AddBillingModal, { type BillPreset } from "@/src/modules/billing/AddBillingModal";
+import { useInfiniteBillings, useBillsSaving } from "../../src/modules/billing/hooks/useBillingApi";
+import AddBillingModal, { type AddBillDraft, type AddBillFailure, type BillPreset } from "@/src/modules/billing/AddBillingModal";
 import { parseSpokenBill } from "@/src/modules/siri/spokenBill";
 import { router, useLocalSearchParams } from "expo-router";
-import EditBillingModal from "@/src/modules/billing/EditBillingModal";
+import EditBillingModal, { type EditBillDraft, type EditBillFailure } from "@/src/modules/billing/EditBillingModal";
+import { useQueryClient } from "@tanstack/react-query";
+import { showSaveFailed } from "@/src/lib/saveFailed";
+import { isTempId, noAnswer, tagsInCachedLists } from "@/src/lib/optimisticSave";
+import { removeFromInfinite } from "@/src/lib/removeFromInfinite";
+import { isAlreadyGone } from "@/src/lib/useRowRemoval";
 import { LargeTitleHeader, headerHeightEstimate, useSafeTop, useSafeBottom, useHeaderFold } from "@/src/components/LargeTitleHeader";
 import { APPEAR_AFTER_SHEET, RemovableRow, useAppearingIds } from "@/src/components/RemovableRow";
 import { StatusPill } from "@/src/components/StatusPill";
@@ -175,6 +180,14 @@ function dueText(iso: string) {
     return `due ${shortDate(iso)}`;
 }
 /** A bill has ended when it's switched off, or its end date has passed. */
+/**
+ * A row's key in the list: the phone's tag for a bill it added, else its id. A new bill's row shown while
+ * saving and the real one from the server share the tag, so the row stays put instead of popping in again.
+ */
+function rowKey(item: BillingRow): string {
+    return String(item.clientId || item._id);
+}
+
 function hasEnded(b: BillingRow) {
     return !b.isActive || (!!b.endDate && new Date(b.endDate).getTime() < startOfDay(new Date()).getTime());
 }
@@ -534,6 +547,22 @@ export default function BillingScreen() {
     // A deleted row folds away first; once it has, it's dropped from the list
     // Rows being deleted (any number at once): locked while the server works, then folding away
     const removal = useRowRemoval("billings-infinite");
+    const queryClient = useQueryClient();
+    // Bills saving on the server right now (the list already shows them): "Saving …" pill
+    const saving = useBillsSaving();
+    const savingIds = new Set(saving.editing.map((v) => String(v.id)));
+    const savingNames = [...saving.editing.map((v) => v.name ?? ""), ...saving.adding];
+    const savingText =
+        savingNames.length === 0
+            ? null
+            : savingNames.length === 1
+              ? savingNames[0]
+                  ? `Saving ${savingNames[0]}…`
+                  : "Saving…"
+              : `Saving ${savingNames.length} bills…`;
+    /** Try again after a failed save: the sheet opens with what was entered */
+    const [addDraft, setAddDraft] = useState<AddBillDraft | null>(null);
+    const [editDraft, setEditDraft] = useState<EditBillDraft | null>(null);
 
     const swipeRefs = useRef<Record<string, () => void>>({});
     const openSwipe = useRef<{ id: string; close: () => void } | null>(null);
@@ -565,13 +594,66 @@ export default function BillingScreen() {
         delete swipeRefs.current[id];
         if (openSwipe.current?.id === id) openSwipe.current = null;
     }
+    /**
+     * A bill still on its way to the server (a new one, or an edit) can't be opened or deleted yet: opening
+     * it would show it as it was before (or not find it at all). Says so and returns true.
+     */
+    function stillSaving(id: string): boolean {
+        if (!isTempId(id) && !savingIds.has(String(id))) return false;
+        const name = saving.editing.find((v) => String(v.id) === String(id))?.name ?? all.find((r) => String(r._id) === String(id))?.name;
+        Toast.show({ type: "info", text1: name ? `Still saving ${name}…` : "Still saving…", position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+        return true;
+    }
     function openEdit(id: string) {
         closeOpenSwipe();
+        if (stillSaving(id)) return;
+        setEditDraft(null);
         setEditingBillingId(id);
     }
+    function closeEdit() {
+        setEditingBillingId(null);
+        setEditDraft(null);
+    }
     function openDelete(id: string, name: string) {
+        if (stillSaving(id)) {
+            closeOpenSwipe();
+            return;
+        }
         // Keep the row open so it's clear which bill the confirmation is about.
         setDeleting({ id, name });
+    }
+
+    /**
+     * A new bill couldn't be saved: it has already gone from the list, so say why, with Try again. When no
+     * answer came back, the server may have saved it anyway: reload first, and if it's there, say nothing.
+     */
+    async function onAddFailed({ name, draft, error }: AddBillFailure) {
+        if (noAnswer(error)) {
+            await queryClient.refetchQueries({ queryKey: ["billings-infinite"], type: "active" }).catch(() => {});
+            if (tagsInCachedLists(queryClient, ["billings-infinite"], [draft.clientId])) return;
+        }
+        showSaveFailed(`Couldn't save ${name || "your bill"}`, error, () => {
+            closeOpenSwipe();
+            setSiriPreset(null);
+            setAddDraft(draft);
+            setAddOpen(true);
+        });
+    }
+
+    /** A change couldn't be saved: the list has put the bill back, so say why, with Try again */
+    function onEditFailed({ id, name, draft, error }: EditBillFailure) {
+        const label = name || "this bill";
+        if (isAlreadyGone(error)) {
+            // Deleted (by a housemate, or on another phone) before the change reached the server
+            removeFromInfinite(queryClient, "billings-infinite", id);
+            Toast.show({ type: "error", text1: `${label} was already deleted`, text2: "Someone deleted it before your change was saved.", position: "top", visibilityTime: 5000, onPress: () => Toast.hide() });
+            return;
+        }
+        showSaveFailed(`Couldn't save ${label}`, error, () => {
+            closeOpenSwipe();
+            setEditDraft(draft);
+            setEditingBillingId(id);
+        });
     }
 
     const q = useInfiniteBillings({ limit: PAGE_SIZE } as any);
@@ -605,7 +687,7 @@ export default function BillingScreen() {
     const isInitialLoading = q.isLoading && rows.length === 0;
     // New rows (just added) open up and push the rest down, instead of popping in
     const appearing = useAppearingIds(
-        rows.map((r: any) => String(r._id)),
+        rows.map((r) => rowKey(r)),
         { ready: !q.isLoading && !(q as any).isPlaceholderData, resetKey: "", moreToLoad: !!q.hasNextPage }
     );
 
@@ -646,8 +728,8 @@ export default function BillingScreen() {
                     ]}
                 />
 
-                {removal.pillText !== null ? (
-                    <StatusPill text={removal.pillText} isDark={isDark} top={topInset} />
+                {(removal.pillText ?? savingText) !== null ? (
+                    <StatusPill text={(removal.pillText ?? savingText)!} isDark={isDark} top={topInset} />
                 ) : null}
 
                 {isInitialLoading ? (
@@ -668,7 +750,7 @@ export default function BillingScreen() {
                         style={{ flex: 1 }}
                         data={rows}
                         extraData={removal.stateKey}
-                        keyExtractor={(item) => item._id}
+                        keyExtractor={rowKey}
                         showsVerticalScrollIndicator={false}
                         contentContainerStyle={{ paddingTop: topInset, paddingBottom: bottomSpace, flexGrow: 1 }}
                         alwaysBounceVertical
@@ -692,7 +774,7 @@ export default function BillingScreen() {
                             const isFirst = !prev || (hasEnded(prev) ? "ended" : "running") !== group;
                             const isLast = !next || (hasEnded(next) ? "ended" : "running") !== group;
                             return (
-                                <RemovableRow removing={removal.isRemoving(item._id)} onRemoved={() => removal.finishRemove(item._id)} locked={removal.isLocked(item._id)} appearing={appearing.has(String(item._id))} appearDelay={APPEAR_AFTER_SHEET}>
+                                <RemovableRow removing={removal.isRemoving(item._id)} onRemoved={() => removal.finishRemove(item._id)} locked={removal.isLocked(item._id)} appearing={appearing.has(rowKey(item))} appearDelay={APPEAR_AFTER_SHEET}>
                                 <BillCard
                                     item={item}
                                     isDark={isDark}
@@ -726,8 +808,14 @@ export default function BillingScreen() {
                     />
                 )}
 
-                <AddBillingModal open={addOpen} preset={siriPreset} onClose={() => { setAddOpen(false); setSiriPreset(null); }} />
-                <EditBillingModal open={!!editingBillingId} billingId={editingBillingId} onClose={() => setEditingBillingId(null)} />
+                <AddBillingModal
+                    open={addOpen}
+                    preset={siriPreset}
+                    draft={addDraft}
+                    onSaveFailed={onAddFailed}
+                    onClose={() => { setAddOpen(false); setSiriPreset(null); setAddDraft(null); }}
+                />
+                <EditBillingModal open={!!editingBillingId} billingId={editingBillingId} draft={editDraft} onSaveFailed={onEditFailed} onClose={closeEdit} />
                 <DeleteBillingModal
                     open={!!deleting}
                     billingId={deleting?.id ?? null}
@@ -735,7 +823,11 @@ export default function BillingScreen() {
                     onClose={() => setDeleting(null)}
                     onDeleting={(id) => removal.onDeleting(id, deleting?.id === id ? deleting.name : "")}
                     onDeleted={removal.onDeleted}
-                    onFailed={removal.onFailed}
+                    onFailed={(id, { name, error }) => {
+                        // The row has opened back up; say why, and Try again asks to delete it again
+                        removal.onFailed(id);
+                        showSaveFailed(`Couldn't delete ${name || "this bill"}`, error, () => openDelete(id, name));
+                    }}
                 />
             </View>
         </>

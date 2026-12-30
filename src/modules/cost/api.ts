@@ -79,6 +79,11 @@ export type CostRow = {
   locked?: boolean;
   /** The phone's tag when this phone added it: the row shown while saving keeps its place when the real one arrives */
   clientId?: string | null;
+  /** Newer servers: enough for the edit sheet to open filled in from the list (ids only) */
+  sharedBy?: string[];
+  notes?: string | null;
+  addedBy?: string;
+  updatedBy?: string;
 };
 
 export type CostsCursorResponse = {

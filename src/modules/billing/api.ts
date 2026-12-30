@@ -47,7 +47,12 @@ export type AddBillingPayload = {
   sharedBy: string[];
   files?: BillingFilePayload[];
   notes?: string;
+  /** The phone's own tag for a new bill: if the add is sent again, the server doesn't save it twice */
+  clientId?: string;
 };
+
+/** Every bill add and edit runs under this key, so screens can show "Saving …" and reloads can wait */
+export const BILL_MUTATION_KEY = ["bill-save"] as const;
 
 export type EditBillingPayload = {
   name?: string;
@@ -79,6 +84,10 @@ export type BillingRow = {
   category?: CostCategory | string;
   paidBy?: string;
   sharedBy?: string[];
+  /** The phone's tag when this phone added it: the row shown while saving keeps its place when the real one arrives */
+  clientId?: string | null;
+  /** Newer servers: with this the edit sheet opens straight from the list row */
+  notes?: string | null;
 };
 
 export type FullBilling = {

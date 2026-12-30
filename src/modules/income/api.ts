@@ -17,6 +17,8 @@ export type IncomeRow = {
   pay?: string | null;
   payday?: string | null;
   notes?: string | null;
+  /** The phone's tag for income it added (newer servers): the row shown while saving and the real one share it */
+  clientId?: string | null;
 };
 
 export type IncomesCursorResponse = {
@@ -89,6 +91,8 @@ export type AddIncomePayload = {
   incomeType?: IncomeType;
   tags?: string[];
   notes?: string;
+  /** The phone's own tag, so sending it again never adds it twice */
+  clientId?: string;
 };
 
 export type EditIncomePayload = {
@@ -167,6 +171,9 @@ export type Pay = {
   stopped: boolean;
   stoppedOn: string | null;
   nextPayday: string | null; // YYYY-MM-DD
+  clientId?: string | null;
+  /** Phone only: just changed, and the next payday is worked out by the server: shows "Updating…" */
+  updating?: boolean;
 };
 
 /** A payday or one-off money that isn't received yet */
@@ -180,6 +187,7 @@ export type WaitingIncome = {
   notes: string | null;
   status: IncomeStatus;
   projected?: boolean;
+  clientId?: string | null;
 };
 
 export type IncomeOverview = {
@@ -188,6 +196,8 @@ export type IncomeOverview = {
   toConfirmTotal: number;
   upcoming: WaitingIncome[];
   pays: Pay[];
+  /** Phone only: a pay just changed, so what's coming up is being worked out again: shows "Updating…" */
+  updating?: boolean;
 };
 
 export type PayPayload = {
@@ -196,6 +206,8 @@ export type PayPayload = {
   frequency: PayFrequency;
   nextPayday: string;
   notes?: string | null;
+  /** The phone's own tag, so sending it again never sets the pay up twice */
+  clientId?: string;
 };
 
 export const PayApi = {

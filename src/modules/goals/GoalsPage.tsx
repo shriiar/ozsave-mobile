@@ -18,6 +18,10 @@ import { EASE, MOVE_MS, sectionIn, sectionOut, smoothLayout } from "../dashboard
 import { RollingNumber } from "../../components/RollingText";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import Toast from "react-native-toast-message";
+import { useQueryClient } from "@tanstack/react-query";
+import { noAnswer } from "../../lib/optimisticSave";
+import { showSaveFailed } from "../../lib/saveFailed";
 import { Ionicons } from "@/src/components/Icon";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../context/ThemeContext";
@@ -26,9 +30,10 @@ import { LargeTitleHeader, backHeaderHeightEstimate, useSafeTop } from "../../co
 import { usePullRefresh } from "../../hooks/usePullRefresh";
 import { useRemountOnThemeRefocus } from "../../hooks/useRemountOnThemeRefocus";
 import { useTokens, type Tokens } from "../cost/AddCostModal";
-import { useCloseGoal, useDeleteGoal, useEditGoal, useGoals, type FinishedGoal, type Goal, type GoalsResponse, type UnconfirmedIncome } from "./api";
+import { GOALS_KEY, useCloseGoal, useDeleteGoal, useEditGoal, useGoals, useGoalsSaving, type FinishedGoal, type Goal, type GoalPayload, type GoalsResponse, type UnconfirmedIncome } from "./api";
+import { hasTag, isUpdating } from "./optimistic";
 import { badgeText, barLine, byAttention, categoryLabel, goalIcon, lowerTo, suggestionDetail, suggestionTitle, suggestionsFor, goalSentence, moneyShort, nearDate, progressOf, shortDate, useStateColors, goalColors, type GoalColors } from "./format";
-import GoalModal from "./GoalModal";
+import GoalModal, { type GoalDraft, type GoalFailure } from "./GoalModal";
 import MoreTimeModal from "./MoreTimeModal";
 
 export default function GoalsPage() {
@@ -50,15 +55,113 @@ export default function GoalsPage() {
     const closeGoal = useCloseGoal();
     const deleteGoal = useDeleteGoal();
     const editGoal = useEditGoal();
-    const fail = (title: string) => (err: any) => Alert.alert(title, err?.response?.data?.message || err?.message || "Try again.");
+    const queryClient = useQueryClient();
+    const savingIds = useGoalsSaving();
+    // Try again after a failed save: what was typed then
+    const [editDraft, setEditDraft] = useState<GoalDraft | null>(null);
+    const [moreTimeDraft, setMoreTimeDraft] = useState<string | null>(null);
+
+    /** The goals as they are now (a Try again tapped later finds the goal as it is then) */
+    const current = () => queryClient.getQueryData<GoalsResponse>(GOALS_KEY);
+    const openNow = (id: string) => current()?.goals.find((g) => g._id === id) ?? null;
+
+    /**
+     * No answer came back, so the server may have saved it anyway: reload, and say nothing if it did
+     * (`done` looks at the reloaded goals).
+     */
+    async function savedAnyway(error: unknown, done: (data: GoalsResponse | undefined) => boolean) {
+        if (!noAnswer(error)) return false;
+        await queryClient.refetchQueries({ queryKey: GOALS_KEY, type: "active" }).catch(() => {});
+        return done(current());
+    }
+
+    /**
+     * A goal still on its way to the server (new, or just changed) can't be opened yet: it would show
+     * the figures from before. Says so and returns true.
+     */
+    function stillSaving(g: { _id: string; name: string; updating?: boolean }) {
+        if (!isUpdating(g) && !savingIds.has(String(g._id))) return false;
+        Toast.show({ type: "info", text1: `Still saving ${g.name}…`, position: "top", visibilityTime: 2000, onPress: () => Toast.hide() });
+        return true;
+    }
+
+    function openEdit(g: Goal | null) {
+        if (g && stillSaving(g)) return;
+        setEditDraft(null);
+        setEditing(g);
+    }
+
+    function openMoreTime(g: Goal) {
+        if (stillSaving(g)) return;
+        setMoreTimeDraft(null);
+        setMoreTimeFor(g);
+    }
+
+    /** The goal sheet's save didn't go through: the card's back as it was; Try again opens what was typed */
+    async function onSaveFailed({ goalId, name, draft, error }: GoalFailure) {
+        if (!goalId && draft.clientId && (await savedAnyway(error, (d) => hasTag(d, draft.clientId!)))) return;
+        showSaveFailed(`Couldn't save ${name}`, error, () => {
+            const g = goalId ? openNow(goalId) : null;
+            if (goalId && !g) return;
+            setEditDraft(draft);
+            setEditing(g);
+        });
+    }
+
+    /** A one-tap change on a card (move the date, lower it, "Not yet") didn't go through */
+    function change(g: Goal, payload: Partial<GoalPayload>) {
+        const { _id: id, name } = g;
+        const send = () => editGoal.mutateAsync({ id, name, payload }).catch(failed);
+        const failed = (error: unknown) =>
+            showSaveFailed(`Couldn't save ${name}`, error, () => {
+                if (openNow(id)) send();
+            });
+        send();
+    }
+
+    /** Close it: it moves to Finished goals at once; if the server says no, it comes back with a banner */
+    function close(g: Goal, kept: boolean) {
+        const { _id: id, name } = g;
+        const send = () => closeGoal.mutateAsync({ id, kept }).catch(failed);
+        const failed = async (error: unknown) => {
+            if (await savedAnyway(error, (d) => !!d?.finished?.some((f) => f._id === id))) return;
+            showSaveFailed(`Couldn't close ${name}`, error, () => {
+                if (openNow(id)) send();
+            });
+        };
+        send();
+    }
+
+    /** Delete a goal (from its sheet, or a finished one): it goes at once; comes back with a banner on a fail */
+    function onDeleteFailed({ goalId, name, error }: { goalId: string; name: string; error: unknown }) {
+        const send = () => deleteGoal.mutateAsync(goalId).catch((e) => onDeleteFailed({ goalId, name, error: e }));
+        void (async () => {
+            const gone = (d: GoalsResponse | undefined) => !d?.goals.some((g) => g._id === goalId) && !d?.finished?.some((f) => f._id === goalId);
+            if (await savedAnyway(error, gone)) return;
+            showSaveFailed(`Couldn't delete ${name}`, error, () => {
+                if (!gone(current())) send();
+            });
+        })();
+    }
+
+    /** "More time" didn't go through: the old date's back; Try again opens the sheet with the date picked */
+    function onMoreTimeFailed({ goalId, name, deadline, error }: { goalId: string; name: string; deadline: string; error: unknown }) {
+        showSaveFailed(`Couldn't save ${name}`, error, () => {
+            const g = openNow(goalId);
+            if (!g) return;
+            setMoreTimeDraft(deadline);
+            setMoreTimeFor(g);
+        });
+    }
 
     /** "Close this goal": asks what happened to the money (it changes the other goals) */
     function askClose(g: Goal) {
-        const close = (kept: boolean) => closeGoal.mutate({ id: g._id, kept }, { onError: fail("Couldn't close it") });
+        if (stillSaving(g)) return;
+        const closeIt = (kept: boolean) => close(g, kept);
         if (g.saved <= 0) {
             Alert.alert(`Close ${g.name}?`, "It moves to Finished goals.", [
                 { text: "Cancel", style: "cancel" },
-                { text: "Close goal", onPress: () => close(false) },
+                { text: "Close goal", onPress: () => closeIt(false) },
             ]);
             return;
         }
@@ -67,8 +170,8 @@ export default function GoalsPage() {
             `Close ${g.name}?`,
             `What happened to the ${moneyShort(g.saved)}?` + (others ? "\n\nIf you still have it, it goes towards your other goals." : ""),
             [
-                { text: "I spent it", onPress: () => close(false) },
-                { text: "I still have it", onPress: () => close(true) },
+                { text: "I spent it", onPress: () => closeIt(false) },
+                { text: "I still have it", onPress: () => closeIt(true) },
                 { text: "Cancel", style: "cancel" },
             ],
         );
@@ -76,41 +179,48 @@ export default function GoalsPage() {
 
     /** Short goal, one tap: move it to a date that gets it there (and keeps the other goals where they are) */
     function askMoveDate(g: Goal) {
-        if (!g.moveTo) return;
+        if (!g.moveTo || stillSaving(g)) return;
         const day = g.moveTo;
         Alert.alert(`Move ${g.name} to ${shortDate(day)}?`, `You'll have the full ${moneyShort(g.target)} by then, and your other goals stay on course.`, [
             { text: "Cancel", style: "cancel" },
-            { text: "Move date", onPress: () => editGoal.mutate({ id: g._id, payload: { deadline: day } }, { onError: fail("Couldn't move it") }) },
+            { text: "Move date", onPress: () => change(g, { deadline: day }) },
         ]);
     }
 
     /** Short goal with nothing worth skipping: make it the amount it does reach by its date */
     function askLower(g: Goal) {
         const amount = lowerTo(g);
-        if (!amount) return;
+        if (!amount || stillSaving(g)) return;
         Alert.alert(`Lower ${g.name} to ${moneyShort(amount)}?`, `That's what you'll have by ${shortDate(g.deadline)}. You can raise it again any time.`, [
             { text: "Cancel", style: "cancel" },
-            { text: "Lower it", onPress: () => editGoal.mutate({ id: g._id, payload: { target: amount } }, { onError: fail("Couldn't change it") }) },
+            { text: "Lower it", onPress: () => change(g, { target: amount }) },
         ]);
     }
 
     /** Ready: they bought it, so it's done (the money's been spent on it) */
     function askBought(g: Goal) {
+        if (stillSaving(g)) return;
         Alert.alert(`Bought ${g.name}?`, "Nice one. It moves to Finished goals.", [
             { text: "Cancel", style: "cancel" },
-            { text: "Yes, I bought it", onPress: () => closeGoal.mutate({ id: g._id, kept: false }, { onError: fail("Couldn't close it") }) },
+            { text: "Yes, I bought it", onPress: () => close(g, false) },
         ]);
     }
 
     /** Ready but not bought yet: it keeps its money and stops asking */
     function notYet(g: Goal) {
-        editGoal.mutate({ id: g._id, payload: { notYet: true } }, { onError: fail("Couldn't save that") });
+        if (stillSaving(g)) return;
+        change(g, { notYet: true });
     }
 
     function askRemove(f: FinishedGoal) {
+        if (stillSaving(f)) return;
         Alert.alert(`Remove ${f.name}?`, "It comes off your Finished goals. Nothing else changes.", [
             { text: "Cancel", style: "cancel" },
-            { text: "Remove", style: "destructive", onPress: () => deleteGoal.mutate(f._id, { onError: fail("Couldn't remove it") }) },
+            {
+                text: "Remove",
+                style: "destructive",
+                onPress: () => deleteGoal.mutateAsync(f._id).catch((error) => onDeleteFailed({ goalId: f._id, name: f.name, error })),
+            },
         ]);
     }
 
@@ -138,7 +248,7 @@ export default function GoalsPage() {
                 onBack={() => router.back()}
                 isDark={isDark}
                 onHeight={setHeaderHeight}
-                actions={[{ icon: "add", label: "New goal", primary: true, onPress: () => setEditing(null) }]}
+                actions={[{ icon: "add", label: "New goal", primary: true, onPress: () => openEdit(null) }]}
             />
             <ScrollView
                 ref={scrollRef}
@@ -164,7 +274,7 @@ export default function GoalsPage() {
                         <Text style={[typography.subheadline, { color: T.muted, textAlign: "center", marginTop: 6 }]}>
                             A laptop, a trip, next term's fees. Set an amount and a date, and we'll show if you'll get there.
                         </Text>
-                        <Pressable onPress={() => setEditing(null)} style={({ pressed }) => [s.emptyBtn, { backgroundColor: T.accentSoft, opacity: pressed ? 0.7 : 1 }]}>
+                        <Pressable onPress={() => openEdit(null)} style={({ pressed }) => [s.emptyBtn, { backgroundColor: T.accentSoft, opacity: pressed ? 0.7 : 1 }]}>
                             <Text style={[typography.subheadlineEmphasized, { color: T.accent }]}>Set a goal</Text>
                         </Pressable>
                     </View>
@@ -185,11 +295,13 @@ export default function GoalsPage() {
                     <GoalDetail
                         key={g._id}
                         goal={g}
-                        c={goalColors(colors, g)}
+                        // Saving: no state yet, so no state colour (the bar shows what you have, in grey)
+                        c={isUpdating(g) ? colors.past : goalColors(colors, g)}
+                        updating={isUpdating(g)}
                         T={T}
                         isDark={isDark}
-                        onEdit={() => setEditing(g)}
-                        onMoreTime={() => setMoreTimeFor(g)}
+                        onEdit={() => openEdit(g)}
+                        onMoreTime={() => openMoreTime(g)}
                         onClose={() => askClose(g)}
                         onMoveDate={() => askMoveDate(g)}
                         onLower={() => askLower(g)}
@@ -219,8 +331,15 @@ export default function GoalsPage() {
                 ) : null}
             </ScrollView>
 
-            <GoalModal open={editing !== undefined} goal={editing ?? null} onClose={() => setEditing(undefined)} />
-            <MoreTimeModal goal={moreTimeFor} onClose={() => setMoreTimeFor(null)} />
+            <GoalModal
+                open={editing !== undefined}
+                goal={editing ?? null}
+                draft={editDraft}
+                onClose={() => setEditing(undefined)}
+                onSaveFailed={onSaveFailed}
+                onDeleteFailed={onDeleteFailed}
+            />
+            <MoreTimeModal goal={moreTimeFor} draftDeadline={moreTimeDraft} onClose={() => setMoreTimeFor(null)} onSaveFailed={onMoreTimeFailed} />
         </View>
     );
 }
@@ -255,6 +374,7 @@ function UnconfirmedNote({ items, T }: { items: UnconfirmedIncome[]; T: Tokens }
 function GoalDetail({
     goal: g,
     c,
+    updating,
     T,
     isDark,
     onEdit,
@@ -267,6 +387,8 @@ function GoalDetail({
 }: {
     goal: Goal;
     c: GoalColors;
+    /** Changed here and still saving: what the server works out isn't known yet */
+    updating?: boolean;
     T: Tokens;
     isDark: boolean;
     onEdit: () => void;
@@ -278,7 +400,9 @@ function GoalDetail({
     onNotYet: () => void;
 }) {
     const softBtn = isDark ? "rgba(255,255,255,0.10)" : "rgba(118,118,128,0.12)";
-    const open = g.state !== "reached" && g.state !== "past";
+    // While saving, everything the server works out (on track / short, each pay, ways to close the gap,
+    // the buttons for a ready or passed goal) waits for it; what was typed (name, amount, what you have) shows
+    const open = updating || (g.state !== "reached" && g.state !== "past");
     const [before, bold, after] = goalSentence(g);
     const cuts = g.state === "short" ? suggestionsFor(g) : [];
     const gap = Math.ceil(g.gap - 0.005);
@@ -288,7 +412,7 @@ function GoalDetail({
 
     return (
         <Pressable
-            onPress={g.state === "past" ? undefined : onEdit}
+            onPress={g.state === "past" && !updating ? undefined : onEdit}
             style={({ pressed }) => [s.card, { backgroundColor: T.card, opacity: pressed ? 0.85 : 1 }]}
             accessibilityRole={g.state === "past" ? undefined : "button"}
             accessibilityHint={g.state === "past" ? undefined : "Edit this goal"}
@@ -300,16 +424,22 @@ function GoalDetail({
                 <Text style={[typography.headline, { color: T.text, flex: 1, minWidth: 0 }]} numberOfLines={1}>
                     {g.name}
                 </Text>
-                <View style={[s.badge, { backgroundColor: c.bg }]}>
-                    <Text style={[typography.caption1, { color: c.fg, fontWeight: "600" }]}>{badgeText(g)}</Text>
-                </View>
+                {updating ? null : (
+                    <View style={[s.badge, { backgroundColor: c.bg }]}>
+                        <Text style={[typography.caption1, { color: c.fg, fontWeight: "600" }]}>{badgeText(g)}</Text>
+                    </View>
+                )}
             </View>
 
-            <Text style={[typography.body, { color: T.text, marginTop: 12 }]}>
-                {before}
-                <Text style={{ fontWeight: "600" }}>{bold}</Text>
-                {after}
-            </Text>
+            {updating ? (
+                <Text style={[typography.body, { color: T.muted, marginTop: 12 }]}>Updating…</Text>
+            ) : (
+                <Text style={[typography.body, { color: T.text, marginTop: 12 }]}>
+                    {before}
+                    <Text style={{ fontWeight: "600" }}>{bold}</Text>
+                    {after}
+                </Text>
+            )}
 
             <View style={[s.track, { backgroundColor: softBtn }]}>
                 <Reanimated.View layout={smoothLayout} style={[s.fill, { width: `${progressOf(g) * 100}%`, backgroundColor: c.bar }]} />
@@ -320,7 +450,7 @@ function GoalDetail({
                 </View>
             ) : null}
 
-            {g.state === "short" ? (
+            {g.state === "short" && !updating ? (
                 <View style={[s.block, { borderTopColor: T.separator }]}>
                     <Text style={[typography.footnote, { color: T.muted, marginBottom: 2 }]}>Ways to close the gap</Text>
                     {g.moveTo ? (
@@ -355,7 +485,7 @@ function GoalDetail({
                 </View>
             ) : null}
 
-            {g.state === "reached" ? (
+            {g.state === "reached" && !updating ? (
                 g.notYet ? (
                     <View style={s.actions}>
                         <ActionButton icon="bag-check-outline" label="I bought it" onPress={onBought} T={T} soft={softBtn} />
@@ -368,7 +498,7 @@ function GoalDetail({
                 )
             ) : null}
 
-            {g.state === "past" ? (
+            {g.state === "past" && !updating ? (
                 <View style={s.actions}>
                     <ActionButton icon="calendar-outline" label="More time" onPress={onMoreTime} main T={T} soft={softBtn} />
                     <ActionButton icon="checkmark-done-outline" label="Close" onPress={onClose} T={T} soft={softBtn} />

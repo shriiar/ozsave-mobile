@@ -31,6 +31,10 @@ import { SheetFormFade, SheetLoading } from "../../components/SheetLoading";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useBilling, useUpdateBilling } from "./hooks/useBillingApi";
+import { afterSheetGone, isTempId } from "../../lib/optimisticSave";
+import { useQueryClient } from "@tanstack/react-query";
+import { findRow, type Infinite } from "../../lib/patchInfinite";
+import type { BillingRow, FullBilling } from "./api";
 import { typography } from "../../theme/typography";
 import {
     CategoryPill,
@@ -60,7 +64,16 @@ type Props = {
     billingId: string | null;
     open: boolean;
     onClose: () => void;
+    /** Try again after a failed save: the sheet opens with the changes that were typed */
+    draft?: EditBillDraft | null;
+    /** The save failed after the sheet closed (it closes at once and saves behind) */
+    onSaveFailed?: (failure: EditBillFailure) => void;
 };
+
+/** What was in the sheet when Save was tapped */
+export type EditBillDraft = { form: BillingForm; shared: boolean };
+/** A change the server didn't save (the list has already put the bill back as it was) */
+export type EditBillFailure = { id: string; name: string; draft: EditBillDraft; error: unknown };
 
 type BillingForm = {
     name: string;
@@ -135,7 +148,7 @@ function summary(form: BillingForm) {
     return `${next}${end}.`;
 }
 
-export default function EditBillingModal({ billingId, open, onClose }: Props) {
+export default function EditBillingModal({ billingId, open, onClose, draft, onSaveFailed }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
@@ -153,9 +166,34 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
     /** Just yours: the pickers are hidden */
     const solo = !canShare || !shared;
 
-    const { data: billing, isLoading } = useBilling(billingId, open);
+    const { data: cachedBilling, dataUpdatedAt } = useBilling(billingId, open);
+    /** When the sheet last opened: a copy of the bill kept from before then may be out of date */
+    const openedAt = useRef(0);
+    if (open && openedAt.current === 0) openedAt.current = Date.now();
+    if (!open && openedAt.current !== 0) openedAt.current = 0;
+    const fresh = !!cachedBilling && dataUpdatedAt >= openedAt.current;
+    /**
+     * The bill as the list already has it: newer servers send every field the form needs (notes included),
+     * so the sheet opens filled in instead of "Loading bill…". The full bill, when it comes, only refreshes
+     * a form nobody has touched.
+     */
+    const queryClient = useQueryClient();
+    const fromList = React.useMemo(() => {
+        if (!open || !billingId) return null;
+        for (const [, data] of queryClient.getQueriesData<Infinite<BillingRow>>({ queryKey: ["billings-infinite"] })) {
+            const row = findRow(data, billingId)?.row;
+            if (row && Array.isArray(row.sharedBy) && row.paidBy && "notes" in row && !isTempId(row._id)) return row as unknown as FullBilling;
+        }
+        return null;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, billingId]);
+    // The server's copy once it has loaded since opening; until then the list's copy, else a kept copy
+    const fullBilling = fresh ? cachedBilling : undefined;
+    const billing: FullBilling | undefined = fullBilling ?? fromList ?? cachedBilling ?? undefined;
+    const filledFrom = useRef<"list" | "full" | null>(null);
     const update = useUpdateBilling();
-    const saving = update.isPending;
+    // The sheet closes as soon as Save is tapped; the list shows the change while it saves
+    const saving = false;
 
     const [form, setForm] = useState<BillingForm>(EMPTY);
     const [initial, setInitial] = useState<BillingForm>(EMPTY);
@@ -166,7 +204,10 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
     // Filled from this bill since the sheet opened (so a bill shown last time never flashes)
     const [ready, setReady] = useState(false);
     React.useEffect(() => {
-        if (open) setReady(false);
+        if (open) {
+            setReady(false);
+            filledFrom.current = null;
+        }
     }, [open, billingId]);
 
     // Load the bill each time the sheet opens
@@ -188,16 +229,34 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
             isActive: !!billing.isActive,
         };
         const isShared = !(loaded.paidBy === me && loaded.sharedBy.length === 1 && loaded.sharedBy[0] === me);
-        setForm(loaded);
+        const source = fullBilling ? "full" : "list";
+        if (filledFrom.current === "list" && source === "full") {
+            // Opened from the list's copy; the server's copy is here. Untouched: show it. Being edited: keep it.
+            filledFrom.current = "full";
+            if (JSON.stringify(loaded) === JSON.stringify(initial)) return;
+            const untouched = !draft && JSON.stringify(form) === JSON.stringify(initial) && shared === initialShared;
+            setInitial(loaded);
+            setInitialShared(isShared);
+            if (untouched) {
+                setForm(loaded);
+                setShared(isShared);
+                setNotesOpen(!!loaded.notes);
+            }
+            return;
+        }
+        if (filledFrom.current) return;
+        filledFrom.current = source;
+        // Try again: the bill as saved underneath, with the changes that were typed on top
+        setForm(draft?.form ?? loaded);
         setInitial(loaded);
-        setShared(isShared);
+        setShared(draft?.shared ?? isShared);
         setInitialShared(isShared);
-        setNotesOpen(!!loaded.notes);
+        setNotesOpen(!!(draft?.form ?? loaded).notes);
         setShowErrors(false);
         setError(null);
         setReady(true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, billing]);
+    }, [open, billing, draft]);
 
     function set<K extends keyof BillingForm>(key: K, value: BillingForm[K]) {
         setForm((prev) => ({ ...prev, [key]: value }));
@@ -264,10 +323,17 @@ export default function EditBillingModal({ billingId, open, onClose }: Props) {
             payload.sharedBy = shared ? form.sharedBy : [me];
         }
 
-        update.mutate({ id: billingId, payload } as any, {
-            onSuccess: () => { tapSuccess(); onClose(); },
-            onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Failed to update bill"),
+        // Closes now: the list shows the change straight away and it saves behind
+        const id = billingId;
+        const name = form.name.trim();
+        const kept: EditBillDraft = { form, shared };
+        const closedAt = Date.now();
+        update.mutateAsync({ id, name, payload } as any).catch((error) => {
+            // Once the sheet has slid away, or it would cover the banner
+            afterSheetGone(closedAt, () => onSaveFailed?.({ id, name, draft: kept, error }));
         });
+        tapSuccess();
+        onClose();
     }
 
     const billHasError = !!(shown.name || shown.amount || shown.category);

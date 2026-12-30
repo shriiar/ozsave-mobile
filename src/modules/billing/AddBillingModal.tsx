@@ -27,6 +27,7 @@ import { GlassView } from "../../components/Glass";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAddBilling } from "./hooks/useBillingApi";
+import { afterSheetGone, newClientId } from "../../lib/optimisticSave";
 import { typography } from "../../theme/typography";
 import {
     CategoryPill,
@@ -67,11 +68,24 @@ type Props = {
     open: boolean;
     onClose: () => void;
     preset?: BillPreset | null;
+    /** Try again after a failed save: opens with what was entered then */
+    draft?: AddBillDraft | null;
+    /** The save failed after the sheet closed (it closes at once and saves behind) */
+    onSaveFailed?: (failure: AddBillFailure) => void;
 };
+
+/**
+ * Everything in the sheet when Save was tapped: Try again opens the sheet with it. The tag sent with it is
+ * kept while nothing changes, so a save that did reach the server isn't added twice.
+ */
+export type AddBillDraft = { form: BillingForm; shared: boolean; clientId: string; taggedAs: string };
+
+/** A new bill the server didn't save (the list has already taken it out again) */
+export type AddBillFailure = { name: string; draft: AddBillDraft; error: unknown };
 
 export type Frequency = "weekly" | "monthly" | "yearly";
 
-type BillingForm = {
+export type BillingForm = {
     name: string;
     amount: string;
     category: string;
@@ -173,7 +187,7 @@ export function repeatSummary(frequency: Frequency, startDate: string, hasEnd: b
     return `${start}, then ${every}${end}.`;
 }
 
-export default function AddBillingModal({ open, onClose, preset }: Props) {
+export default function AddBillingModal({ open, onClose, preset, draft, onSaveFailed }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
@@ -213,16 +227,17 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
     const scrollRef = useRef<ScrollView>(null);
 
     const add = useAddBilling();
-    const saving = add.isPending;
+    // The sheet closes as soon as Save is tapped; the bill shows in the list while it saves
+    const saving = false;
 
-    // Each opening starts clean
+    // Each opening starts clean (or, for Try again, with what was entered)
     React.useEffect(() => {
         if (!open) return;
         const f = makeInitial();
-        setForm(f);
+        setForm(draft?.form ?? f);
         setInitialForm(f);
-        setShared(false);
-        setNotesOpen(false);
+        setShared(draft?.shared ?? false);
+        setNotesOpen(!!draft?.form.notes);
         setShowErrors(false);
         setError(null);
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -263,9 +278,16 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
             if (e.name || e.amount || e.category) scrollRef.current?.scrollTo({ y: 0, animated: true });
             return;
         }
-        add.mutate(
+        // The phone's tag: kept from a failed try while nothing has changed since
+        const taggedAs = JSON.stringify([form, solo]);
+        const clientId = draft && draft.taggedAs === taggedAs ? draft.clientId : newClientId();
+        const kept: AddBillDraft = { form, shared, clientId, taggedAs };
+        const name = form.name.trim();
+        // Closes now: the new bill shows in the list straight away and saves behind it
+        const closedAt = Date.now();
+        add.mutateAsync(
             {
-                name: form.name.trim(),
+                name,
                 amount,
                 category: form.category,
                 frequency: form.frequency,
@@ -274,12 +296,14 @@ export default function AddBillingModal({ open, onClose, preset }: Props) {
                 // just yours: left out, the server fills in you
                 ...(solo ? {} : { paidBy: form.paidBy || currentUserId, sharedBy: form.sharedBy }),
                 notes: form.notes.trim() || undefined,
-            } as any,
-            {
-                onSuccess: () => { tapSuccess(); onClose(); },
-                onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Failed to save bill"),
-            }
-        );
+                clientId,
+            } as any
+        ).catch((error) => {
+            // Once the sheet has slid away, or it would cover the banner
+            afterSheetGone(closedAt, () => onSaveFailed?.({ name, draft: kept, error }));
+        });
+        tapSuccess();
+        onClose();
     }
 
     const billHasError = !!(shown.name || shown.amount || shown.category);

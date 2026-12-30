@@ -12,8 +12,18 @@ import { useMoreTime, type Goal } from "./api";
 import { moneyShort } from "./format";
 import { addDaysYmd } from "./GoalModal";
 import { useHeldWhileClosing } from "../../lib/useHeldWhileClosing";
+import { afterSheetGone } from "../../lib/optimisticSave";
 
-export default function MoreTimeModal({ goal: goalProp, onClose }: { goal: Goal | null; onClose: () => void }) {
+type Props = {
+    goal: Goal | null;
+    onClose: () => void;
+    /** Try again after a failed save: the date picked then */
+    draftDeadline?: string | null;
+    /** The save failed after the sheet closed (it closes at once; the goal has gone back) */
+    onSaveFailed?: (failure: { goalId: string; name: string; deadline: string; error: unknown }) => void;
+};
+
+export default function MoreTimeModal({ goal: goalProp, onClose, draftDeadline, onSaveFailed }: Props) {
     // Keep the goal while the sheet slides away, so it closes like the others instead of vanishing
     const open = !!goalProp;
     const goal = useHeldWhileClosing(open, goalProp);
@@ -29,7 +39,7 @@ export default function MoreTimeModal({ goal: goalProp, onClose }: { goal: Goal 
 
     useEffect(() => {
         if (!open || !goal) return;
-        setDeadline(addDaysYmd(ymdToday(), 30));
+        setDeadline(draftDeadline ?? addDaysYmd(ymdToday(), 30));
         setError(null);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, goal?._id]);
@@ -39,16 +49,18 @@ export default function MoreTimeModal({ goal: goalProp, onClose }: { goal: Goal 
     function handleSave() {
         if (!goal) return;
         setError(null);
-        moreTime.mutate(
-            { id: goal._id, deadline },
-            { onSuccess: () => { tapSuccess(); onClose(); }, onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Something went wrong. Try again.") },
-        );
+        // Closes now: the new date shows on the page straight away and saves behind it
+        const { _id: goalId, name } = goal;
+        const closedAt = Date.now();
+        moreTime.mutateAsync({ id: goalId, deadline }).catch((error) => afterSheetGone(closedAt, () => onSaveFailed?.({ goalId, name, deadline, error })));
+        tapSuccess();
+        onClose();
     }
 
     return (
         <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
             <View style={[styles.modal, { backgroundColor: T.page }]}>
-                <SheetHeader title="More time" onClose={onClose} onSave={handleSave} saving={moreTime.isPending} isDark={isDark} T={T} />
+                <SheetHeader title="More time" onClose={onClose} onSave={handleSave} saving={false} isDark={isDark} T={T} />
                 <ScrollView contentContainerStyle={styles.body}>
                     <Text style={[typography.subheadline, { color: T.muted, marginHorizontal: 16, marginBottom: 4 }]}>
                         {goal.name}: you have {moneyShort(goal.saved)} of {moneyShort(goal.target)}. Pick a new date and it keeps
@@ -63,7 +75,7 @@ export default function MoreTimeModal({ goal: goalProp, onClose }: { goal: Goal 
                             onChangeYmd={setDeadline}
                             minimumYmd={tomorrow}
                             maximumYmd={addDaysYmd(ymdToday(), 365 * 5)}
-                            disabled={moreTime.isPending}
+                            disabled={false}
                             isDark={isDark}
                             T={T}
                         />

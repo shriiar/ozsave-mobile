@@ -3,16 +3,19 @@
 // Edit one income (a received payday, one-off money, or money still to come):
 //   name, amount   ·   date   ·   notes
 // Whether it's received doesn't change here: waiting ones are confirmed from their card.
+// Opened from a list row, it fills in straight from the row (it has everything the form needs) instead of
+// loading. Save closes it at once: the list shows the change, and the server saves behind it.
 import React, { useRef, useState } from "react";
 import { confirmSheet } from "@/src/lib/confirmSheet";
 import { tapSuccess } from "@/src/lib/haptics";
+import { afterSheetGone } from "@/src/lib/optimisticSave";
 import { Modal, View, Text, ScrollView, Platform, KeyboardAvoidingView, ActivityIndicator, Alert } from "react-native";
 import { Ionicons } from "@/src/components/Icon";
 import { useQuery } from "@tanstack/react-query";
 
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
-import { IncomeApi, type FullIncome } from "./api";
+import { IncomeApi } from "./api";
 import { useUpdateIncome } from "./hooks/useIncomeApi";
 import { DateRow, SectionHeader, costFormStyles as styles, useTokens, ymdFromDate, ymdToday } from "../cost/AddCostModal";
 import { ErrorCard, NameAmountCard, NotesCard, SheetHeader, incomeFormStyles as local, validateIncome } from "./AddIncomeModal";
@@ -22,7 +25,18 @@ type Props = {
     open: boolean;
     incomeId: string | null;
     onClose: () => void;
+    /** The income as the list (or "coming up") shows it: the form fills in from it without loading */
+    seed?: IncomeSeed | null;
+    /** Try again after a failed save: opens with what was entered */
+    draft?: EditIncomeDraft | null;
+    /** A save that failed (after the sheet has gone): the list is already back as it was */
+    onSaveFailed?: (failure: EditIncomeFailure) => void;
 };
+
+/** What the form needs from an income: every list row has it */
+export type IncomeSeed = { name: string; amount: number; date: string; notes?: string | null; status: string; pay?: string | null };
+export type EditIncomeDraft = { form: FormState; seed: IncomeSeed };
+export type EditIncomeFailure = { id: string; name: string; draft: EditIncomeDraft; error: unknown };
 
 type FormState = {
     name: string;
@@ -33,13 +47,25 @@ type FormState = {
 
 const EMPTY: FormState = { name: "", amount: "", date: ymdToday(), notes: "" };
 
-export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
+function formFrom(i: { name?: string; amount?: number; date?: string; notes?: string | null }): FormState {
+    return {
+        name: i.name ?? "",
+        amount: i.amount != null && Number.isFinite(i.amount) ? Number(i.amount).toFixed(2) : "",
+        date: i.date ? ymdFromDate(new Date(i.date)) : ymdToday(), // local day, not UTC
+        notes: i.notes ?? "",
+    };
+}
+
+export default function EditIncomeModal({ open, incomeId, onClose, seed: seedProp, draft, onSaveFailed }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useTokens(isDark);
 
     const update = useUpdateIncome();
-    const saving = update.isPending;
+    // The sheet closes the moment Save is tapped, so it never waits here
+    const saving = false;
+    // A draft (Try again) carries the row it was opened from
+    const seed = draft?.seed ?? seedProp ?? null;
 
     const [form, setForm] = useState<FormState>(EMPTY);
     const [initialForm, setInitialForm] = useState<FormState>(EMPTY);
@@ -47,9 +73,10 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
     const [error, setError] = useState<string | null>(null);
     const scrollRef = useRef<ScrollView>(null);
 
-    const { data: income, isLoading, isError } = useQuery({
+    const { data: fetched, isLoading, isError } = useQuery({
         queryKey: ["income", incomeId],
-        enabled: open && !!incomeId,
+        // Only when there's no row to fill in from
+        enabled: open && !!incomeId && !seed,
         queryFn: async () => {
             if (!incomeId) throw new Error("Missing incomeId");
             return IncomeApi.getSingleIncome(incomeId);
@@ -59,7 +86,8 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
     });
     // Ready once the form has been filled from this income (not just when it arrives)
     const [ready, setReady] = useState(false);
-    const loading = !isError && (!ready || isLoading);
+    const loading = !isError && (!ready || (!seed && isLoading));
+    const income: IncomeSeed | undefined = seed ?? fetched;
 
     // Opening: clear the last income straight away so it never flashes
     React.useEffect(() => {
@@ -71,20 +99,15 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
         setError(null);
     }, [open]);
 
-    // The income arrived: fill the form once
+    // The income is here (from the row, or loaded): fill the form once
     React.useEffect(() => {
-        if (!open || !income) return;
-        const i: FullIncome = income;
-        const loaded: FormState = {
-            name: i.name ?? "",
-            amount: i.amount != null && Number.isFinite(i.amount) ? Number(i.amount).toFixed(2) : "",
-            date: i.date ? ymdFromDate(new Date(i.date)) : ymdToday(), // local day, not UTC
-            notes: i.notes ?? "",
-        };
-        setForm(loaded);
+        if (!open || !income || ready) return;
+        const loaded = formFrom(income);
+        setForm(draft?.form ?? loaded);
         setInitialForm(loaded);
         setReady(true);
-    }, [open, income]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, income, ready]);
 
     function set<K extends keyof FormState>(field: K, value: FormState[K]) {
         setForm((prev) => ({ ...prev, [field]: value }));
@@ -122,21 +145,20 @@ export default function EditIncomeModal({ open, incomeId, onClose }: Props) {
             setError("Money you've received can't be dated in the future.");
             return;
         }
-        update.mutate(
-            {
-                id: incomeId,
-                payload: {
-                    name: form.name.trim(),
-                    amount: Number(form.amount),
-                    date: new Date(form.date).toISOString(),
-                    notes: form.notes.trim() || null,
-                },
-            },
-            {
-                onSuccess: () => { tapSuccess(); onClose(); },
-                onError: (err: any) => setError(err?.response?.data?.message || err?.message || "Couldn't save. Try again."),
-            }
-        );
+        const name = form.name.trim();
+        const payload = {
+            name,
+            amount: Number(form.amount),
+            date: new Date(form.date).toISOString(),
+            notes: form.notes.trim() || null,
+        };
+        const kept: EditIncomeDraft = { form, seed: income ?? { ...payload, status: "confirmed" } };
+        const id = incomeId;
+        const closedAt = Date.now();
+        update.mutateAsync({ id, payload, name }).catch((error) => afterSheetGone(closedAt, () => onSaveFailed?.({ id, name, draft: kept, error })));
+        // Shows straight away; the server saves behind it
+        tapSuccess();
+        onClose();
     }
 
     const busy = saving || loading;

@@ -22,11 +22,13 @@ import {
 import { Ionicons } from "@/src/components/Icon";
 import { GlassView } from "../../components/Glass";
 import { SheetFormFade, SheetLoading } from "../../components/SheetLoading";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
-import { CostApi, FullCost } from "./api";
+import { CostApi, CostRow, FullCost } from "./api";
+import { fullCostFromRow, type KnownPerson } from "./optimistic";
+import { findRow, type Infinite } from "../../lib/patchInfinite";
 import { useUpdateCost } from "./hooks/useCostApi";
 import { typography } from "../../theme/typography";
 import {
@@ -142,7 +144,7 @@ export default function EditCostModal({ open, costId, draft, onClose, onSaveFail
     const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
 
     // Fetch the full cost only while the sheet is open
-    const { data: cost, isLoading } = useQuery({
+    const { data: fullCost, isLoading } = useQuery({
         queryKey: ["cost", costId],
         enabled: open && !!costId,
         queryFn: async () => {
@@ -152,14 +154,36 @@ export default function EditCostModal({ open, costId, draft, onClose, onSaveFail
         staleTime: 0,
         gcTime: 0,
     });
+    /**
+     * The cost as the list already has it: newer servers put the split and notes on list rows, so the sheet
+     * opens filled in straight away instead of "Loading cost…". Not when someone on it has left (the phone
+     * doesn't know their name) or it's locked: then it waits for the full cost as before.
+     */
+    const queryClient = useQueryClient();
+    const fromList = useMemo(() => {
+        if (!open || !costId) return null;
+        const me = (user as any)?._id ? [{ _id: String((user as any)._id), name: String((user as any).name ?? ""), email: String((user as any).email ?? "") }] : [];
+        const people: KnownPerson[] = [...members, ...me];
+        for (const [, data] of queryClient.getQueriesData<Infinite<CostRow>>({ queryKey: ["costs-infinite"] })) {
+            const hit = findRow(data, costId);
+            if (hit) return fullCostFromRow(hit.row as any, people) as FullCost | null;
+        }
+        return null;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, costId]);
+    // What the sheet shows: the full cost once it's here, else the list's copy
+    const cost: FullCost | undefined = fullCost ?? fromList ?? undefined;
     // Ready once the form has been filled from this cost (not just when the cost arrives: for one frame
     // in between, the form would still be empty)
     const [ready, setReady] = useState(false);
-    const loading = !ready || isLoading;
+    const loading = !ready || (isLoading && !fromList);
+    /** Filled from the list's copy: the full cost, when it comes, only updates a form nobody has touched */
+    const filledFrom = useRef<"list" | "full" | null>(null);
 
     // Opening: clear the last cost straight away so it never flashes
     React.useEffect(() => {
         if (!open) return;
+        filledFrom.current = null;
         setReady(false);
         setError(null);
         setShowErrors(false);
@@ -184,6 +208,23 @@ export default function EditCostModal({ open, costId, draft, onClose, onSaveFail
             notes: c.notes ?? "",
         };
         const isShared = !(loaded.paidBy === currentUserId && loaded.sharedBy.length === 1 && loaded.sharedBy[0] === currentUserId);
+        const source = fullCost ? "full" : "list";
+        if (filledFrom.current === "list" && source === "full") {
+            // The full cost arrived after the sheet opened from the list's copy. Untouched: show the server's
+            // copy (normally the same). Already being edited: keep what's typed, just compare against it.
+            filledFrom.current = "full";
+            if (JSON.stringify(loaded) === JSON.stringify(initialForm)) return;
+            setInitialForm(loaded);
+            setInitialShared(isShared);
+            if (!draft && JSON.stringify(form) === JSON.stringify(initialForm)) {
+                setForm(loaded);
+                setShared(isShared);
+                setNotesOpen(!!loaded.notes.trim());
+            }
+            return;
+        }
+        if (filledFrom.current) return;
+        filledFrom.current = source;
         // Try again after a failed save: the changes you'd made, over the cost as it is now
         const start = draft?.form ?? loaded;
         setForm(start);
@@ -193,6 +234,7 @@ export default function EditCostModal({ open, costId, draft, onClose, onSaveFail
         setNotesOpen(!!start.notes.trim()); // existing notes start open, so they aren't hidden
         setError(null);
         setReady(true);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, cost, currentUserId, draft]);
 
     // People on this cost who've left the house. They stay on it (shown as "Ben (left)"), and because they

@@ -3,14 +3,19 @@
 // Set up a pay once ("Woolworths, about $1,800, every fortnight, next payday Thu 18 Dec"),
 // or change, stop, restart or delete one. Each payday then shows up on the Income tab
 // asking "did it arrive?".
+// Every change shows at once (the sheet closes straight away) and the server saves behind it; a change
+// that fails is put back, with a banner whose Try again sends it again.
 import React, { useMemo, useRef, useState } from "react";
 import { confirmSheet } from "@/src/lib/confirmSheet";
 import { tapSuccess, tapRemove } from "@/src/lib/haptics";
+import { afterSheetGone, newClientId, noAnswer } from "@/src/lib/optimisticSave";
+import { showSaveFailed } from "@/src/lib/saveFailed";
+import { useQueryClient } from "@tanstack/react-query";
 import { Modal, View, Text, Pressable, ScrollView, Platform, KeyboardAvoidingView, Alert, ActivityIndicator } from "react-native";
 
 import { useTheme } from "../../context/ThemeContext";
 import { typography } from "../../theme/typography";
-import type { Pay, PayFrequency } from "./api";
+import type { IncomeOverview, Pay, PayFrequency } from "./api";
 import { useAddPay, useDeletePay, useEditPay, useResumePay, useStopPay } from "./hooks/useIncomeApi";
 import { DateRow, SectionHeader, Separator, costFormStyles as styles, useTokens, ymdToday } from "../cost/AddCostModal";
 import { ErrorCard, NameAmountCard, NotesCard, Segmented, SheetHeader, incomeFormStyles as local, validateIncome } from "./AddIncomeModal";
@@ -48,6 +53,27 @@ export function dayName(ymd: string) {
     return date.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).replace(",", "");
 }
 
+/**
+ * Send a pay change that already shows on screen. If it fails it's been put back: a banner says so, and
+ * Try again sends it again. With no answer at all it may have saved anyway, so the pays are looked at
+ * again first, and if `landed` finds the change there, nothing is said.
+ */
+function sendInBackground<V>(
+    run: (v: V) => Promise<unknown>,
+    v: V,
+    opts: { title: string; closedAt: number; refetch: () => Promise<IncomeOverview | undefined>; landed: (ov: IncomeOverview) => boolean }
+) {
+    const attempt = (closedAt: number) =>
+        run(v).catch(async (error) => {
+            if (noAnswer(error)) {
+                const ov = await opts.refetch().catch(() => undefined);
+                if (ov && opts.landed(ov)) return;
+            }
+            afterSheetGone(closedAt, () => showSaveFailed(opts.title, error, () => attempt(0)));
+        });
+    attempt(opts.closedAt);
+}
+
 export default function PayModal({ open, pay: payProp, onClose }: Props) {
     // Keep showing this pay while the sheet slides away (it would turn into a new pay otherwise)
     const pay = useHeldWhileClosing(open, payProp);
@@ -60,7 +86,14 @@ export default function PayModal({ open, pay: payProp, onClose }: Props) {
     const stop = useStopPay();
     const resume = useResumePay();
     const del = useDeletePay();
-    const saving = add.isPending || edit.isPending || stop.isPending || resume.isPending || del.isPending;
+    // Changes close the sheet at once (they show straight away), so it never waits here
+    const saving = false;
+    const queryClient = useQueryClient();
+    const refetch = async () => {
+        await queryClient.refetchQueries({ queryKey: ["income-overview"] });
+        return queryClient.getQueryData<IncomeOverview>(["income-overview"]);
+    };
+    const findPay = (ov: IncomeOverview, id: string) => ov.pays.find((p) => String(p._id) === String(id));
 
     const initial = useMemo<FormState>(
         () =>
@@ -93,7 +126,6 @@ export default function PayModal({ open, pay: payProp, onClose }: Props) {
     const errors = validateIncome(form);
     const shown = showErrors ? errors : {};
     const stopped = !!pay?.stopped;
-    const fail = (err: any) => setError(err?.response?.data?.message || err?.message || "Something went wrong. Try again.");
 
     function requestClose() {
         if (saving) return;
@@ -113,21 +145,48 @@ export default function PayModal({ open, pay: payProp, onClose }: Props) {
             return;
         }
         const common = { name: form.name.trim(), amount: Number(form.amount), notes: form.notes.trim() || null };
+        const closedAt = Date.now();
         if (!pay) {
-            add.mutate({ ...common, frequency: form.frequency, nextPayday: form.nextPayday }, { onSuccess: () => { tapSuccess(); onClose(); }, onError: fail });
+            const clientId = newClientId();
+            sendInBackground(add.mutateAsync, { ...common, frequency: form.frequency, nextPayday: form.nextPayday, clientId }, {
+                title: `Couldn't save ${common.name}`,
+                closedAt,
+                refetch,
+                landed: (ov) => ov.pays.some((p) => p.clientId === clientId),
+            });
+            tapSuccess();
+            onClose();
             return;
         }
         if (!dirty) return onClose();
         const scheduleChanged = form.frequency !== initial.frequency || form.nextPayday !== initial.nextPayday;
-        edit.mutate(
-            { id: pay._id, payload: { ...common, ...(scheduleChanged && !stopped ? { frequency: form.frequency, nextPayday: form.nextPayday } : {}) } },
-            { onSuccess: () => { tapSuccess(); onClose(); }, onError: fail }
-        );
+        const id = pay._id;
+        sendInBackground(edit.mutateAsync, { id, name: common.name, payload: { ...common, ...(scheduleChanged && !stopped ? { frequency: form.frequency, nextPayday: form.nextPayday } : {}) } }, {
+            title: `Couldn't save ${common.name}`,
+            closedAt,
+            refetch,
+            landed: (ov) => {
+                const p = findPay(ov, id);
+                return !!p && p.name === common.name && Math.abs(p.amount - common.amount) < 0.005 && (p.notes ?? null) === common.notes;
+            },
+        });
+        tapSuccess();
+        onClose();
     }
 
     function handleStop() {
         if (!pay) return;
-        confirmSheet({ title: `Stop ${pay.name}?`, message: "No more paydays after today. Everything so far stays.", confirmText: "Stop pay", onConfirm: () => stop.mutate(pay._id, { onSuccess: () => { tapRemove(); onClose(); }, onError: fail }) });
+        const { _id: id, name } = pay;
+        confirmSheet({
+            title: `Stop ${name}?`,
+            message: "No more paydays after today. Everything so far stays.",
+            confirmText: "Stop pay",
+            onConfirm: () => {
+                sendInBackground(stop.mutateAsync, { id, name }, { title: `Couldn't stop ${name}`, closedAt: Date.now(), refetch, landed: (ov) => !!findPay(ov, id)?.stopped });
+                tapRemove();
+                onClose();
+            },
+        });
     }
 
     function handleResume() {
@@ -136,19 +195,37 @@ export default function PayModal({ open, pay: payProp, onClose }: Props) {
             setError("Pick a next payday from today on.");
             return;
         }
-        resume.mutate({ id: pay._id, nextPayday: form.nextPayday }, { onSuccess: () => { tapSuccess(); onClose(); }, onError: fail });
+        const { _id: id, name } = pay;
+        sendInBackground(resume.mutateAsync, { id, name, nextPayday: form.nextPayday }, {
+            title: `Couldn't start ${name} again`,
+            closedAt: Date.now(),
+            refetch,
+            landed: (ov) => findPay(ov, id)?.stopped === false,
+        });
+        tapSuccess();
+        onClose();
     }
 
     function handleDelete() {
         if (!pay) return;
-        confirmSheet({ title: `Delete ${pay.name}?`, message: "Pay you've already received stays in your income. Paydays you haven't confirmed are removed.", confirmText: "Delete", onConfirm: () => del.mutate(pay._id, { onSuccess: () => { tapRemove(); onClose(); }, onError: fail }) });
+        const { _id: id, name } = pay;
+        confirmSheet({
+            title: `Delete ${name}?`,
+            message: "Pay you've already received stays in your income. Paydays you haven't confirmed are removed.",
+            confirmText: "Delete",
+            onConfirm: () => {
+                sendInBackground(del.mutateAsync, { id, name }, { title: `Couldn't delete ${name}`, closedAt: Date.now(), refetch, landed: (ov) => !findPay(ov, id) });
+                tapRemove();
+                onClose();
+            },
+        });
     }
 
     return (
         <Modal visible={open} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={!dirty && !saving} onRequestClose={requestClose}>
             <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
                 <View style={[styles.modal, { backgroundColor: T.page }]}>
-                    <SheetHeader title={pay ? "Your pay" : "Set up your pay"} onClose={requestClose} onSave={handleSave} saving={add.isPending || edit.isPending} isDark={isDark} T={T} />
+                    <SheetHeader title={pay ? "Your pay" : "Set up your pay"} onClose={requestClose} onSave={handleSave} saving={saving} isDark={isDark} T={T} />
 
                     <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
                         {!pay ? (
@@ -200,7 +277,7 @@ export default function PayModal({ open, pay: payProp, onClose }: Props) {
                                         <View style={[styles.card, { backgroundColor: T.card }]}>
                                             <DateRow label="Next payday" valueYmd={form.nextPayday} onChangeYmd={(v) => set("nextPayday", v)} minimumYmd={ymdToday()} disabled={saving} isDark={isDark} T={T} />
                                             <Separator T={T} />
-                                            <ActionRow label={`Start again from ${dayName(form.nextPayday)}`} color={T.accent} onPress={handleResume} busy={resume.isPending} disabled={saving} T={T} />
+                                            <ActionRow label={`Start again from ${dayName(form.nextPayday)}`} color={T.accent} onPress={handleResume} busy={false} disabled={saving} T={T} />
                                         </View>
                                         <Text style={[typography.footnote, local.footnote, { color: T.muted, marginTop: 2 }]}>
                                             Stopped{pay.stoppedOn ? ` on ${dayName(pay.stoppedOn)}` : ""}. No paydays until you start it again.
@@ -210,11 +287,11 @@ export default function PayModal({ open, pay: payProp, onClose }: Props) {
                                 <View style={[styles.card, { backgroundColor: T.card, marginTop: 12 }]}>
                                     {stopped ? null : (
                                         <>
-                                            <ActionRow label="Stop this pay" color={T.danger} onPress={handleStop} busy={stop.isPending} disabled={saving} T={T} />
+                                            <ActionRow label="Stop this pay" color={T.danger} onPress={handleStop} busy={false} disabled={saving} T={T} />
                                             <Separator T={T} />
                                         </>
                                     )}
-                                    <ActionRow label="Delete pay" color={T.danger} onPress={handleDelete} busy={del.isPending} disabled={saving} T={T} />
+                                    <ActionRow label="Delete pay" color={T.danger} onPress={handleDelete} busy={false} disabled={saving} T={T} />
                                 </View>
                                 <Text style={[typography.footnote, local.footnote, { color: T.muted, marginTop: 6 }]}>
                                     Stop it if you've left the job: no more paydays, history stays. Delete it if it was set up by mistake.

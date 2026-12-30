@@ -32,14 +32,10 @@ export type NewCostItem = {
     clientId?: string;
 };
 
-/** The id a new cost's row has until the server has saved it */
-export const TEMP_ID_PREFIX = "temp-";
-export const isTempCostId = (id: string) => String(id).startsWith(TEMP_ID_PREFIX);
-
-/** A made-up tag for a new cost (letters, digits, - and _ only, as the server wants) */
-export function newClientId(): string {
-    return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-}
+// The stand-in id and the phone's tag are shared with bills, income and goals
+import { TEMP_ID_PREFIX, isTempId, newClientId } from "../../lib/optimisticSave";
+export { TEMP_ID_PREFIX, newClientId };
+export const isTempCostId = (id: string) => isTempId(id);
 
 /** What the edit sheet sends (CostApi.updateCost) */
 export type CostEditPayload = {
@@ -80,6 +76,9 @@ export function editedCostRow<T extends CostRowLike>(old: T, payload: CostEditPa
         paidBy: payload.paidBy ?? old.paidBy,
         sharedCount,
         includesMe,
+        // Rows from newer servers also carry the split and notes (the edit sheet opens from them): keep them true
+        ...(payload.sharedBy && Array.isArray((old as any).sharedBy) ? { sharedBy: payload.sharedBy.map(String) } : {}),
+        ...(payload.notes !== undefined && "notes" in old ? { notes: payload.notes } : {}),
     };
     // Your share: the amount split evenly between everyone on it, or nothing if you're not on it (as the server)
     row.userShare = includesMe && sharedCount ? round2(amount / sharedCount) : includesMe === false ? 0 : old.userShare;
@@ -144,3 +143,51 @@ export function costCompare(params: CostListParams): (a: CostRowLike, b: CostRow
         return (c || byId(a, b)) * order;
     };
 }
+
+/** A person the phone knows by name: housemates, and you */
+export type KnownPerson = { _id: string; name: string; email?: string };
+
+/** A list row as newer servers send it: also who it's split with, the notes and who added and changed it */
+export type CostRowFull = CostRowLike & {
+    sharedBy?: string[];
+    notes?: string | null;
+    addedBy?: string;
+    updatedBy?: string;
+    locked?: boolean;
+    pastHouse?: boolean;
+};
+
+/**
+ * The full cost the edit sheet needs, built from a list row, so it opens filled in without waiting.
+ * Null when the row can't give everything: an older server (no split on rows), a locked cost or one from a
+ * house you've left, or someone on it the phone doesn't know by name (they've left). Then the sheet loads it.
+ */
+export function fullCostFromRow(row: CostRowFull | null | undefined, people: KnownPerson[]) {
+    if (!row || !Array.isArray(row.sharedBy) || !row.paidBy) return null;
+    if (row.locked || row.pastHouse) return null;
+    const byId = new Map(people.map((p) => [String(p._id), p]));
+    const person = (id: string) => {
+        const p = byId.get(String(id));
+        return p ? { _id: String(p._id), name: p.name, email: p.email ?? "" } : null;
+    };
+    const paidBy = person(row.paidBy);
+    const sharedBy = row.sharedBy.map(person);
+    if (!paidBy || sharedBy.some((p) => !p)) return null;
+    // Who added or changed it only fills the "Added by" line: unknown is fine (the full cost fills it in later)
+    const unknown = (id?: string) => (id ? person(id) ?? { _id: String(id), name: "", email: "" } : { _id: "", name: "", email: "" });
+    return {
+        _id: row._id,
+        name: row.name ?? "",
+        category: row.category ?? "",
+        date: row.date ?? "",
+        amountCents: row.amountCents ?? Math.round((Number(row.amount) || 0) * 100),
+        amount: Number(row.amount) || 0,
+        userShare: Number(row.userShare) || 0,
+        paidBy,
+        sharedBy: sharedBy as { _id: string; name: string; email: string }[],
+        addedBy: unknown(row.addedBy),
+        updatedBy: unknown(row.updatedBy),
+        notes: row.notes ?? null,
+    };
+}
+

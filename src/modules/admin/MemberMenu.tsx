@@ -105,6 +105,7 @@ export function useMemberActions() {
             title={`Before you can remove ${removeCheck?.name ?? "them"}`}
             retry="Remove from house"
             noAction={["settle"]}
+            who={removeCheck?.name ?? null}
         />
     );
 

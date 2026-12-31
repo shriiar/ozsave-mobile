@@ -1,6 +1,8 @@
 // src/modules/user/LeaveChecklistModal.tsx
 // "Before you can leave" checklist: every step still to do, all at once, instead of refusing one
 // reason at a time. Done steps are ticked; each open step has a button to the screen that fixes it.
+// Under the steps, a "Good to know" box says what happens to money still owed (it becomes loans) and to
+// loans with housemates (a copy each): nothing to do about those, so they aren't numbered steps.
 import React from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@/src/components/Icon";
@@ -47,10 +49,13 @@ export function LeaveChecklistModal({
     title,
     retry = "Leave house",
     noAction = [],
+    who = null,
 }: {
     open: boolean;
     onClose: () => void;
-    check: { steps: LeaveStep[] } | null;
+    check: { steps: LeaveStep[]; toLoans?: string[]; loansSplit?: string[] } | null;
+    /** null for you leaving; the first name of the person being removed */
+    who?: string | null;
     /** e.g. "Before you can leave Home" */
     title: string;
     /** What to tap once everything is ticked, e.g. "Leave house" */
@@ -62,6 +67,8 @@ export function LeaveChecklistModal({
     const T = useTokens(resolvedTheme === "dark");
     const steps = check?.steps ?? [];
     const left = steps.filter((s) => !s.done).length;
+    const owed = check?.toLoans ?? [];
+    const split = check?.loansSplit ?? [];
 
     function go(href: string) {
         onClose();
@@ -130,6 +137,34 @@ export function LeaveChecklistModal({
                                 ) : null}
                             </View>
                         ))}
+
+                        {owed.length || split.length ? (
+                            <View style={[styles.step, { backgroundColor: T.chip }]}>
+                                <View style={styles.stepTop}>
+                                    <Ionicons name="information-circle" size={24} color={T.muted} />
+                                    <Text style={[typography.body, { color: T.text, flex: 1 }]}>
+                                        {owed.length ? "What's still owed becomes loans" : who ? `${who}'s loans split` : "Your loans split"}
+                                    </Text>
+                                </View>
+                                <View style={styles.items}>
+                                    {owed.map((item) => (
+                                        <Text key={item} style={[typography.footnote, { color: T.muted }]}>
+                                            • {item}
+                                        </Text>
+                                    ))}
+                                    {split.length ? (
+                                        <Text style={[typography.footnote, { color: T.muted }]}>
+                                            {who
+                                                ? `${owed.length ? `${who}'s loans` : "Loans"} with ${joinNames(split)} split: they each keep their own copy.`
+                                                : `${owed.length ? "Your loans" : "Loans"} with ${joinNames(split)} split: you each keep your own copy.`}
+                                        </Text>
+                                    ) : null}
+                                    <Text style={[typography.footnote, { color: T.muted }]}>
+                                        Nothing to do here: it happens when {who ? `${who} is removed` : "you leave"}, so it can be paid back over time. {who ? "They'll" : "You'll"} find {owed.length + split.length === 1 ? "it" : "them"} under Loans on the Dashboard.
+                                    </Text>
+                                </View>
+                            </View>
+                        ) : null}
                     </ScrollView>
 
                     <Pressable

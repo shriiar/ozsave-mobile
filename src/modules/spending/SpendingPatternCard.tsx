@@ -21,6 +21,7 @@ import { useStateColors, shortDate } from "../goals/format";
 import { CAT, FALLBACK, catLabel } from "../dashboard/components/period/CategorySectionCard";
 import { BillNudge } from "./BillNudge";
 import { checkReason, dollars, PACE_LABEL, rangeText, useAnswerWeek, useChooseOneOff, useSpendingPattern, weekDates, type SpendingPattern, type WeekAnswer } from "./api";
+import { cleanAmount } from "../income/AddIncomeModal"; // at most 2 decimals
 
 /** Its own name, so another sheet closing never takes this one's Done button away */
 const DONE_BAR = "done-bar-SpendingPatternCard";
@@ -258,7 +259,7 @@ function WeekCheck({ check, T }: { check: NonNullable<SpendingPattern["check"]>;
                         <KeyboardDoneBar id={DONE_BAR} />
                         <TextInput
                             value={amount}
-                            onChangeText={setAmount}
+                            onChangeText={(v) => setAmount(cleanAmount(v))}
                             placeholder="About how much?"
                             placeholderTextColor={T.faint}
                             keyboardType="decimal-pad"

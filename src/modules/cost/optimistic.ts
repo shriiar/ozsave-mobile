@@ -18,6 +18,7 @@ export type CostRowLike = {
     paidBy?: string;
     sharedCount?: number;
     includesMe?: boolean;
+    addedBy?: string; // who added it: a cost you added for others in your house is listed for you too
     clientId?: string | null;
 };
 
@@ -104,6 +105,7 @@ export function newCostRow(item: NewCostItem, me: string, now: Date = new Date()
         paidBy: String(paidBy),
         sharedCount: sharedBy.length,
         includesMe,
+        addedBy: String(me),
     };
 }
 
@@ -115,8 +117,8 @@ function utcDay(iso: string): string {
 
 /** Does this row still show in a list with these filters? today: YYYY-MM-DD (UTC), for a range open at one end. */
 export function costMatches(row: CostRowLike, params: CostListParams, me: string, today: string): boolean {
-    // Your list: costs you paid or share in
-    if (String(row.paidBy) !== String(me) && !row.includesMe) return false;
+    // Your list: costs you paid or share in, and ones you added for others (so you can fix a mistake)
+    if (String(row.paidBy) !== String(me) && !row.includesMe && String(row.addedBy ?? "") !== String(me)) return false;
     if (params.paidBy && String(row.paidBy) !== String(params.paidBy)) return false;
     if (params.isOnlyUserCost && String(row.paidBy) !== String(me)) return false;
     if (params.category && params.category !== "all" && row.category !== params.category) return false;

@@ -45,6 +45,7 @@ import {
     ymdToday,
     type Tokens,
 } from "../cost/AddCostModal";
+import { cleanAmount } from "../income/AddIncomeModal"; // at most 2 decimals, like the other money fields
 
 /** Its own name, so another sheet closing never takes this one's Done button away */
 const DONE_BAR = "done-bar-AddBillingModal";
@@ -141,6 +142,7 @@ export function validateBill(form: {
     const amount = Number(form.amount);
     if (!form.amount) e.amount = "Amount is required.";
     else if (!Number.isFinite(amount) || amount <= 0) e.amount = "Amount must be more than $0.";
+    else if (amount > 1_000_000) e.amount = "Amount can be up to $1,000,000.";
     if (!form.category) e.category = "Pick a category.";
     if (!solo && !form.sharedBy.length) e.sharedBy = "Pick at least one person.";
     if (form.hasEnd && form.endDate < form.startDate) e.endDate = "The end date is before the first due date.";
@@ -363,7 +365,7 @@ export default function AddBillingModal({ open, onClose, preset, draft, onSaveFa
                                     <Text style={[typography.body, { color: shown.amount ? T.danger : form.amount ? T.text : T.placeholder }]}>$</Text>
                                     <TextInput
                                         value={form.amount}
-                                        onChangeText={(v) => set("amount", v.replace(/[^0-9.]/g, ""))}
+                                        onChangeText={(v) => set("amount", cleanAmount(v))}
                                         placeholder="0.00"
                                         placeholderTextColor={shown.amount ? T.danger : T.placeholder}
                                         keyboardType="decimal-pad"
@@ -482,6 +484,7 @@ export default function AddBillingModal({ open, onClose, preset, draft, onSaveFa
                                 <TextInput
                                     value={form.notes}
                                     onChangeText={(v) => set("notes", v)}
+                                    maxLength={500}
                                     placeholder="Like the account number or who to call"
                                     placeholderTextColor={T.placeholder}
                                     multiline

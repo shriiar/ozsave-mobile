@@ -61,6 +61,7 @@ import Toast from "react-native-toast-message";
 import { newClientId } from "./optimistic";
 import { learnFixes, rememberedText, useVoiceStore } from "../voice/voiceStore";
 import { understandSpokenCost } from "../voice/understand";
+import { cleanAmount } from "../income/AddIncomeModal"; // at most 2 decimals, like the other money fields
 
 /** Its own name, so another sheet closing never takes this one's Done button away */
 const DONE_BAR = "done-bar-AddCostModal";
@@ -1514,6 +1515,7 @@ export default function AddCostModal({ open, onClose, spoken: siriSpoken, spoken
             else if (name.length > 20) e.name = "Name must be 20 characters or less.";
             if (!it.amount) e.amount = "Amount is required.";
             else if (!(Number(it.amount) > 0)) e.amount = "Amount must be more than $0.";
+            else if (Number(it.amount) > 1_000_000) e.amount = "Amount can be up to $1,000,000.";
             if (!it.category) e.category = "Choose a category.";
             if (!solo && perItem && !it.sharedBy.length) e.sharedBy = "Choose at least 1 person.";
             const n = Object.keys(e).length;
@@ -1572,6 +1574,10 @@ export default function AddCostModal({ open, onClose, spoken: siriSpoken, spoken
         if (e.count) {
             setShowErrors(true);
             scrollToFirstError(e);
+            return;
+        }
+        if (items.length > 50) {
+            setError({ title: "Too many at once", message: `You can add up to 50 costs at once. Remove ${items.length - 50} and add them after.` });
             return;
         }
         // The said item's name, fixed before saving ("Kohls" -> "Coles"): learn it for next time
@@ -1968,7 +1974,7 @@ export default function AddCostModal({ open, onClose, spoken: siriSpoken, spoken
                                         <Text style={[typography.body, { color: itErr.amount ? T.danger : it.amount ? T.text : T.placeholder }]}>$</Text>
                                         <TextInput
                                             value={it.amount}
-                                            onChangeText={(v) => updateItem(it.key, { amount: v.replace(/[^0-9.]/g, "") })}
+                                            onChangeText={(v) => updateItem(it.key, { amount: cleanAmount(v) })}
                                             placeholder="0.00"
                                             placeholderTextColor={itErr.amount ? T.danger : T.placeholder}
                                             keyboardType="decimal-pad"
@@ -2042,6 +2048,7 @@ export default function AddCostModal({ open, onClose, spoken: siriSpoken, spoken
                                         <TextInput
                                             value={it.notes}
                                             onChangeText={(v) => updateItem(it.key, { notes: v })}
+                                            maxLength={500}
                                             placeholder="Notes (optional)"
                                             placeholderTextColor={T.placeholder}
                                             multiline

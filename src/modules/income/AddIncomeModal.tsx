@@ -107,6 +107,7 @@ export function validateIncome(form: { name: string; amount: string }): Errors {
     else if (name.length > 30) e.name = "The name can be up to 30 letters.";
     if (!form.amount) e.amount = "Enter the amount.";
     else if (!(Number(form.amount) > 0)) e.amount = "The amount must be more than $0.";
+    else if (Number(form.amount) > 1_000_000) e.amount = "The amount can be up to $1,000,000.";
     return e;
 }
 

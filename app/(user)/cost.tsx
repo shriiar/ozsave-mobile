@@ -205,7 +205,7 @@ function shortDate(iso: string) {
 
 /**
  * The second line (who paid, how it's split) and the small line under the price (your share).
- * The list only contains costs you paid or share. Paybacks are settled elsewhere (dashboard balances),
+ * The list contains costs you paid or share, and ones you added for others in your house. Paybacks are settled elsewhere (dashboard balances),
  * so the row just says what part of the cost is yours.
  */
 function costPosition(item: CostRow, currentUserId: string | undefined, payerName: string, alone = false) {
@@ -223,6 +223,9 @@ function costPosition(item: CostRow, currentUserId: string | undefined, payerNam
     if (paidByMe) {
         if (item.includesMe) who = n <= 1 ? "You paid · just you" : `You paid · split ${n} ways`;
         else who = n === 1 ? "You paid · for 1 person" : `You paid · for ${n} people`;
+    } else if (item.includesMe === false) {
+        // A cost you added for others (say Ben paid, only Cara shares it): listed so you can fix a mistake
+        who = n === 1 ? `${payerName} paid · for 1 person` : `${payerName} paid · for ${n} people`;
     } else {
         who = n <= 1 ? `${payerName} paid · for you` : `${payerName} paid · split ${n} ways`;
     }

@@ -47,6 +47,7 @@ import {
     ymdFromDate,
     ymdToday,
 } from "./AddCostModal";
+import { cleanAmount } from "../income/AddIncomeModal"; // at most 2 decimals, like the other money fields
 
 /** How long the sheet takes to slide away after Save (a failed save's banner waits for it) */
 const SHEET_GONE_MS = 450;
@@ -98,6 +99,7 @@ function validate(form: FormState, solo = false): Errors {
     else if (name.length > 20) e.name = "Name must be 20 characters or less.";
     if (!form.amount) e.amount = "Amount is required.";
     else if (!(Number(form.amount) > 0)) e.amount = "Amount must be more than $0.";
+    else if (Number(form.amount) > 1_000_000) e.amount = "Amount can be up to $1,000,000.";
     if (!form.category) e.category = "Choose a category.";
     if (!solo && !form.sharedBy.length) e.sharedBy = "Choose at least 1 person.";
     return e;
@@ -472,7 +474,7 @@ export default function EditCostModal({ open, costId, draft, onClose, onSaveFail
                                         <Text style={[typography.body, { color: shown.amount ? T.danger : form.amount ? T.text : T.placeholder }]}>$</Text>
                                         <TextInput
                                             value={form.amount}
-                                            onChangeText={(v) => set("amount", v.replace(/[^0-9.]/g, ""))}
+                                            onChangeText={(v) => set("amount", cleanAmount(v))}
                                             placeholder="0.00"
                                             placeholderTextColor={shown.amount ? T.danger : T.placeholder}
                                             keyboardType="decimal-pad"
@@ -514,6 +516,7 @@ export default function EditCostModal({ open, costId, draft, onClose, onSaveFail
                                     <TextInput
                                         value={form.notes}
                                         onChangeText={(v) => set("notes", v)}
+                                        maxLength={500}
                                         placeholder="Notes (optional)"
                                         placeholderTextColor={T.placeholder}
                                         multiline

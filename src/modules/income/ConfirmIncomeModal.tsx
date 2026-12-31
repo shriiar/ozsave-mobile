@@ -70,7 +70,12 @@ export default function ConfirmIncomeModal({ item, onClose, onDone, draftForm, o
     }, [open, initial]);
 
     const dirty = JSON.stringify(form) !== JSON.stringify(initial);
-    const amountError = form.amount !== "" && !(Number(form.amount) > 0) ? "Enter what arrived, or leave it empty for the usual amount." : undefined;
+    const amountError =
+        form.amount !== "" && !(Number(form.amount) > 0)
+            ? "Enter what arrived, or leave it empty for the usual amount."
+            : Number(form.amount) > 1_000_000
+              ? "The amount can be up to $1,000,000."
+              : undefined;
 
     function requestClose() {
         if (saving) return;

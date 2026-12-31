@@ -243,11 +243,16 @@ export const useAddGoal = () =>
 export const useEditGoal = () =>
     useInstantGoalMutation(
         "edit",
-        async (v: { id: string; payload: Partial<GoalPayload>; saved?: number; name?: string }) => {
+        async (v: { id: string; payload: Partial<GoalPayload>; saved?: number; name?: string; lowering?: boolean }) => {
             let res: Goal | undefined;
-            if (Object.keys(v.payload).length) res = await GoalsApi.edit(v.id, v.payload);
+            const hasPayload = Object.keys(v.payload).length > 0;
+            // What you have can never be more than the goal, at any step. Lowering both: "Have now" goes first
+            // (the old goal is bigger than either); otherwise the goal goes first.
+            const savedFirst = v.saved !== undefined && !!v.lowering;
+            if (savedFirst) res = await GoalsApi.setSaved(v.id, v.saved!);
+            if (hasPayload) res = await GoalsApi.edit(v.id, v.payload);
             // "Have now" changed: it becomes the new starting point
-            if (v.saved !== undefined) res = await GoalsApi.setSaved(v.id, v.saved);
+            if (v.saved !== undefined && !savedFirst) res = await GoalsApi.setSaved(v.id, v.saved);
             return res;
         },
         (data, v, today) => {

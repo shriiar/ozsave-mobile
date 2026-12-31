@@ -107,6 +107,10 @@ export default function GoalModal({ open, goal: goalProp, onClose, draft, onSave
         }
         const target = Number(form.amount);
         const saved = form.saved ? Number(form.saved) : 0;
+        if (saved > target) {
+            setError("What you have now can't be more than the goal. Raise the goal or lower what you have.");
+            return;
+        }
         const name = form.name.trim();
         // Closes now: the goal changes on the page straight away and saves behind it
         const closedAt = Date.now();
@@ -135,6 +139,7 @@ export default function GoalModal({ open, goal: goalProp, onClose, draft, onSave
                     : {},
                 // "Have now" changed: it becomes the new starting point
                 ...(haveChanged ? { saved } : {}),
+                lowering: othersChanged && target < Number(goal.target),
             })
             .catch(failed(goal._id, { form }));
         tapSuccess();

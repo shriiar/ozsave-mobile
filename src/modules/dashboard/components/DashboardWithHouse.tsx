@@ -29,7 +29,6 @@ import { IncomeBreakdownCard } from "./period/IncomeBreakdownCard";
 import { PeriodSummaryCards } from "./period/PeriodSummaryCards";
 import DashboardBalancesCard from "./period/DashboardBalancesCard";
 import { LoansCard } from "../../loan/LoansCard";
-import { useLoans } from "../../loan/hooks";
 import { useAuth } from "../../../context/AuthContext";
 import { JoinHouseCard, useJoinCardHidden } from "./period/JoinHouseCard";
 import { NeedsAttentionCard, useAttentionItems } from "./period/NeedsAttentionCard";
@@ -458,23 +457,8 @@ export default function DashboardWithHouse({
   );
   const balancesY = useRef(0);
   const openBalances = useCallback(() => scrollToCard(balancesY.current), [scrollToCard]);
-  // Loans: the card sits under Who owes whom once there's a loan; with none yet it waits at the bottom
+  // Loans: the card always sits under Who owes whom
   const meId = String((user as any)?._id ?? "");
-  const { data: loansData } = useLoans(!!meId);
-  const hasLoans = !!loansData && loansData.lent.length + loansData.borrowed.length > 0;
-  const [loansUp, setLoansUp] = useState(hasLoans);
-  const [loansBusy, setLoansBusy] = useState(false);
-  const busyEndedAt = useRef(0);
-  useEffect(() => {
-    if (!loansBusy) busyEndedAt.current = Date.now();
-  }, [loansBusy]);
-  useEffect(() => {
-    if (loansBusy || loansUp === hasLoans) return;
-    // a sheet just closed: let it finish sliding away first
-    const wait = Math.max(0, 450 - (Date.now() - busyEndedAt.current));
-    const t = setTimeout(() => setLoansUp(hasLoans), wait);
-    return () => clearTimeout(t);
-  }, [hasLoans, loansBusy, loansUp]);
   const loansY = useRef(0);
   const openLoans = useCallback(() => scrollToCard(loansY.current), [scrollToCard]);
   // A loan row in "Needs your attention" opens that loan's sheet on the Loans card
@@ -498,14 +482,12 @@ export default function DashboardWithHouse({
     "money",
     "bills",
     ...(house ? ["balances"] : []),
-    ...(loansUp ? ["loans"] : []),
+    "loans",
     "goals",
     "pattern",
-    ...(loansUp ? [] : ["loans"]),
   ]);
 
-  // The Loans card, in one of two places (see below). It moves only when no loan sheet is open on it,
-  // so adding your first loan or deleting your last one doesn't pull the card away under the sheet.
+  // The Loans card, right under Who owes whom (see below)
   const loansSection = (
     <Section
       onLayout={(e) => {
@@ -524,7 +506,6 @@ export default function DashboardWithHouse({
         )}
         openRequest={loanToOpen}
         onOpenHandled={clearLoanToOpen}
-        onBusyChange={setLoansBusy}
       />
     </Section>
   );
@@ -704,8 +685,8 @@ export default function DashboardWithHouse({
             </AnimatedCard>
           </Reanimated.View>
         ) : null}
-        {/* 5. Loans with a loan in them come next. With none yet, the empty card waits at the bottom (below) */}
-        {loansUp ? loansSection : null}
+        {/* 5. Loans come next, with or without a loan in them */}
+        {loansSection}
         {/* 6. The bigger picture, not tied to the dates above: goals, then the spending pattern last */}
         <Section onLayout={keep.measure("goals")}>
         <GoalsCard
@@ -735,8 +716,6 @@ export default function DashboardWithHouse({
           )}
         />
         </Section>
-        {/* No loans yet: the empty Loans card ("Lent someone money…?") is last, out of the way */}
-        {!loansUp ? loansSection : null}
         {/* <AnimatedCard delay={180} revision={revision}>
           <WidgetStack height={400}>
             <SmartAlertsCard alerts={period?.smartAlerts ?? []} />

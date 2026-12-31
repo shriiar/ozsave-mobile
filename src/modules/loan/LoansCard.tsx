@@ -32,9 +32,15 @@ type Props = {
     headerStyle: TextStyle | TextStyle[];
     /** the Dashboard's card wrapper (its fade-in) */
     wrap: (card: React.ReactNode) => React.ReactNode;
+    /** open this loan's sheet (a loan row in "Needs your attention" was tapped) */
+    openRequest?: { id: string; at: number } | null;
+    /** the request above was dealt with (so it isn't opened again) */
+    onOpenHandled?: () => void;
+    /** a sheet (Add a loan, or a loan) is open on this card: the Dashboard doesn't move the card meanwhile */
+    onBusyChange?: (busy: boolean) => void;
 };
 
-export function LoansCard({ meId, members, headerStyle, wrap }: Props) {
+export function LoansCard({ meId, members, headerStyle, wrap, openRequest, onOpenHandled, onBusyChange }: Props) {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
     const T = useMemo(
@@ -74,6 +80,19 @@ export function LoansCard({ meId, members, headerStyle, wrap }: Props) {
     const comingBack = useMemo(() => sumLeft(data?.lent ?? []), [data?.lent]);
     const payBack = useMemo(() => sumLeft(data?.borrowed ?? []), [data?.borrowed]);
     const open = useMemo(() => all.find((l) => l._id === openId) ?? null, [all, openId]);
+
+    useEffect(() => {
+        if (!openRequest) return;
+        if (all.some((l) => l._id === openRequest.id)) setOpenId(openRequest.id);
+        onOpenHandled?.();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [openRequest?.at]);
+
+    const busy = addOpen || !!open;
+    useEffect(() => {
+        onBusyChange?.(busy);
+    }, [busy, onBusyChange]);
+    useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
     // No loans on this server yet (or not loaded): nothing at all
     if (!data) return null;

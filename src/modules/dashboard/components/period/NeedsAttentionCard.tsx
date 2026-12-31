@@ -2,6 +2,8 @@
 // there's nothing (and the dashboard drops its heading too).
 //   Ben says he paid you $10            › (to Balances below)
 //   You owe $25 in the house            › (to Balances below)
+//   Ben's loan is due back in 3 days  $50.00 › (opens that loan)
+//   Paying Dana back was due on 28 Dec $45.00 › (red: the date has passed)
 //   2 paydays to check                  › (Income)
 //   Internet due tomorrow       $75.00  › (Bills)
 //   Trip home's date passed             › (Goals)
@@ -17,10 +19,15 @@ import { useBalancesUpdating, useDashboardBalances } from "../../hooks/hook";
 import { useSettlementRequests } from "../../../settlement/hooks";
 import { useGoals } from "../../../goals/api";
 import { GOAL_URGENT_DAYS, moneyShort } from "../../../goals/format";
+import { useLoans } from "../../../loan/hooks";
+import { isOpen, shortDate } from "../../../loan/format";
+import type { Loan } from "../../../loan/api";
 import type { BillingSavingsPlanner } from "../../api";
 
 /** Bills due within this many days are listed. */
 const BILL_SOON_DAYS = 3;
+/** Loans due back within this many days are listed (and every loan whose date has passed, until it's paid back). */
+const LOAN_SOON_DAYS = 3;
 
 type Item = {
     key: string;
@@ -37,7 +44,26 @@ type Props = {
     planner?: BillingSavingsPlanner;
     /** Scrolls the dashboard to its Balances card */
     onOpenBalances: () => void;
+    /** Opens one loan's sheet */
+    onOpenLoan: (id: string) => void;
+    /** Scrolls the dashboard to its Loans card */
+    onOpenLoans: () => void;
 };
+
+/** "Ben's loan is due back in 3 days" / "Pay Dana back by tomorrow" / "Paying Dana back was due on 28 Dec" */
+function loanDueTitle(l: Loan, days: number) {
+    const who = l.other.name.split(" ")[0] || l.other.name;
+    if (l.role === "lender") {
+        if (days < 0) return `${who}'s loan was due back on ${shortDate(l.dueDate)}`;
+        if (days === 0) return `${who}'s loan is due back today`;
+        if (days === 1) return `${who}'s loan is due back tomorrow`;
+        return `${who}'s loan is due back in ${days} days`;
+    }
+    if (days < 0) return `Paying ${who} back was due on ${shortDate(l.dueDate)}`;
+    if (days === 0) return `Pay ${who} back today`;
+    if (days === 1) return `Pay ${who} back by tomorrow`;
+    return `Pay ${who} back in ${days} days`;
+}
 
 function money(n: number) {
     const v = Number.isFinite(n) ? n : 0;
@@ -64,13 +90,14 @@ function timeLeft(days: number) {
 }
 
 /** Everything that needs a tap now; the dashboard uses the count to hide the whole group. */
-export function useAttentionItems({ inHouse, paydaysToCheck, planner, onOpenBalances }: Props): Item[] {
+export function useAttentionItems({ inHouse, paydaysToCheck, planner, onOpenBalances, onOpenLoan, onOpenLoans }: Props): Item[] {
     const { user } = useAuth();
     const meId = (user as any)?._id;
     const { data: balances } = useDashboardBalances(inHouse);
     const balancesUpdating = useBalancesUpdating(inHouse);
     const { data: requests } = useSettlementRequests(inHouse && !!meId);
     const { data: goalsData } = useGoals();
+    const { data: loans } = useLoans(!!meId);
 
     return useMemo(() => {
         const items: Item[] = [];
@@ -87,6 +114,21 @@ export function useAttentionItems({ inHouse, paydaysToCheck, planner, onOpenBala
             if (owe >= 0.01) {
                 items.push({ key: "you-owe", icon: "people-outline", tone: "accent", title: `You owe ${money(owe)} in the house`, value: balancesUpdating ? "Updating…" : undefined, onPress: onOpenBalances });
             }
+        }
+
+        // Loans due back soon, or past their date: with or without a house
+        const due = [...(loans?.lent ?? []), ...(loans?.borrowed ?? [])]
+            .filter((l) => isOpen(l) && l.leftCents > 0 && !!l.dueDate)
+            .map((l) => ({ l, days: daysFromToday(l.dueDate!) }))
+            .filter((x) => x.days <= LOAN_SOON_DAYS)
+            .sort((a, b) => a.days - b.days);
+        if (due.length === 1 || due.length === 2) {
+            due.forEach(({ l, days }) =>
+                items.push({ key: `loan-${l._id}`, icon: "swap-horizontal-outline", tone: days < 0 ? "red" : "accent", title: loanDueTitle(l, days), value: money(l.left), onPress: () => onOpenLoan(l._id) })
+            );
+        } else if (due.length > 2) {
+            const late = due.some((x) => x.days < 0);
+            items.push({ key: "loans", icon: "swap-horizontal-outline", tone: late ? "red" : "accent", title: `${due.length} loans due back soon or late`, onPress: onOpenLoans });
         }
 
         if (paydaysToCheck > 0) {
@@ -126,7 +168,7 @@ export function useAttentionItems({ inHouse, paydaysToCheck, planner, onOpenBala
         }
 
         return items;
-    }, [inHouse, requests?.incoming, balances?.totals?.youOwe, balancesUpdating, paydaysToCheck, planner?.bills?.upcoming, goalsData?.goals, onOpenBalances]);
+    }, [inHouse, requests?.incoming, balances?.totals?.youOwe, balancesUpdating, loans, paydaysToCheck, planner?.bills?.upcoming, goalsData?.goals, onOpenBalances, onOpenLoan, onOpenLoans]);
 }
 
 export function NeedsAttentionCard({ items }: { items: Item[] }) {

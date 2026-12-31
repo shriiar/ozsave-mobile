@@ -98,6 +98,7 @@ const SF: Record<string, string> = {
     "shield-checkmark": "checkmark.shield.fill",
     "shield-checkmark-outline": "checkmark.shield",
     sparkles: "sparkles",
+    "swap-horizontal-outline": "arrow.left.arrow.right",
     "sparkles-outline": "sparkles",
     "stats-chart": "chart.bar.fill",
     "time-outline": "clock",

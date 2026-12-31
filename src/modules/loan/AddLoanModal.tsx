@@ -206,7 +206,7 @@ export function AddLoanModal({ open, onClose, housemates, loan }: Props) {
                                 keyboardType="decimal-pad"
                                 inputAccessoryViewID={DONE_BAR}
                                 editable={!saving}
-                                autoFocus={!loan}
+                                // No keypad on open: it would cover who the loan is with. Tap the amount to type.
                                 caretHidden
                                 // Taps go to the box around it, which focuses it: a tap on the hidden text would move
                                 // the hidden cursor, so backspace did nothing and digits went in front

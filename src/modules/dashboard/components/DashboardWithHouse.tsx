@@ -29,6 +29,7 @@ import { IncomeBreakdownCard } from "./period/IncomeBreakdownCard";
 import { PeriodSummaryCards } from "./period/PeriodSummaryCards";
 import DashboardBalancesCard from "./period/DashboardBalancesCard";
 import { LoansCard } from "../../loan/LoansCard";
+import { useLoans } from "../../loan/hooks";
 import { useAuth } from "../../../context/AuthContext";
 import { JoinHouseCard, useJoinCardHidden } from "./period/JoinHouseCard";
 import { NeedsAttentionCard, useAttentionItems } from "./period/NeedsAttentionCard";
@@ -450,15 +451,43 @@ export default function DashboardWithHouse({
     if (!y || !mm || (y === now.getFullYear() && mm === now.getMonth() + 1)) return "Bills this month";
     return `Bills in ${MONTHS_LONG[mm - 1]}${y !== now.getFullYear() ? ` ${y}` : ""}`;
   }, [period?.billingSavingsPlanner?.month]);
+  // Scroll a card up to just under the header (which is shorter once scrolled: its Week / 2 weeks / Month row folds away)
+  const scrollToCard = useCallback(
+    (y: number) => scrollRef.current?.scrollTo({ y: Math.max(0, y - (headerHeight - (10 + 32)) - 8), animated: true }),
+    [scrollRef, headerHeight]
+  );
   const balancesY = useRef(0);
-  const openBalances = useCallback(() => {
-    scrollRef.current?.scrollTo({ y: Math.max(0, balancesY.current - 4), animated: true });
-  }, [scrollRef]);
+  const openBalances = useCallback(() => scrollToCard(balancesY.current), [scrollToCard]);
+  // Loans: the card sits under Who owes whom once there's a loan; with none yet it waits at the bottom
+  const meId = String((user as any)?._id ?? "");
+  const { data: loansData } = useLoans(!!meId);
+  const hasLoans = !!loansData && loansData.lent.length + loansData.borrowed.length > 0;
+  const [loansUp, setLoansUp] = useState(hasLoans);
+  const [loansBusy, setLoansBusy] = useState(false);
+  const busyEndedAt = useRef(0);
+  useEffect(() => {
+    if (!loansBusy) busyEndedAt.current = Date.now();
+  }, [loansBusy]);
+  useEffect(() => {
+    if (loansBusy || loansUp === hasLoans) return;
+    // a sheet just closed: let it finish sliding away first
+    const wait = Math.max(0, 450 - (Date.now() - busyEndedAt.current));
+    const t = setTimeout(() => setLoansUp(hasLoans), wait);
+    return () => clearTimeout(t);
+  }, [hasLoans, loansBusy, loansUp]);
+  const loansY = useRef(0);
+  const openLoans = useCallback(() => scrollToCard(loansY.current), [scrollToCard]);
+  // A loan row in "Needs your attention" opens that loan's sheet on the Loans card
+  const [loanToOpen, setLoanToOpen] = useState<{ id: string; at: number } | null>(null);
+  const openLoan = useCallback((id: string) => setLoanToOpen({ id, at: Date.now() }), []);
+  const clearLoanToOpen = useCallback(() => setLoanToOpen(null), []);
   const attentionAll = useAttentionItems({
     inHouse: !!house,
     paydaysToCheck: summary.toConfirmCount,
     planner: period?.billingSavingsPlanner,
     onOpenBalances: openBalances,
+    onOpenLoan: openLoan,
+    onOpenLoans: openLoans,
   });
   const attention = isCurrent ? attentionAll : [];
 
@@ -467,12 +496,38 @@ export default function DashboardWithHouse({
     ...(!house && joinCard.hidden === false ? ["join"] : []),
     "summary", // with "Needs your attention" under it, so the list stays the same when that comes and goes
     "money",
-    "goals",
-    "pattern",
     "bills",
     ...(house ? ["balances"] : []),
-    "loans",
+    ...(loansUp ? ["loans"] : []),
+    "goals",
+    "pattern",
+    ...(loansUp ? [] : ["loans"]),
   ]);
+
+  // The Loans card, in one of two places (see below). It moves only when no loan sheet is open on it,
+  // so adding your first loan or deleting your last one doesn't pull the card away under the sheet.
+  const loansSection = (
+    <Section
+      onLayout={(e) => {
+        loansY.current = e.nativeEvent.layout.y;
+        keep.measure("loans")(e);
+      }}
+    >
+      <LoansCard
+        meId={meId}
+        members={(house as any)?.members ?? []}
+        headerStyle={[typography.caption1, styles.sectionHeader, { color: T.muted }]}
+        wrap={(card) => (
+          <AnimatedCard delay={120} revision={revision}>
+            {card}
+          </AnimatedCard>
+        )}
+        openRequest={loanToOpen}
+        onOpenHandled={clearLoanToOpen}
+        onBusyChange={setLoansBusy}
+      />
+    </Section>
+  );
 
   const hasMoneyInOut =
     barData.some((d) => d.cost > 0 || d.manual > 0 || d.estimate > 0) ||
@@ -621,7 +676,37 @@ export default function DashboardWithHouse({
         </AnimatedCard>
         </Section>
 
-        {/* 4. The bigger picture: not tied to the dates above */}
+        {/* 3b. Bills for the month of the shown dates: they follow the dates, like the cards above */}
+        <Section onLayout={keep.measure("bills")}>
+        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+          {billsHeading}
+        </Text>
+        <AnimatedCard delay={100} revision={revision}>
+          <BillingSavingsPlannerCard data={period?.billingSavingsPlanner} />
+        </AnimatedCard>
+        </Section>
+        {/* 4. Money with other people, all-time (not tied to the dates): who owes whom (a house only), then loans */}
+        {house ? (
+          <Reanimated.View
+            layout={smoothLayout}
+            onLayout={(e) => {
+              balancesY.current = e.nativeEvent.layout.y;
+              keep.measure("balances")(e);
+            }}
+            collapsable={false}
+            style={styles.section}
+          >
+            <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
+              Who owes whom
+            </Text>
+            <AnimatedCard delay={110} revision={revision}>
+              <DashboardBalancesCard house={house as any} />
+            </AnimatedCard>
+          </Reanimated.View>
+        ) : null}
+        {/* 5. Loans with a loan in them come next. With none yet, the empty card waits at the bottom (below) */}
+        {loansUp ? loansSection : null}
+        {/* 6. The bigger picture, not tied to the dates above: goals, then the spending pattern last */}
         <Section onLayout={keep.measure("goals")}>
         <GoalsCard
           header={
@@ -650,46 +735,8 @@ export default function DashboardWithHouse({
           )}
         />
         </Section>
-        <Section onLayout={keep.measure("bills")}>
-        <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-          {billsHeading}
-        </Text>
-        <AnimatedCard delay={100} revision={revision}>
-          <BillingSavingsPlannerCard data={period?.billingSavingsPlanner} />
-        </AnimatedCard>
-        </Section>
-        {/* Who owes whom (shared costs) belongs to a house; always all-time, not tied to the shown dates */}
-        {house ? (
-          <Reanimated.View
-            layout={smoothLayout}
-            onLayout={(e) => {
-              balancesY.current = e.nativeEvent.layout.y;
-              keep.measure("balances")(e);
-            }}
-            collapsable={false}
-            style={styles.section}
-          >
-            <Text style={[typography.caption1, styles.sectionHeader, { color: T.muted }]}>
-              Who owes whom
-            </Text>
-            <AnimatedCard delay={110} revision={revision}>
-              <DashboardBalancesCard house={house as any} />
-            </AnimatedCard>
-          </Reanimated.View>
-        ) : null}
-        {/* Loans: their own card, with or without a house; all-time too */}
-        <Section onLayout={keep.measure("loans")}>
-          <LoansCard
-            meId={String((user as any)?._id ?? "")}
-            members={(house as any)?.members ?? []}
-            headerStyle={[typography.caption1, styles.sectionHeader, { color: T.muted }]}
-            wrap={(card) => (
-              <AnimatedCard delay={120} revision={revision}>
-                {card}
-              </AnimatedCard>
-            )}
-          />
-        </Section>
+        {/* No loans yet: the empty Loans card ("Lent someone money…?") is last, out of the way */}
+        {!loansUp ? loansSection : null}
         {/* <AnimatedCard delay={180} revision={revision}>
           <WidgetStack height={400}>
             <SmartAlertsCard alerts={period?.smartAlerts ?? []} />

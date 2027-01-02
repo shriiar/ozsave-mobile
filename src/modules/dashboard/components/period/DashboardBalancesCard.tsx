@@ -1,5 +1,7 @@
 // Who owes whom (shared costs), iOS style: one card.
-//   [ You're owed $X / You owe $X / All settled up ]
+//   [ You owe $X | You're owed $X (side by side when both) / All settled up ]
+//   Both sides are shown, not one overall number: since balances are real pairs, what someone owes
+//   you doesn't come off what you owe others, so "You owe" is what you actually have to pay.
 //   [ payments waiting for you: "Ben says they paid you $10"  Reject | Accept ]
 //   [ one row per person: initials, name, "owes you" / "you owe", amount ]
 // Paying back is a request: the other person accepts it before the balance changes. Rows you owe
@@ -147,11 +149,12 @@ export default function DashboardBalancesCard({ house }: Props) {
 
     const owedToYou = Number(data?.totals?.owedToYou ?? 0);
     const youOwe = Number(data?.totals?.youOwe ?? 0);
-    const net = owedToYou - youOwe;
     const settled = lines.length === 0;
-
-    const heroLabel = net > 0.004 ? "You're owed" : net < -0.004 ? "You owe" : "Even overall";
-    const heroColor = net > 0.004 ? T.green : net < -0.004 ? T.red : T.text;
+    const sides = [
+        ...(youOwe >= 0.005 ? [{ key: "owe", label: "You owe", value: youOwe, color: T.red }] : []),
+        ...(owedToYou >= 0.005 ? [{ key: "owed", label: "You're owed", value: owedToYou, color: T.green }] : []),
+    ];
+    const both = sides.length === 2;
 
     return (
         <View style={[styles.card, { backgroundColor: T.card }]}>
@@ -168,9 +171,23 @@ export default function DashboardBalancesCard({ house }: Props) {
                     </View>
                 ) : (
                     <>
-                        <Text style={[typography.footnote, { color: T.muted }]}>{heroLabel}</Text>
-                        <View style={{ marginTop: 1 }}>
-                            <RollingNumber value={Math.abs(net)} text={money(Math.abs(net))} height={34} style={[styles.heroValue, { color: heroColor, marginTop: 0 }]} />
+                        <View style={styles.sides}>
+                            {sides.map((side, i) => (
+                                <React.Fragment key={side.key}>
+                                    {i > 0 ? <View style={[styles.sideSep, { backgroundColor: T.sep }]} /> : null}
+                                    <View style={[styles.side, both && (i > 0 ? styles.sideRight : styles.sideLeft)]}>
+                                        <Text style={[typography.footnote, { color: T.muted }]}>{side.label}</Text>
+                                        <View style={{ marginTop: 1 }}>
+                                            <RollingNumber
+                                                value={side.value}
+                                                text={money(side.value)}
+                                                height={both ? 30 : 34}
+                                                style={[styles.heroValue, both && styles.heroValueHalf, { color: side.color, marginTop: 0 }]}
+                                            />
+                                        </View>
+                                    </View>
+                                </React.Fragment>
+                            ))}
                         </View>
                         {updating ? <Text style={[typography.footnote, { color: T.muted }]}>Updating…</Text> : null}
                     </>
@@ -283,6 +300,12 @@ const styles = StyleSheet.create({
     card: { borderRadius: 16, paddingHorizontal: 16, overflow: "hidden" },
     hero: { paddingVertical: 14 },
     heroValue: { fontSize: 28, lineHeight: 34, fontWeight: "700", fontVariant: ["tabular-nums"], marginTop: 1 },
+    heroValueHalf: { fontSize: 24, lineHeight: 30 },
+    sides: { flexDirection: "row", alignItems: "stretch" },
+    side: { flex: 1, minWidth: 0 },
+    sideLeft: { paddingRight: 14 },
+    sideRight: { paddingLeft: 14 },
+    sideSep: { width: StyleSheet.hairlineWidth },
     settledRow: { flexDirection: "row", alignItems: "center", gap: 12 },
 
     sep: { height: StyleSheet.hairlineWidth },
